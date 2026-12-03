@@ -283,6 +283,14 @@ function lineOf(text, key) {
  * Returns { type, name?, version?, state } where state only holds the fields present.
  * type: 'PING' (discovery/presence reply), 'CONFIRMATION', 'REQUESTED_DATA', 'UNKNOWN'.
  */
+/**
+ * Number of "Ok" acknowledgements in a received text. The device answers each handled command with
+ * "AmbiVisionOk\n"; over TCP several answers (and a state) can arrive in one chunk, so they are counted.
+ */
+export function countAcks(text) {
+  return (String(text).match(/AmbiVisionOk\b|^Ok\b/gm) || []).length;
+}
+
 export function parsePayload(text) {
   const state = {};
   const pingMatch = text.match(/AmbiVision\(([\w.]+)\)/);
@@ -430,7 +438,7 @@ export function parsePayload(text) {
   if (text.includes('NEED_SYSTEM_TIME')) state.needSystemTime = true;
 
   if (Object.keys(state).length) return { type: 'REQUESTED_DATA', state, raw: text };
-  if (/\bOk\b|DONE|CONFIRM/i.test(text)) return { type: 'CONFIRMATION', state, raw: text };
+  if (countAcks(text) || /\bOk\b|DONE|CONFIRM/i.test(text)) return { type: 'CONFIRMATION', state, raw: text };
   return { type: 'UNKNOWN', state, raw: text };
 }
 

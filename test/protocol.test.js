@@ -206,3 +206,30 @@ test('SSH_PASSWORD_RESULT: counter and code of the last SSH password request', (
   assert.deepEqual(st.ssh, { enabled: true, passwordSet: true, result: { seq: 3, code: 5 } });
   assert.equal(parsePayload('4 SSH_PASSWORD_SET= {0}\n').state.ssh.result, undefined);
 });
+
+test('NetClient.sendConfirmed: counts the "Ok" answers; reads (5, 9) expect none', async () => {
+  const { NetClient } = await import('../public/net-client.js');
+  class C extends NetClient {
+    udpSend(text) { if (this.answer && !/^AmbiVision(5|9)/.test(text)) setTimeout(() => this.onMessage('AmbiVisionOk\n', this.ip, 'udp'), 5); }
+    interfaces() { return []; }
+  }
+  const c = new C({ ip: '10.0.0.9' });
+  c.answer = true;
+  const r = await c.sendConfirmed([build.setMode(1), build.getAllSettings(), build.calibResult()], 500);
+  assert.deepEqual([r.acked, r.expected], [1, 1]);
+  c.answer = false;
+  const r2 = await c.sendConfirmed([build.setMode(1)], 100);
+  assert.deepEqual([r2.acked, r2.expected], [0, 1]);
+  const r3 = await c.sendConfirmed([build.getAllSettings()], 100);
+  assert.deepEqual([r3.acked, r3.expected], [0, 0]);
+});
+
+test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', async () => {
+  const { countAcks } = await import('../public/protocol.js');
+  assert.equal(countAcks('AmbiVisionOk\n'), 1);
+  assert.equal(countAcks('AmbiVisionOk\nAmbiVisionOk\n'), 2);
+  assert.equal(countAcks('AmbiVision4 NETWORK_NAME= {Okapi}\nAmbiVisionOk\n'), 1);
+  assert.equal(countAcks('Ok'), 1);
+  assert.equal(countAcks('AmbiVision4 NETWORK_NAME= {Ok}\n'), 0);
+  assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
+});

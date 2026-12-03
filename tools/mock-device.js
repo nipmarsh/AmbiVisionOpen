@@ -226,7 +226,7 @@ function handle(text, reply) {
       break;
     default: break;
   }
-  reply('Ok');
+  reply('AmbiVisionOk\n'); // as the firmware (app.cpp)
 }
 
 const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });

@@ -6,7 +6,7 @@
 //   udpSend(text, host)  send a latin-1 string to host:port over UDP
 //   interfaces()         [{ address, netmask }] of the local IPv4 interfaces (non-internal)
 // and may override tcpWrite(text) (TCP transport) and sendWifi(ssid, password).
-import { PORT, PING, AP_ADDRESS, frame, parsePayload, mergeState, build } from './protocol.js';
+import { PORT, PING, AP_ADDRESS, frame, parsePayload, countAcks, mergeState, build } from './protocol.js';
 import { canSeal, sealWifi } from './seal.js';
 
 const PING_INTERVAL_MS = 5000;
@@ -213,8 +213,9 @@ export class NetClient extends Emitter {
   async sendConfirmed(payloads, timeoutMs = 2000) {
     const start = this.acks;
     const sent = payloads.map((p) => this.send(p));
-    const expected = payloads.length;
-    if (this.acks - start < expected) {
+    // Reads get their own answer instead of "Ok" (5: the state, 9: the result/photo, the ping): not counted.
+    const expected = payloads.filter((p) => !/^(5|9)\s*$|^Ping/.test(String(p))).length;
+    if (expected && this.acks - start < expected) {
       await new Promise((resolve) => {
         const w = () => { if (this.acks - start >= expected) done(); };
         const timer = setTimeout(() => done(), timeoutMs);
@@ -351,8 +352,9 @@ export class NetClient extends Emitter {
     }
     this.lastSeen = Date.now();
     if (parsed.type === 'PING' && parsed.name) this.state.deviceName = parsed.name;
-    if (parsed.type === 'CONFIRMATION') {
-      this.acks++;
+    const acks = countAcks(text);
+    if (acks) {
+      this.acks += acks;
       for (const w of this.ackWaiters) w();
     }
     if (parsed.type === 'REQUESTED_DATA') {
