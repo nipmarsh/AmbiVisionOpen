@@ -84,7 +84,8 @@ AES-256-GCM. This protects against listening on the open network, not against an
 Plain `CONNECTION_PROP` stays accepted (original app).
 
 **Factory reset** (`SET_DEFAULT`) erases all settings (LEDs, corners, calibration, MagicLink, IR
-codes, Hue pairing), saved Wi-Fi connections and the SSH password, then opens the setup access point.
+codes, Hue pairing), saved Wi-Fi connections and the SSH password (`ambi-ssh-password --reset`), then restarts the box, as if it
+had been unplugged: with no saved network, the setup access point opens right after boot.
 
 ## Updates
 

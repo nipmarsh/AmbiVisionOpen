@@ -323,3 +323,10 @@ body.off .power svg { stroke: var(--muted); }
 .k-thr { background: #f5c542; width: 3px !important; }
 .mg-text { display: block; margin-top: 4px; color: var(--muted); }
 .motion-gauge.stale .mg-track { opacity: .45; }
+
+/* Firmware update progress */
+.upd-progress { margin-top: 10px; }
+.upd-bar { height: 8px; border-radius: 4px; background: var(--line, #8883); overflow: hidden; }
+.upd-bar span { display: block; height: 100%; width: 0; background: var(--accent, #4a8); transition: width .4s; }
+.upd-bar.failed span { background: #d55; }
+.upd-text { margin: 6px 0 0; font-size: .9em; }

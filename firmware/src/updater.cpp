@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -86,7 +87,15 @@ void Updater::bootCleanExit()
 
 Updater::Updater(core::Loop *loop) : loop_(loop ? loop : core::Loop::current()), periodic_(loop_)
 {
-    state_ = "no source";
+    // Result of the last installation, left by install() before the restart: told once to the remote
+    const std::string marker = runtimeDir() + "/.updated_to";
+    std::string prev;
+    if (sys::readFile(marker, prev)) {
+        const int want = std::atoi(prev.c_str());
+        if (want == BUILD) state_ = "updated to build " + std::to_string(BUILD);
+        else if (want > 0) state_ = "build " + std::to_string(want) + " did not start, back to build " + std::to_string(BUILD);
+        std::remove(marker.c_str());
+    }
     periodic_.setInterval(6 * 3600 * 1000);
     periodic_.setCallback([this]() { check(true); });
 }
@@ -106,7 +115,7 @@ void Updater::setSource(const std::string &url, bool automatic)
 {
     url_ = url;
     while (!url_.empty() && url_.back() == '/') url_.pop_back();
-    if (url_.empty()) state_ = "no source";
+    if (url_.empty() && state_.empty()) state_ = "no source";
     if (automatic && !url_.empty()) {
         if (!periodic_.isActive()) {
             periodic_.start();
@@ -146,7 +155,7 @@ void Updater::check(bool install)
         std::string sha = o["sha256"].toString();
         std::transform(sha.begin(), sha.end(), sha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         // Imposed name: only an ambivision_<n> binary of the runtime folder can be written
-        if (build <= 0 || file != "ambivision_" + std::to_string(build) || sha.size() != 64) return fail("latest.json invalide");
+        if (build <= 0 || file != "ambivision_" + std::to_string(build) || sha.size() != 64) return fail("invalid latest.json");
         if (build <= BUILD) {
             busy_ = false;
             state_ = "up to date (" + std::to_string(BUILD) + ")";
@@ -159,7 +168,7 @@ void Updater::check(bool install)
             state_ = std::to_string(build) + " set aside (failed boots)";
             return;
         }
-        state_ = o["version"].toString() + " disponible";
+        state_ = "build " + std::to_string(build) + " available";
         logi("update: %s", state_.c_str());
         if (!install) {
             busy_ = false;
@@ -184,7 +193,7 @@ void Updater::download(const std::string &file, const std::string &sha, int buil
         if (!httpError(r).empty()) return fail(httpError(r));
         core::Sha256 h;
         h.update(r.body);
-        if (h.hexDigest() != sha) return fail("empreinte SHA-256 fausse");
+        if (h.hexDigest() != sha) return fail("wrong SHA-256");
         const std::string tmp = runtimeDir() + "/.incoming_" + file;
         // Binary written right away: the response (up to 64 MB) is not kept in memory while the signature
         // is downloaded
@@ -210,6 +219,7 @@ void Updater::download(const std::string &file, const std::string &sha, int buil
                 std::remove(tmp.c_str());
                 return fail("write failed");
             }
+            state_ = "checking the signature of " + std::to_string(build);
             // Verification in a child process (openssl can take several seconds on the H3): the event loop
             // (45457, Hue, front LEDs) keeps running meanwhile
             std::weak_ptr<bool> alive = alive_;
@@ -236,6 +246,7 @@ void Updater::install(const std::string &tmp, const std::string &file, int build
         return fail("signature refused");
     }
     const std::string dst = runtimeDir() + '/' + file;
+    state_ = "installing " + std::to_string(build);
     // Permissions set and data written to flash BEFORE the (atomic) rename: the binary only appears under its
     // final name complete and executable
     ::chmod(tmp.c_str(), 0755);
@@ -249,6 +260,8 @@ void Updater::install(const std::string &tmp, const std::string &file, int build
         return fail("installation failed");
     }
     syncDir(runtimeDir());
+    const std::string marker = runtimeDir() + "/.updated_to";
+    if (sys::writeFile(marker, std::to_string(build))) sys::fsyncPath(marker);
     busy_ = false;
     state_ = "build " + std::to_string(build) + " installed, restarting";
     logi("update: %s", state_.c_str());

@@ -542,6 +542,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " LENS_DISTORTION= k{" << (1000 + c.lensDistortion) << "} x{" << c.lensCenterX << "} y{" << c.lensCenterY << "}\n";
     o << " SWITCH_TO_MOOD={" << b(c.switchToMood) << "}\n";
     if (!rt.version.empty()) o << " VERSION= {" << clean(rt.version) << "}\n";
+    if (rt.build > 0) o << " BUILD= {" << rt.build << "}\n";
     o << " SSH_ENABLED= {" << b(c.sshEnabled) << "}\n";
     o << " SSH_PASSWORD_SET= {" << b(rt.sshPasswordSet) << "}\n";
     if (!rt.wifiSeal.empty()) o << " WIFI_SEAL= {" << clean(rt.wifiSeal) << "}\n";

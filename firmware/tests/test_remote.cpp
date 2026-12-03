@@ -260,6 +260,9 @@ int main(int argc, char **argv)
         Runtime rt; rt.sshPasswordSet = true;
         CHECK(settingsFrame(z, rt).find("SSH_PASSWORD_SET= {1}") != std::string::npos);
         CHECK(settingsFrame(z, Runtime()).find("SSH_PASSWORD_SET= {0}") != std::string::npos);
+        Runtime rb; rb.build = 102;
+        CHECK(settingsFrame(z, rb).find(" BUILD= {102}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find("BUILD=") == std::string::npos);
         Runtime rs; rs.wifiSeal = std::string(64, 'a');
         CHECK(settingsFrame(z, rs).find(" WIFI_SEAL= {" + std::string(64, 'a') + "}\n") != std::string::npos);
         CHECK(settingsFrame(z, Runtime()).find("WIFI_SEAL") == std::string::npos);

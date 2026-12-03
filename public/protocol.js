@@ -425,6 +425,7 @@ export function parsePayload(text) {
   }
   const ver = text.match(/VERSION\s*=?\s*\{?([\w.\-]+)\}?/);
   if (ver) state.version = ver[1];
+  { const l = lineOf(text, 'BUILD='); const m = l && l.match(/\{(\d+)\}/); if (m) state.build = +m[1]; }
   if (text.includes('NEED_SYSTEM_TIME')) state.needSystemTime = true;
 
   if (Object.keys(state).length) return { type: 'REQUESTED_DATA', state, raw: text };

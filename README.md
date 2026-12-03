@@ -354,6 +354,9 @@ an update…*):
 sh tools/build-firmware.sh && sh tools/release-firmware.sh   # -> firmware/release/ambivision-<version>-<build>.ambi
 ```
 
+The remote follows the update: download progress, signature check, installation, restart, then
+*Updated to build N*. The firmware build number is shown in *Settings → Device*.
+
 The box checks the SHA-256 and the RSA signature (`~/.ambi-keys/update_key.pem`, created on first
 use, **never publish it**), installs the new version and restarts. If the new version fails to
 start 3 times in a row, the box automatically goes back to the previous one. The release folder
@@ -369,8 +372,9 @@ sh tools/deploy-firmware.sh <box-IP>
 ```
 
 **Factory reset** (*Settings → Device*) erases **everything**: LED setup, calibration, Hue pairing,
-saved Wi-Fi networks and the SSH password. The box then opens its setup access point (§4), as when
-new. Use it before giving the box away.
+saved Wi-Fi networks and the SSH password. The box then restarts (front LED red for a moment) and
+opens its setup access point (§4) as soon as it is up, as when new. Use it before giving the box away.
+(Removing the SSH password needs an image from 2026-12-04 or later; on an older card, reflash it.)
 
 **Back to the original system**: running from the card, power off and remove it. After an eMMC
 install, the original system is in `/home/lufa/emmc-backup/emmc-<date>.img.gz` on the installer card

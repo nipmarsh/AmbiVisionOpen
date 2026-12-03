@@ -146,6 +146,7 @@ struct Runtime {
     int linkQuality = 0;
     std::string networkName;
     std::string version;
+    int build = 0;             // firmware build (Updater::BUILD): "BUILD= {n}" when > 0
     bool needSystemTime = false;
     std::string updateState;   // "up to date", "downloading 101", error...
     int irProgramming = 0;     // presses left during IR learning (6..1), 0 otherwise

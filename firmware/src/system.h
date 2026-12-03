@@ -28,7 +28,9 @@ void wifiName(const std::function<void(const std::string &)> &done); // current 
 void savedWifi(const std::function<void(std::vector<std::string>)> &done); // saved Wi-Fi networks (except the hotspot)
 void startHotspot();                          // open access point "ambivisionpro" (10.42.0.1)
 void stopHotspot();
-void forgetWifi();                            // forgets every saved network (factory reset)
+void forgetWifi(const std::function<void()> &done = {}); // forgets every saved network (factory reset)
+void reboot();                                // sudo reboot (factory reset)
+void resetSshPassword();                      // locks lufa's password again (ambi-ssh-password --reset)
 void enableDebugAccess();                     // sshd + serial console (DEBUG_OUTPUTS_ON_NOW)
 std::string boardId();                        // board identifier (SoC serial number)
 // fsync of a file or a directory (dir = true): data on the medium before an atomic rename

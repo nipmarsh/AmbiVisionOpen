@@ -3,6 +3,7 @@
 #include "core/process.h"
 #include "log.h"
 #include <algorithm>
+#include <memory>
 #include <cctype>
 #include <cerrno>
 #include <climits>
@@ -159,9 +160,17 @@ void connectWifi(const std::string &ssid, const std::string &password, const std
 
 // --- Setup access point ("ambivisionpro", 10.42.0.1, open) ------------------------------------------
 
-void savedWifi(const std::function<void(std::vector<std::string>)> &done)
+// tries: nmcli may fail while NetworkManager is still starting (boot): retried every 3 s, 6 times at most,
+// so that a failure is not taken for "no saved network" (which would open the access point for nothing)
+static void savedWifiTry(const std::function<void(std::vector<std::string>)> &done, int tries)
 {
-    runAsync("nmcli", {"-t", "-f", "NAME,TYPE", "connection", "show"}, 5000, false, [done](int code, const std::string &out) {
+    runAsync("nmcli", {"-t", "-f", "NAME,TYPE", "connection", "show"}, 5000, false, [done, tries](int code, const std::string &out) {
+        if (code != 0 && tries > 1) {
+            if (auto *loop = core::Loop::current()) {
+                loop->after(3000, [done, tries]() { savedWifiTry(done, tries - 1); });
+                return;
+            }
+        }
         std::vector<std::string> names;
         if (code == 0)
             for (const std::string &l : split(out, '\n')) {
@@ -177,6 +186,8 @@ void savedWifi(const std::function<void(std::vector<std::string>)> &done)
         done(names);
     });
 }
+
+void savedWifi(const std::function<void(std::vector<std::string>)> &done) { savedWifiTry(done, 6); }
 
 void startHotspot()
 {
@@ -201,15 +212,34 @@ void stopHotspot()
     });
 }
 
-void forgetWifi()
+void forgetWifi(const std::function<void()> &done)
 {
-    savedWifi([](std::vector<std::string> names) {
+    savedWifi([done](std::vector<std::string> names) {
+        if (names.empty()) { if (done) done(); return; }
+        auto left = std::make_shared<size_t>(names.size());
         for (const std::string &n : names)
-            runAsync("nmcli", {"connection", "delete", n}, 10000, true, [n](int code, const std::string &) {
+            runAsync("nmcli", {"connection", "delete", n}, 10000, true, [n, left, done](int code, const std::string &) {
                 if (code == 0) logi("Wi-Fi: network \"%s\" forgotten", n.c_str());
                 else logw("Wi-Fi: \"%s\" not forgotten (nmcli: code %d)", n.c_str(), code);
+                if (--*left == 0 && done) done();
             });
     });
+}
+
+void reboot()
+{
+    runAsync("reboot", {}, 10000, true, [](int code, const std::string &) {
+        if (code != 0) logw("reboot refused (code %d)", code);
+    });
+}
+
+void resetSshPassword()
+{
+    // Locks lufa's password again (as on a new image); the script ignores the option if it is too old
+    runAsync("/usr/local/sbin/ambi-ssh-password", {"--reset"}, 20000, true, [](int code, const std::string &) {
+        if (code == 0) logi("SSH: password of lufa removed");
+        else logw("SSH: password not removed (code %d; older image: reflash to get it)", code);
+    }, "\n");
 }
 
 void wifiName(const std::function<void(const std::string &)> &done)

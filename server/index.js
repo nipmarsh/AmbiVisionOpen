@@ -70,6 +70,30 @@ function sendJson(res, code, obj) {
 // + signature. The server opens it, serves it to the device on /update/ and gives it the address; the DEVICE
 // checks the signature (installed public key) before installing: an unsigned file is refused.
 const UPDATE_DIR = path.join(DATA, 'update');
+
+// Follows a firmware update after sending it: asks the device for its state every 2 s (it restarts at the
+// end) until it reports a result, for at most 6 min. client.update feeds the progress shown by the remote.
+let updateTimer = null;
+function followUpdate(buildNo, total) {
+  clearInterval(updateTimer);
+  const t0 = Date.now();
+  client.update = { build: buildNo, phase: 'sent', sent: 0, total, startedAt: t0 };
+  client.emit('status', client.snapshot());
+  updateTimer = setInterval(() => {
+    const u = client.update;
+    const st = client.state.updateState || '';
+    const done = (client.state.build === buildNo && /^updated to build/.test(st)) || /did not start|^error/.test(st)
+      || (/^up to date/.test(st) && Date.now() - t0 > 5000); // nothing newer to install (same build sent again)
+    if (done || Date.now() - t0 > 6 * 60 * 1000) {
+      clearInterval(updateTimer);
+      u.phase = done ? 'finished' : 'timeout';
+      client.emit('status', client.snapshot());
+      setTimeout(() => { if (client.update === u) { client.update = null; client.emit('status', client.snapshot()); } }, 60000);
+      return;
+    }
+    client.requestSettings();
+  }, 2000);
+}
 function readRaw(req, max = 40e6) {
   return new Promise((resolve, reject) => {
     const parts = []; let n = 0;
@@ -174,6 +198,7 @@ const server = http.createServer(async (req, res) => {
       const url2 = `http://${me}:${PORT}/update`;
       client.send(build.updateUrl(url2));
       setTimeout(() => { client.send(build.updateFirmware()); client.scheduleRefresh(); }, 500);
+      followUpdate(meta.build, files[meta.file].length);
       sendJson(res, 200, { ok: true, build: meta.build, version: meta.version, url: url2 });
     } catch (e) {
       sendJson(res, 400, { error: e.message });
@@ -184,8 +209,29 @@ const server = http.createServer(async (req, res) => {
     const f = path.basename(decodeURIComponent(url.pathname));
     fs.readFile(path.join(UPDATE_DIR, f), (err, buf) => {
       if (err) return sendJson(res, 404, { error: 'Not found' });
-      res.writeHead(200, { 'Content-Type': f.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'Cache-Control': 'no-store' });
-      res.end(buf);
+      res.writeHead(200, { 'Content-Type': f.endsWith('.json') ? 'application/json' : 'application/octet-stream',
+        'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+      const u = client.update;
+      if (!u || !/^ambivision_\d+$/.test(f)) return res.end(buf);
+      // The binary: sent in chunks so that the remote can show how far the device has got
+      u.phase = 'downloading'; u.sent = 0; u.total = buf.length;
+      let off = 0, shown = -1;
+      const step = () => {
+        while (off < buf.length) {
+          const n = Math.min(64 * 1024, buf.length - off);
+          const more = res.write(buf.subarray(off, off + n));
+          off += n; u.sent = off;
+          const pct = Math.floor((off * 100) / buf.length);
+          if (pct >= shown + 5) { shown = pct; client.emit('status', client.snapshot()); }
+          if (!more) return res.once('drain', step);
+        }
+        res.end();
+        u.phase = 'downloaded';
+        client.log('info', `The device has downloaded build ${u.build} (${Math.round(buf.length / 1024)} KB)`);
+        client.emit('status', client.snapshot());
+      };
+      res.on('close', () => { if (off < buf.length && u.phase === 'downloading') { u.phase = 'interrupted'; client.emit('status', client.snapshot()); } });
+      step();
     });
     return;
   }

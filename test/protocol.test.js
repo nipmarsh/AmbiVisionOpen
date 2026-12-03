@@ -195,3 +195,8 @@ test('NetClient: a device that moves to another address is listed once', async (
   c.onMessage('AmbiVision(eec995_V.36L)', '192.168.1.2', 'udp');
   assert.deepEqual([...c.devices.keys()].sort(), ['192.168.1.2', '192.168.1.7']);
 });
+
+test('BUILD line of the "5" answer', () => {
+  assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n BUILD= {102}\n').state.build, 102);
+  assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n').state.build, undefined);
+});

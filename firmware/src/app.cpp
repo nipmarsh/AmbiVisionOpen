@@ -160,7 +160,14 @@ bool App::start(uint16_t port)
     sys::setLed("green_led", true);
     // Unconfigured device: no saved Wi-Fi, or not connected 90 s after boot -> access point "ambivisionpro"
     // for 10 min (time to enter the Wi-Fi), then normal reconnection
-    loop_->after(90000, [this]() { setupHotspotIfNeeded(); });
+    // (no saved network at all, e.g. after a factory reset: right away, there is nothing to wait for)
+    std::weak_ptr<bool> alive = alive_;
+    sys::savedWifi([this, alive](std::vector<std::string> names) {
+        const auto a = alive.lock();
+        if (!a || !*a) return;
+        if (names.empty()) loop_->after(5000, [this, alive]() { const auto b = alive.lock(); if (b && *b) setupHotspotIfNeeded(true); });
+        else loop_->after(90000, [this, alive]() { const auto b = alive.lock(); if (b && *b) setupHotspotIfNeeded(); });
+    });
     logi("AmbiVision %s (build %d) ready on port %u (settings: %s)", VERSION, Updater::BUILD, port, path_.c_str());
     return true;
 }
@@ -254,6 +261,32 @@ void App::renewSealKey()
     seal::x25519Base(sealPub_, sealPriv_);
 }
 
+// Factory reset: everything erased, then a restart, as if the box had been unplugged and plugged back in.
+// With no saved network left, it opens the setup access point right after boot.
+void App::factoryReset()
+{
+    if (resetting_) return; // the remote sends it over UDP and TCP
+    resetting_ = true;
+    logi("factory reset: everything back to defaults, then restart");
+    cfg_ = store::factoryDefaults(cfg_);
+    saveNow();
+    std::remove((path_ + ".hue-snapshot").c_str()); // light state of another owner
+    std::remove(sshPasswordMarker().c_str());
+    sshPasswordSet_ = false;
+    sys::resetSshPassword();
+    std::weak_ptr<bool> alive = alive_;
+    auto restart = [this, alive]() {
+        const auto a = alive.lock();
+        if (!a || !*a || rebooting_) return;
+        rebooting_ = true;
+        sys::setLed("green_led", false);
+        sys::setLed("red_led", true);
+        loop_->after(1500, []() { sys::reboot(); }); // the "Ok" answer and the log go out first
+    };
+    sys::forgetWifi(restart);          // resale: no network of the owner left
+    loop_->after(15000, restart);      // nmcli stuck: restart anyway
+}
+
 rp::Runtime App::runtime() const
 {
     rp::Runtime rt;
@@ -263,6 +296,7 @@ rp::Runtime App::runtime() const
     rt.timezone = timezone_;
     rt.ntpSynced = ntpSynced_;
     rt.version = name_;
+    rt.build = Updater::BUILD;
     {
         const time_t t = std::time(nullptr);
         struct tm tmv;
@@ -785,12 +819,7 @@ void App::handle(const std::string &command, const Reply &reply)
         updater_->check(true);
         break;
     case rp::Cmd::SetDefault:
-        cfg_ = store::factoryDefaults(cfg_);
-        std::remove((path_ + ".hue-snapshot").c_str()); // light state of another owner
-        sys::forgetWifi(); // resale: no network of the owner left
-        loop_->after(3000, [this]() { setupHotspotIfNeeded(true); });
-        logi("factory reset: everything back to defaults");
-        changed = true;
+        factoryReset();
         break;
     case rp::Cmd::Settings: {
         rp::Changes ch = rp::apply(cmd.settings, cfg_);
@@ -806,12 +835,10 @@ void App::handle(const std::string &command, const Reply &reply)
                 engine_->startCalibration(ch.calibName);
             }
         }
-        if (ch.factoryReset) {
-            cfg_ = store::factoryDefaults(cfg_);
-            std::remove((path_ + ".hue-snapshot").c_str());
-            sys::forgetWifi(); // resale: no network of the owner left
-            loop_->after(3000, [this]() { setupHotspotIfNeeded(true); });
-            logi("factory reset: everything back to defaults");
+        if (ch.factoryReset) { // nothing else of this command matters: the box restarts
+            factoryReset();
+            reply("AmbiVisionOk\n");
+            return;
         }
         if (ch.network) joinWifi(ch.ssid, ch.password);
         if (ch.sealedNetwork) {

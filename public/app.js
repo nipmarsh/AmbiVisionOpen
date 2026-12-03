@@ -1292,9 +1292,10 @@ $('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 
   } }, t('Set the time')),
   h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')),
   h('button', { class: 'btn danger', onclick: () => {
-    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. Everything will have to be set up again.\n\nContinue?'))) cmd('factoryReset');
+    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) cmd('factoryReset');
   } }, t('Factory reset')),
-), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')));
+), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')),
+h('div', { id: 'updProgress', class: 'upd-progress', hidden: true }, h('div', { class: 'upd-bar' }, h('span', {})), h('p', { class: 'upd-text' })));
 // Update by file: sent to the server, which serves it to the device (the device checks the signature)
 const updFile = h('input', { type: 'file', accept: '.ambi', hidden: true, onchange: async () => {
   const f = updFile.files[0];
@@ -1344,7 +1345,52 @@ function renderSsh() {
   $('#sshState').textContent = ssh.passwordSet ? t('A password has already been set.') : t('No password set yet.');
 }
 
+// Update state reported by the device (English, see firmware/src/updater.cpp) -> interface language
+function updateText(st) {
+  const rules = [
+    [/^checking$/, () => t('Looking for an update')],
+    [/^downloading (\d+)/, (m) => t('Downloading build {b}', { b: m[1] })],
+    [/^checking the signature of (\d+)/, (m) => t('Checking the signature of build {b}', { b: m[1] })],
+    [/^installing (\d+)/, (m) => t('Installing build {b}', { b: m[1] })],
+    [/^build (\d+) installed, restarting/, (m) => t('Build {b} installed, restarting', { b: m[1] })],
+    [/^updated to build (\d+)/, (m) => t('Updated to build {b}', { b: m[1] })],
+    [/^build (\d+) did not start, back to build (\d+)/, (m) => t('Build {a} did not start: back to build {b}', { a: m[1], b: m[2] })],
+    [/^up to date \((\d+)\)/, (m) => t('Up to date (build {b})', { b: m[1] })],
+    [/^build (\d+) available/, (m) => t('Build {b} available', { b: m[1] })],
+    [/^error: (.*)/, (m) => t('Update failed: {why}', { why: m[1] })],
+    [/^no source$/, () => t('No update source')],
+  ];
+  for (const [re, f] of rules) { const m = st.match(re); if (m) return f(m); }
+  return st;
+}
+
+// Progress of an update sent from this remote (status.update, followed by the server)
+function renderUpdate() {
+  const box = $('#updProgress');
+  if (!box) return;
+  const u = status.update;
+  box.hidden = !u;
+  if (!u) return;
+  const mb = (n) => (n / 1048576).toFixed(1);
+  const st = S.updateState || '';
+  let pct = 0, text;
+  if (u.phase === 'sent') { pct = 2; text = t('Build {b} sent, the device is getting ready…', { b: u.build }); }
+  else if (u.phase === 'downloading') {
+    pct = 5 + Math.round((u.sent / u.total) * 70);
+    text = t('The device downloads build {b}: {p} % ({s} / {t} MB)', { b: u.build, p: Math.round((u.sent * 100) / u.total), s: mb(u.sent), t: mb(u.total) });
+  } else if (u.phase === 'interrupted') { text = t('Download interrupted: the device will report the error'); }
+  else if (u.phase === 'downloaded') {
+    pct = /restarting/.test(st) || !status.online ? 90 : /installing/.test(st) ? 85 : 80;
+    text = !status.online ? t('The device restarts on build {b}…', { b: u.build }) : updateText(st);
+  } else if (u.phase === 'finished') { pct = 100; text = updateText(st); }
+  else { text = t('No answer from the device for 6 min: check its state in Settings'); }
+  box.querySelector('.upd-bar span').style.width = `${pct}%`;
+  box.querySelector('.upd-bar').classList.toggle('failed', /^error|did not start/.test(st) || u.phase === 'interrupted' || u.phase === 'timeout');
+  box.querySelector('.upd-text').textContent = text;
+}
+
 function renderSettings() {
+  renderUpdate();
   renderDevices();
   for (const [k, t] of Object.entries(miscToggles)) t.set(S.misc[k]);
   for (const [k, s] of Object.entries(thrSliders)) s.set(S.thresholds[k]);
@@ -1364,7 +1410,8 @@ function renderSettings() {
     ['Transport', (status.transport || 'udp').toUpperCase()],
     [t('Wi-Fi network'), S.networkName || '—'],
     [t('Device time'), S.deviceTime ? `${new Date((S.deviceTime.epoch * 1000) + (Date.now() - S.deviceTime.at)).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: S.deviceTime.tz || 'UTC', dateStyle: 'short', timeStyle: 'short' })} (${S.deviceTime.tz || '?'}${S.deviceTime.ntp ? t(', synchronised over the Internet') : ''})` : '—'],
-    [t('Update'), S.updateState || '—'],
+    [t('Firmware build'), S.build ?? '—'],
+    [t('Update'), S.updateState ? updateText(S.updateState) : '—'],
     [t('Link quality'), S.linkQuality ?? '—'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
 }

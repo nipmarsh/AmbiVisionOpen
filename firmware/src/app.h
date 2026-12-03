@@ -63,6 +63,7 @@ private:
     void updateHueDriving(); // combines hueEnabled/mode/activity -> Hue::setDriving (snapshot/restore)
     void setupHotspotIfNeeded(bool force = false); // setup access point (10 min)
     void joinWifi(const std::string &ssid, const std::string &password); // leaves the access point, reopens it on failure
+    void factoryReset();                           // erase everything, forget the Wi-Fi, restart the box
     void renewSealKey();                           // new X25519 pair for CONNECTION_SEALED (seal.h)
     rp::Runtime runtime() const;
 
@@ -90,6 +91,7 @@ private:
     unsigned hotspotGen_ = 0;    // bumped at each access point opening / Wi-Fi attempt: stale timers do nothing
     std::string lastJoinId_;     // SHA-256 of the last Wi-Fi request (SSID \0 password), to drop its UDP/TCP twin
     int64_t lastJoinMs_ = 0;
+    bool resetting_ = false, rebooting_ = false; // factory reset in progress
     bool joinBusy_ = false, hasPendingJoin_ = false; // a Wi-Fi attempt is running / another one waits
     std::pair<std::string, std::string> pendingJoin_;
     uint8_t sealPriv_[32] = {}, sealPub_[32] = {}; // device key for sealed Wi-Fi credentials (never saved)

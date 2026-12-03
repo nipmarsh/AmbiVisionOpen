@@ -91,6 +91,7 @@ export class NetClient extends Emitter {
       online: this.online,
       lastSeen: this.lastSeen || null,
       devices: [...this.devices.values()],
+      update: this.update || null, // firmware update followed by the server: { build, phase, sent, total }
       state: this.state,
       stateVersion: this.stateVersion,
       imageVersion: this.imageVersion,
