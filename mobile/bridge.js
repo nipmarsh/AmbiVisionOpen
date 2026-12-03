@@ -63,17 +63,12 @@ const api = {
   'POST /api/discover': async () => ({ devices: await client.discover() }),
   'POST /api/select': ({ ip }) => { client.select(String(ip)); return client.snapshot(); }, // UDP only on mobile
   'POST /api/refresh': () => { client.requestSettings(); return { ok: true }; },
-  'POST /api/cmd': (body) => {
-    const list = body.batch || [body];
-    const sent = list.map(({ name, args = [] }) => {
-      const fn = build[name];
-      if (typeof fn !== 'function') throw err(`Unknown command: ${name}`);
-      return client.send(fn(...args));
-    });
-    if (!list.every((c) => c.name === 'getAllSettings')) client.scheduleRefresh();
-    return { sent };
+  'POST /api/cmd': (body) => client.runCommands(body.batch || [body]),
+  'POST /api/raw': async ({ payload }) => {
+    const r = await client.sendConfirmed([String(payload).replace(/\\n/g, '\n')]);
+    client.scheduleRefresh();
+    return r;
   },
-  'POST /api/raw': ({ payload }) => { const sent = client.send(String(payload).replace(/\\n/g, '\n')); client.scheduleRefresh(); return { sent }; },
   'POST /api/ssh-password': ({ password, current }) => {
     client.send(build.sshPassword(String(password ?? ''), current ? String(current) : undefined));
     client.refreshSeries(); // the device changes it in the background (a few seconds)

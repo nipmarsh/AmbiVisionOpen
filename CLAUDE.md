@@ -84,6 +84,18 @@ browser / Electron / Capacitor WebView
 - The remote holds **no calibration or detection logic**: the box runs them (`CALIBRATE={...}`) and the
   remote starts them and shows progress. `tools/*-ref.js` are JavaScript reference implementations,
   used to produce the expected values for the firmware tests.
+- **Rule: every send is confirmed before the UI says it worked.** The box answers each frame with
+  `AmbiVisionOk`. `NetClient.sendConfirmed` / `runCommands` count those answers (`{sent, acked, expected}`),
+  and `/api/cmd` and `/api/raw` return them. In `app.js`, every command goes through `send()` (`cmd`,
+  `batch`): it drives the `#syncState` mark in the status pill and toasts on a missing answer. A success
+  message ("applied", "set") is shown only when `confirmed(r)` is true, never just after sending. An effect
+  the box applies later (SSH password, Wi-Fi, update, calibration, reset) must report a result the remote
+  waits for (a sequence number, a phase, a build number, going offline), with a time limit and a message
+  when it runs out. To re-read the state, use `readState()`, which resolves when a new state has arrived.
+- **Rule: every job longer than about a second shows that it is running.** Use a progress bar when the
+  progress can be measured (`job().set(text, pct)`, `wizard.progress`, the update bar), otherwise a
+  spinner (`job(text)`, `wizard.busy`, the `.spin` class). End it with a result message, including on
+  failure or timeout.
 
 ## Firmware architecture (`firmware/src/`)
 

@@ -31,6 +31,28 @@ function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
+// Long job (rule: every job longer than ~1 s shows a progress bar, or a spinner when progress cannot be
+// measured): a sticky line above the toasts until end(). The most recent running job is shown.
+const jobs = [];
+const progressBar = (pct) => h('div', { class: 'upd-bar' }, h('span', { style: `width:${Math.max(0, Math.min(100, pct))}%` }));
+function renderJob() {
+  const el = $('#job'); const j = jobs[jobs.length - 1];
+  el.classList.toggle('show', !!j);
+  if (j) el.replaceChildren(...[h('span', { class: 'spin' }, j.text), j.pct == null ? null : progressBar(j.pct)].filter(Boolean));
+}
+function job(text) {
+  const j = { text, pct: null };
+  jobs.push(j); renderJob();
+  return {
+    /** New text and/or progress (0-100; null = spinner only). */
+    set(text2, pct = null) { if (text2) j.text = text2; j.pct = pct; renderJob(); },
+    /** Ends the job; msg (optional) goes to a toast. */
+    end(msg) { const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1); renderJob(); if (msg) toast(msg); },
+  };
+}
+/** true when every frame of a send() answer was acknowledged by the device. */
+const confirmed = (r) => !!r && r.acked >= r.expected;
+
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -40,8 +62,43 @@ async function api(path, body) {
   return data;
 }
 
-const cmd = (name, ...args) => api('/api/cmd', { name, args }).catch((e) => toast(e.message));
-const batch = (...list) => api('/api/cmd', { batch: list.map(([name, ...args]) => ({ name, args })) }).catch((e) => toast(e.message));
+// --- Every send is confirmed (rule: CLAUDE.md) -------------------------------------------------------------
+// The server waits for the device's "Ok" to each command and reads the state back; the sync indicator next to
+// the connection pill shows Sending… / ✓ / ✗, and the controls are then redrawn from the state the device
+// reports (a second read once the field being edited is released). Resolves { acked, expected } or null.
+let syncPending = 0, syncLate = 0;
+function syncMark(state) {
+  const el = $('#syncState');
+  if (!el) return;
+  el.dataset.state = state;
+  el.textContent = state === 'busy' ? '…' : state === 'ok' ? '✓' : state === 'fail' ? '✗' : '';
+  el.title = state === 'busy' ? t('Sending…') : state === 'ok' ? t('Applied by the device') : state === 'fail' ? t('Not confirmed by the device') : '';
+  clearTimeout(syncMark.t);
+  if (state === 'ok') syncMark.t = setTimeout(() => syncMark(''), 1500);
+}
+async function send(list) {
+  syncPending++;
+  syncMark('busy');
+  try {
+    const r = await api('/api/cmd', list.length === 1 ? list[0] : { batch: list });
+    syncPending = Math.max(0, syncPending - 1);
+    if (r.acked < r.expected) {
+      syncMark('fail');
+      toast(status.online ? t('The device did not confirm: setting maybe not applied') : t('Device offline: not applied'));
+    } else if (syncPending === 0) syncMark('ok');
+    // The state read 0.9 s later may be ignored by a field still being edited: read it again afterwards
+    clearTimeout(syncLate);
+    syncLate = setTimeout(() => api('/api/refresh', {}).catch(() => {}), 2800);
+    return r;
+  } catch (e) {
+    syncPending = Math.max(0, syncPending - 1);
+    syncMark('fail');
+    toast(e.message);
+    return null;
+  }
+}
+const cmd = (name, ...args) => send([{ name, args }]);
+const batch = (...list) => send(list.map(([name, ...args]) => ({ name, args })));
 
 const timers = {};
 function debounce(key, fn, ms = 160) {
@@ -385,8 +442,7 @@ $('#ledApply').addEventListener('click', async () => {
   S.ledsCount = l;
   touch('mode');
   S.currentMode = MODE.TURN_OFF;
-  await batch(['turnOff'], ['ledsType', S.ledsType], ['ledsCount', l]);
-  toast(t('LED configuration sent'));
+  if (confirmed(await batch(['turnOff'], ['ledsType', S.ledsType], ['ledsCount', l]))) toast(t('LED configuration applied by the device'));
   renderHome();
 });
 
@@ -527,7 +583,7 @@ const lensSlider = slider({
 });
 $('#lensCard .btns').before(lensSlider.el);
 
-$('#sendPoints').addEventListener('click', () => { cmd('trackingPoints', S.trackingPoints); toast(t('Corners sent')); });
+$('#sendPoints').addEventListener('click', async () => { if (confirmed(await cmd('trackingPoints', S.trackingPoints))) toast(t('Corners applied by the device')); });
 $('#rotate').addEventListener('click', () => {
   const i = (ORIENTATIONS.indexOf(S.screenOrientation) + 1) % 4;
   S.screenOrientation = ORIENTATIONS[i];
@@ -568,10 +624,10 @@ async function takePhoto({ capture = true, settle = 0 } = {}) {
   //  - outside capture mode (off, ambience, auto standby), UPDATE takes no photo: switch to capture mode
   //    first.
   if (capture) {
-    await api('/api/cmd', { batch: [{ name: 'setMode', args: [MODE.CAPTURE] }] });
+    if (!confirmed(await cmd('setMode', MODE.CAPTURE))) throw new Error(t('The device did not confirm capture mode'));
     await sleep(300);
   }
-  await api('/api/cmd', { batch: [{ name: 'updateCameraView', args: [] }] });
+  if (!confirmed(await cmd('updateCameraView'))) throw new Error(t('The device did not confirm the photo request'));
   await sleep(500);
   // The photo arrives in ONE UDP datagram of 10–30 KB (~20 IP fragments): on Wi-Fi, a lost fragment = a
   // lost photo (observed: ~1 request out of 20-30 without answer). "9" only sends the picture in memory
@@ -595,16 +651,17 @@ async function takePhoto({ capture = true, settle = 0 } = {}) {
 const screenShows = (what) => document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
 
 $('#takePhoto').addEventListener('click', async () => {
+  const j = job(t('Taking a photo…'));
   try {
-    toast(t('Photo requested…'));
     const img = await takePhoto();
+    j.end();
     // almost black photo: it is nearly always the SCREEN that is black (source in standby, screen saver,
     // fade...), not the camera
     let sum = 0; const d = img.data;
     for (let i = 0; i < d.length; i += 16) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
     const mean = sum / (d.length / 16);
     toast(mean < 6 ? t('Photo received, but almost black: is the screen really showing a picture?') : t('Photo received'));
-  } catch (e) { toast(e.message); }
+  } catch (e) { j.end(e.message); }
 });
 
 // Small step-by-step wizard shown in a card
@@ -621,6 +678,8 @@ function wizard(el) {
       });
     },
     busy(title, text = '') { this.show(h('b', {}, title), h('p', { class: 'spin' }, text)); },
+    /** Title + progress bar (pct 0-100) + optional extra nodes (log). */
+    progress(title, pct, ...extra) { this.show(h('b', {}, title), progressBar(pct), ...extra); },
   };
 }
 
@@ -660,6 +719,7 @@ async function boxGeometry(name, title, W, intro) {
   detLog.replaceChildren();
   await cmd('setMode', MODE.CAPTURE);
   const st = await runBoxCalibration(name, title, W, detLog);
+  W.busy(title, t('Reading the result and a new photo…'));
   await api('/api/refresh', {}).catch(() => {});
   await sleep(400);
   try { await takePhoto({ capture: true }); } catch { /* no photo: the frame is enough */ }
@@ -681,8 +741,9 @@ onCalib('#detectApp', () => boxGeometry('screen', t('1. Locate the screen'), det
 const calW = wizard($('#calibWizard'));
 const calLog = h('div', { class: 'cal-log' });
 const swatch = (c) => h('i', { class: 'sw', style: `background:rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})` });
-function calProgress(title) {
-  calW.show(h('b', {}, title), calLog);
+function calProgress(title, pct = null) {
+  if (pct == null) calW.show(h('b', { class: 'spin' }, title), calLog);
+  else calW.progress(title, pct, calLog);
 }
 const logCal = (msg) => { calLog.append(h('div', {}, msg)); };
 
@@ -722,7 +783,8 @@ function renderCalibState() {
 async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
   S.calibration = null;
   S.calibrationLog = [];
-  await cmd('calibrate', name);
+  W.busy(title, t('Starting on the device…'));
+  if (!confirmed(await cmd('calibrate', name))) return { code: 4 };
   const t0 = Date.now();
   for (;;) {
     await sleep(700);
@@ -736,7 +798,7 @@ async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
       await cmd('calibrate', 'continue');
       continue;
     }
-    if (st) W.show(h('b', {}, `${title}… ${st.pct || 0} %`), logEl);
+    if (st) W.progress(`${title}… ${st.pct || 0} %`, st.pct || 0, logEl);
     if (st && !st.active) return st;
     if (Date.now() - t0 > 600000) return { code: 4 }; // garde-fou : 10 min
   }
@@ -781,7 +843,7 @@ onCalib('#calibCamera', async () => {
   };
   try {
     S.calibration = null; // ignore the state of a previous calibration
-    await cmd('calibrate', 'camera');
+    if (!confirmed(await cmd('calibrate', 'camera'))) throw new Error(t('The device did not confirm the start'));
     // Poll CALIBRATION= through /api/refresh until the end (active -> false), with a duration safety net.
     // A missing answer does not block: the loop waits and tries again, and stops at the safety net (90 s)
     // with a "no convergence" code.
@@ -791,7 +853,7 @@ onCalib('#calibCamera', async () => {
       await sleep(700);
       await api('/api/refresh', {}).catch(() => {});
       st = S.calibration;
-      if (st) calProgress(t('The device is setting the camera gains… {p} %', { p: st.pct || 0 }));
+      if (st) calProgress(t('The device is setting the camera gains… {p} %', { p: st.pct || 0 }), st.pct || 0);
       if (st && !st.active) break;                 // finished: S.calibration holds the final code
       if (Date.now() - t0 > 90000) { st = { code: 4 }; break; } // safety net
     }
@@ -814,8 +876,8 @@ onCalib('#calibCamera', async () => {
       h('p', { class: 'hint' }, t('Gains kept by the device: R {r} · G {g} · B {b}.', { r: signed(S.cameraSettings.gainR), g: signed(S.cameraSettings.gainG), b: signed(S.cameraSettings.gainB) })),
       h('div', { class: 'btns' },
         h('button', { class: 'btn', onclick: async () => {
-          await cmd('calibrate', 'undo'); // restores the pre-calibration snapshot on the device
-          await api('/api/refresh', {}).catch(() => {});
+          if (!confirmed(await cmd('calibrate', 'undo'))) return; // restores the pre-calibration snapshot on the device
+          await readState();
           markCameraCalibrated(false);
           renderCapture();
           toast(t('Previous settings restored'));
@@ -832,11 +894,11 @@ $('#calibReset').addEventListener('click', () => {
   Object.assign(S.cameraSettings, { gainR: 0, gainG: 0, gainB: 0 });
   S.scale = [255, 255, 255]; S.gammas = [100, 100, 100];
   const n = [100, 100, 100];
-  batch(['cameraGains', S.cameraSettings], ['scale', [255, 255, 255]], ['gammas', n], ['zoneGains', { l: n, t: n, r: n, b: n }], ['clearColorWizard']);
+  batch(['cameraGains', S.cameraSettings], ['scale', [255, 255, 255]], ['gammas', n], ['zoneGains', { l: n, t: n, r: n, b: n }], ['clearColorWizard'])
+    .then((r) => { if (confirmed(r)) toast(t('Camera gains, per-side tint, gammas and LED scale reset')); });
   markCameraCalibrated(false);
   renderCapture();
   calW.hide();
-  toast(t('Camera gains, per-side tint, gammas and LED scale reset'));
 });
 
 const areaSliders = {};
@@ -980,13 +1042,16 @@ setLangPick(LANG);
 let transport = 'udp';
 const setTransport = segmented($('#transport'), (v) => { transport = v; });
 $('#discover').addEventListener('click', async () => {
-  toast(t('Searching…'));
+  const j = job(t('Searching…'));
   try {
     const { devices } = await api('/api/discover', {});
-    toast(devices.length ? t('{n} device(s) found', { n: devices.length }) : t('No device found'));
-  } catch (e) { toast(e.message); }
+    j.end(devices.length ? t('{n} device(s) found', { n: devices.length }) : t('No device found'));
+  } catch (e) { j.end(e.message); }
 });
-$('#refresh').addEventListener('click', () => api('/api/refresh', {}).then(() => toast(t('Settings requested'))).catch((e) => toast(e.message)));
+$('#refresh').addEventListener('click', async () => {
+  const j = job(t('Reading the settings…'));
+  j.end(await readState() ? t('Settings read from the device') : t('The device did not answer'));
+});
 $('#connectIp').addEventListener('click', () => {
   const ip = $('#manualIp').value.trim();
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return toast(t('Invalid IP address'));
@@ -1001,12 +1066,26 @@ $('#sendWifi').addEventListener('click', async () => {
   if (ssid.trim().length < 3) return toast(t('Network name too short'));
   if (/5\s?G$/i.test(ssid.trim()) && !confirm(t('This network looks like 5 GHz, which the device does not support. Continue?'))) return;
   if (password.length < 4) return toast(t('Password too short'));
+  const j = job(t('Sending the Wi-Fi credentials…'));
   try {
     const r = await api('/api/wifi', { ssid, password });
+    j.end();
     const msg = r.sealed ? t('Sent encrypted') : t('Sent unencrypted (the device or this app does not support encryption)');
     $('#wifiResult').textContent = t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg });
-  } catch (e) { toast(e.message); }
+  } catch (e) { j.end(e.message); }
 });
+
+// Factory reset: the device confirms, erases, then restarts into its setup access point. The remote shows a
+// spinner until the device leaves (offline), then says where to find it.
+async function factoryReset() {
+  const j = job(t('Factory reset: the device erases its settings…'));
+  if (!confirmed(await cmd('factoryReset'))) { j.end(t('The device did not confirm the reset: nothing was erased')); return; }
+  j.set(t('Erased: the device restarts…'));
+  const t0 = Date.now();
+  while (status.online && Date.now() - t0 < 45000) await sleep(500);
+  j.end(status.online ? t('The device is still answering: the reset may not have finished')
+    : t('The device restarted: join the "ambivisionpro" Wi-Fi network to set it up again'));
+}
 
 function renderDevices() {
   const box = $('#devices');
@@ -1030,7 +1109,7 @@ const miscToggles = {
   switchToMood: toggle({ key: 'm-mood', label: t('Switch to ambience'), hint: t('Ambience mode for 15 min after the screen goes off'), onChange: (v) => { S.misc.switchToMood = v; cmd('misc', S.misc); } }),
 };
 $('#misc').append(...Object.values(miscToggles).map((t) => t.el), h('div', { class: 'btns' },
-  h('button', { class: 'btn', onclick: () => { cmd('programRemote'); toast(t('IR remote learning: follow the manual')); } }, t('Learn an IR remote'))));
+  h('button', { class: 'btn', onclick: async () => { if (confirmed(await cmd('programRemote'))) toast(t('IR remote learning started: follow the manual')); } }, t('Learn an IR remote'))));
 
 // --- Allumage / extinction automatiques -----------------------------------------------------------
 // Shown as -10…+10 (0 = factory); the device receives (v+10)*5. These are adjustments around factory
@@ -1240,7 +1319,10 @@ hueSvg.addEventListener('pointerup', () => {
 });
 
 const hueRetry = h('button', { class: 'btn', onclick: () => { batch(['hueEnabled', false], ['hueEnabled', true]); S.hue.enabled = true; startPairing(); } }, t('Pair again'));
-const hueReload = h('button', { class: 'btn', onclick: () => api('/api/refresh', {}).then(() => toast(t('Lights requested again'))) }, t('Read the lights again'));
+const hueReload = h('button', { class: 'btn', onclick: async () => {
+  const j = job(t('Reading the lights…'));
+  j.end(await readState() ? t('{n} light(s) read', { n: (S.hue.lights || []).length }) : t('The device did not answer'));
+} }, t('Read the lights again'));
 
 $('#hue').append(
   hueEnabled.el, hueStatus, pairBox,
@@ -1275,7 +1357,7 @@ function renderHue() {
     const left = Math.max(0, Math.round((pairing.until - Date.now()) / 1000));
     pairBox.className = 'pair-box show';
     pairBox.replaceChildren(h('b', {}, t('Press the round button of the Hue bridge now')),
-      h('span', {}, t('Waiting for the lights… {left} s', { left })));
+      h('span', { class: 'spin' }, t('Waiting for the lights… {left} s', { left })));
   } else pairBox.className = 'pair-box';
   if (!isEditing('hue-place')) renderHuePlace();
   for (const [k, x] of Object.entries(hueSliders)) x.set(S.hue[k]);
@@ -1288,11 +1370,11 @@ const kv = h('dl', { class: 'kv' });
 $('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 'btns' },
   h('button', { class: 'btn', onclick: () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    cmd('setDateAndClock', new Date(), tz); toast(t('Time zone {tz} sent', { tz }));
+    cmd('setDateAndClock', new Date(), tz).then((r) => { if (confirmed(r)) toast(t('Time and time zone {tz} set', { tz })); });
   } }, t('Set the time')),
   h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')),
   h('button', { class: 'btn danger', onclick: () => {
-    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) cmd('factoryReset');
+    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) factoryReset();
   } }, t('Factory reset')),
 ), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')),
 h('div', { id: 'updProgress', class: 'upd-progress', hidden: true }, h('div', { class: 'upd-bar' }, h('span', {})), h('p', { class: 'upd-text' })));
@@ -1321,6 +1403,7 @@ $('#sendSshPw').addEventListener('click', async () => {
   try {
     const current = S.ssh?.passwordSet ? $('#sshOld').value : undefined;
     if (S.ssh?.passwordSet && !current) return toast(t('Enter the current password'));
+    $('#sshState').textContent = t('Sending…'); $('#sshState').classList.add('spin');
     await api('/api/ssh-password', { password: pw, current });
     $('#sshPw').value = ''; $('#sshPw2').value = ''; $('#sshOld').value = '';
     // Followed until the device reports its result (renderSsh)
@@ -1374,6 +1457,7 @@ function renderSsh() {
     }
   }
   $('#sshState').textContent = text;
+  $('#sshState').classList.toggle('spin', !!sshPending);
 }
 
 // Update state reported by the device (English, see firmware/src/updater.cpp) -> interface language
@@ -1455,7 +1539,9 @@ function renderSettings() {
 $('#sendRaw').addEventListener('click', () => {
   const payload = $('#raw').value;
   if (!payload) return;
-  api('/api/raw', { payload }).then(() => toast(t('Sent'))).catch((e) => toast(e.message));
+  api('/api/raw', { payload })
+    .then((r) => toast(confirmed(r) ? t('Acknowledged by the device') : t('No acknowledgement from the device')))
+    .catch((e) => toast(e.message));
 });
 const logEl = $('#log');
 function addLog(e) {
@@ -1469,10 +1555,21 @@ function addLog(e) {
 // Synchronisation with the server
 // ------------------------------------------------------------------------------------------------
 let boxLedsType = null; // LED type read back from the device (reference to confirm a change)
+const stateWaiters = [];
+/** Asks the device for its full state ("5") and resolves true when a NEW state has arrived (false: timeout). */
+function readState(timeout = 4000) {
+  return new Promise((resolve) => {
+    const tm = setTimeout(() => { const i = stateWaiters.indexOf(f); if (i >= 0) stateWaiters.splice(i, 1); resolve(false); }, timeout);
+    const f = () => { clearTimeout(tm); resolve(true); };
+    stateWaiters.push(f);
+    api('/api/refresh', {}).catch(() => {});
+  });
+}
 function applyStatus(s) {
   status = s;
   if (s.state && s.stateVersion !== stateVersion) {
     stateVersion = s.stateVersion;
+    queueMicrotask(() => stateWaiters.splice(0).forEach((f) => f()));
     const incoming = { ...s.state };
     if (isEditing('mode')) for (const k of MODE_KEYS) delete incoming[k];
     merge(S, incoming);

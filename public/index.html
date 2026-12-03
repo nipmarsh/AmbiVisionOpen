@@ -22,7 +22,7 @@
       <span>AmbiVision</span>
     </div>
     <button class="status" id="statusPill" data-go="settings" title="Connection" data-i18n-attr="title">
-      <i></i><span id="statusText" data-i18n>Searching…</span>
+      <i></i><span id="statusText" data-i18n>Searching…</span><b id="syncState" class="sync" aria-live="polite"></b>
     </button>
   </header>
 
@@ -254,6 +254,7 @@
     <button data-go="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke-width="2"/></svg><span data-i18n>Settings</span></button>
   </nav>
 
+  <div class="job" id="job" role="status" aria-live="polite"></div>
   <div class="toast" id="toast"></div>
   <script type="module" src="/app.js"></script>
 </body>

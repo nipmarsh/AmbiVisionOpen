@@ -92,8 +92,9 @@ const routes = {
   'POST /api/discover': () => ({ devices: st.devices }),
   'POST /api/select': ({ transport }) => { if (transport) st.transport = transport; return st; },
   'POST /api/refresh': () => { send(build.getAllSettings()); return { ok: true }; },
-  'POST /api/cmd': (b) => { const sent = (b.batch || [b]).map(({ name, args = [] }) => send(build[name](...args))); refresh(); return { sent }; },
-  'POST /api/raw': ({ payload }) => { const sent = send(String(payload).replace(/\\n/g, '\n')); refresh(); return { sent }; },
+  // the simulated device applies every frame at once: each one counts as acknowledged
+  'POST /api/cmd': (b) => { const sent = (b.batch || [b]).map(({ name, args = [] }) => send(build[name](...args))); refresh(); return { sent, acked: sent.length, expected: sent.length }; },
+  'POST /api/raw': ({ payload }) => { const sent = send(String(payload).replace(/\\n/g, '\n')); refresh(); return { sent, acked: 1, expected: 1 }; },
   'POST /api/wifi': () => ({ ok: true, msg: 'Demo: nothing was sent' }),
 };
 const realFetch = window.fetch.bind(window);

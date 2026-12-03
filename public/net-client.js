@@ -68,6 +68,8 @@ export class NetClient extends Emitter {
     this.ip = opts.ip || null;
     this.state = {};
     this.stateVersion = 0;
+    this.acks = 0;           // "Ok" answers received from the selected device (one per command handled)
+    this.ackWaiters = new Set();
     this.lastSeen = 0;
     this.image = null; // last photo from the device camera (JPEG bytes, Uint8Array)
     this.imageVersion = 0;
@@ -202,6 +204,40 @@ export class NetClient extends Emitter {
     if (this.ip) this.send(build.getAllSettings());
   }
 
+  /**
+   * Sends payloads and waits for the device's "Ok" (one per command, sent once the command is handled).
+   * Resolves { sent, acked, expected }: acked < expected means some commands were not confirmed (UDP datagram
+   * lost, device offline or busy). Every command of the remote goes through here: see CLAUDE.md, "Every send
+   * is confirmed".
+   */
+  async sendConfirmed(payloads, timeoutMs = 2000) {
+    const start = this.acks;
+    const sent = payloads.map((p) => this.send(p));
+    const expected = payloads.length;
+    if (this.acks - start < expected) {
+      await new Promise((resolve) => {
+        const w = () => { if (this.acks - start >= expected) done(); };
+        const timer = setTimeout(() => done(), timeoutMs);
+        const done = () => { clearTimeout(timer); this.ackWaiters.delete(w); resolve(); };
+        this.ackWaiters.add(w);
+      });
+    }
+    return { sent, acked: Math.min(expected, this.acks - start), expected };
+  }
+
+  /** Named commands of build.* (the /api/cmd route of the server and of the phone app). */
+  async runCommands(list) {
+    const payloads = list.map(({ name, args = [] }) => {
+      const fn = build[name];
+      if (typeof fn !== 'function') throw Object.assign(new Error(`Unknown command: ${name}`), { code: 400 });
+      return fn(...args);
+    });
+    const r = await this.sendConfirmed(payloads);
+    // State read back: the remote shows what the device kept, not what was sent
+    if (!list.every((c) => c.name === 'getAllSettings')) this.scheduleRefresh();
+    return r;
+  }
+
   /** Reads the settings back several times: for a change the device makes in the background (SSH password). */
   refreshSeries(delays = [1000, 2500, 4500, 7000, 10000, 14000]) {
     for (const ms of delays) setTimeout(() => this.requestSettings(), ms);
@@ -315,6 +351,10 @@ export class NetClient extends Emitter {
     }
     this.lastSeen = Date.now();
     if (parsed.type === 'PING' && parsed.name) this.state.deviceName = parsed.name;
+    if (parsed.type === 'CONFIRMATION') {
+      this.acks++;
+      for (const w of this.ackWaiters) w();
+    }
     if (parsed.type === 'REQUESTED_DATA') {
       mergeState(this.state, parsed.state);
       this.stateVersion++;

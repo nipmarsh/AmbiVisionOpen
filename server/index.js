@@ -147,21 +147,12 @@ const api = {
   },
   'POST /api/refresh': () => { client.requestSettings(); return { ok: true }; },
   // { name: 'setMode', args: [1] } -> build.setMode(1). Several commands: { batch: [{name,args},...] }
-  'POST /api/cmd': (body) => {
-    const list = body.batch || [body];
-    const sent = list.map(({ name, args = [] }) => {
-      const fn = build[name];
-      if (typeof fn !== 'function') throw Object.assign(new Error(`Unknown command: ${name}`), { code: 400 });
-      return client.send(fn(...args));
-    });
-    if (!list.every((c) => c.name === 'getAllSettings')) client.scheduleRefresh();
-    return { sent };
-  },
+  'POST /api/cmd': (body) => client.runCommands(body.batch || [body]),
   // Raw payload, without the "AmbiVision" prefix (e.g. "21" or "4 OVERALL_BRIGHTNESS={50} \n")
-  'POST /api/raw': ({ payload }) => {
-    const sent = client.send(String(payload).replace(/\\n/g, '\n'));
+  'POST /api/raw': async ({ payload }) => {
+    const r = await client.sendConfirmed([String(payload).replace(/\\n/g, '\n')]);
     client.scheduleRefresh();
-    return { sent };
+    return r;
   },
   // SSH password (user lufa): dedicated route so that it is never echoed in the answer
   'POST /api/ssh-password': ({ password, current }) => {
