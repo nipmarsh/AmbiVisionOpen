@@ -22,7 +22,11 @@ xz -T0 -c payload.img > opt/payload.img.xz
 printf "SIZE=%s\nSHA256=%s\nBACKUP=1\n" $(stat -c %s payload.img) $(sha256sum payload.img | cut -d" " -f1) > opt/install.conf
 ORIG=$(sha256sum emmc.img | cut -d" " -f1)
 E=$(losetup -f --show -P emmc.img); nodes $E
-run() { AMBI_EMMC_DEV=$E AMBI_INST_DIR=$T/opt AMBI_INST_LOG=$T/log AMBI_INST_DONE=$T/done AMBI_INST_BACKUP=$T/backup AMBI_INST_NO_POWEROFF=1 sh /inst/ambi-emmc-install.sh; }
+# fake front LEDs (trigger + brightness files), sampled every 0.1 s while the installer runs
+L=$T/leds; for l in red_led green_led; do mkdir -p $L/$l; echo none > $L/$l/trigger; echo 0 > $L/$l/brightness; done
+sample() { : > $T/ledlog; while [ -f $T/sampling ]; do echo "$(cat $L/red_led/brightness)$(cat $L/green_led/brightness)" >> $T/ledlog; sleep 0.1; done; }
+leds() { cat $L/red_led/brightness $L/green_led/brightness | tr -d "\n"; }
+run() { touch $T/sampling; sample & SP=$!; AMBI_INST_LEDS=$L AMBI_EMMC_DEV=$E AMBI_INST_DIR=$T/opt AMBI_INST_LOG=$T/log AMBI_INST_DONE=$T/done AMBI_INST_BACKUP=$T/backup AMBI_INST_NO_POWEROFF=1 sh /inst/ambi-emmc-install.sh; r=$?; rm -f $T/sampling; wait $SP; return $r; }
 
 echo "1. first install"
 run || { cat log; exit 1; }
@@ -30,6 +34,8 @@ cat log | sed "s/^/    /"
 B=$(ls backup/*.img.gz); [ "$(gzip -dc $B | sha256sum | cut -d" " -f1)" = "$ORIG" ] && ok "backup identical to the original eMMC"
 [ "$(head -c $(stat -c %s payload.img) $E | sha256sum | cut -d" " -f1)" = "$(sha256sum payload.img | cut -d" " -f1)" ] && ok "payload written"
 [ -f done ] && ok "done marker"
+grep -q "^10$" ledlog && grep -q "^01$" ledlog && ok "LEDs alternating red / green while working"
+[ "$(leds)" = 01 ] && ok "green steady, red off at the end"
 
 echo "2. same card booted again"
 run; tail -n1 log | grep -q "nothing to do" && ok "does nothing"
@@ -44,6 +50,7 @@ rm -f done; : > log
 sed -i "s/^SHA256=.*/SHA256=0000/" opt/install.conf
 if run; then echo "  FAIL: should have failed"; exit 1; fi
 grep -q "verification failed" log && ok "verification failure reported" && [ ! -f done ] && ok "no done marker"
+[ "$(leds)" = 10 ] && ok "red steady, green off on failure"
 
 echo "5. eMMC too small"
 sed -i "s/^SIZE=.*/SIZE=999999999999/" opt/install.conf; : > log

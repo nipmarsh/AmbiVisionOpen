@@ -8,7 +8,7 @@
 #   3. writes the system image to the eMMC, reads it back and checks its SHA-256;
 #   4. powers off. Remove the card: the box then boots from the eMMC.
 #
-# Front LEDs: red + green blinking = working; green steady then power off = done; red steady = failed
+# Front LEDs: red and green alternating = working; green steady then power off = done; red steady = failed
 # (nothing booted from the eMMC is changed before the write itself; log: /var/log/ambi-emmc-install.log,
 # also copied to /boot/ambi-emmc-install.log).
 # A card that already installed once does not install again (marker /var/lib/ambi-emmc/done): it starts the
@@ -24,18 +24,31 @@ BACKUP_DIR=${AMBI_INST_BACKUP:-/home/lufa/emmc-backup}
 exec >>"$LOG" 2>&1
 
 say() { echo "$(date '+%F %T') $*"; }
-led() { # led <name> <none|timer|default-on>
-    f=/sys/class/leds/$1/trigger
-    [ -w "$f" ] || return 0
-    echo "$2" > "$f" 2>/dev/null || true
-    [ "$2" = none ] && echo 0 > "/sys/class/leds/$1/brightness" 2>/dev/null
-    return 0
+# Front LEDs. The "timer" trigger is a module on the Armbian kernel and is not loaded by writing its name:
+# blinking is done here (software loop), red and green alternating every 0.5 s, whatever the kernel.
+LEDS=${AMBI_INST_LEDS:-/sys/class/leds}
+BLINK=""
+ledset() { # ledset <name> <0|1>
+    [ -w "$LEDS/$1/brightness" ] || return 0
+    echo none > "$LEDS/$1/trigger" 2>/dev/null || true
+    echo "$2" > "$LEDS/$1/brightness" 2>/dev/null || true
+}
+blink_stop() { [ -n "$BLINK" ] && kill "$BLINK" 2>/dev/null; wait "$BLINK" 2>/dev/null; BLINK=""; return 0; }
+blink_start() {
+    blink_stop
+    ( trap 'exit 0' TERM
+      while :; do ledset red_led 1; ledset green_led 0; sleep 0.5; ledset red_led 0; ledset green_led 1; sleep 0.5; done ) &
+    BLINK=$!
+}
+led() { # led <name> <0|1>: steady state (stops the blinking)
+    blink_stop
+    ledset "$1" "$2"
 }
 finish() { [ -d /boot ] && cp "$LOG" /boot/ambi-emmc-install.log 2>/dev/null; sync; }
 firmware() { [ -n "${AMBI_INST_NO_POWEROFF:-}" ] || systemctl --no-block start ambivision.service; }
 fail() {
     say "FAILED: $*"
-    led green_led none; led red_led default-on
+    led green_led 0; led red_led 1
     finish
     [ -n "${AMBI_INST_NO_POWEROFF:-}" ] || systemd-run --quiet --on-active=600 systemctl start ambivision.service
     exit 1
@@ -45,7 +58,8 @@ fail() {
 [ -f "$CONF" ] || fail "missing $CONF"
 . "$CONF"   # SIZE, SHA256, BACKUP (1/0)
 say "=== AmbiVision eMMC installer: image $SIZE bytes, sha256 $SHA256"
-led red_led timer; led green_led timer
+blink_start
+trap 'blink_stop' EXIT
 
 # --- 1. Find the eMMC
 ROOTPART=$(findmnt -no SOURCE /)
@@ -114,7 +128,7 @@ say "written and verified"
 # --- 4. Done
 mkdir -p "$(dirname "$DONE")"
 date '+%F %T' > "$DONE"
-led red_led none; led green_led default-on
+led red_led 0; led green_led 1
 say "=== done: powering off. Remove the card, then power the box on again."
 finish
 [ -n "${AMBI_INST_NO_POWEROFF:-}" ] && exit 0

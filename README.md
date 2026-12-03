@@ -167,7 +167,7 @@ The script refuses system disks and non-removable devices.
 ### Installing on the eMMC
 
 1. Write the **installer** image to a 16 GB+ card, insert it in the unplugged box, power it on.
-2. Both front LEDs blink while it works: first boot (~2 min), backup of the original eMMC, then the
+2. The front LEDs alternate red / green while it works: first boot (~2 min), backup of the original eMMC, then the
    copy and its verification — **15 to 30 minutes in all. Do not unplug the box.**
 3. **Green steady, then the box powers off**: done. Remove the card and power the box on again: it
    now boots from the eMMC, then goes on with §4.
