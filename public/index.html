@@ -115,7 +115,7 @@
       <p class="explain" data-i18n>In order, from 1 to 4. Steps 1 to 3 only need to be redone if the camera or the screen moves.</p>
 
       <div class="card">
-        <div class="row-title"><span data-i18n>1. Locate the screen</span><output id="orientOut"></output></div>
+        <div class="row-title"><span data-i18n>1. Locate the screen</span></div>
         <p class="explain" data-i18n>Leave a <b>bright</b> picture (the white <a href="mire.html" target="_blank" rel="noopener">test pattern</a>) or a <b>video</b> full screen, then start the detection: the device switches the LEDs off, locates the screen to the sub-pixel, then measures the lens distortion (step 2) right away.</p>
         <div class="btns">
           <button class="btn primary" id="detectApp" data-i18n>Detect the screen</button>
@@ -123,11 +123,13 @@
         </div>
         <div class="wizard" id="detectWizard"></div>
         <svg id="track" viewBox="0 0 640 480" class="track"></svg>
-        <p class="hint" data-i18n>Adjust by hand if needed: drag the 4 points onto the corners of the screen (as seen by the camera). Use "Rotate" if the camera is mounted upside down or sideways.</p>
+        <p class="hint" data-i18n>Adjust by hand if needed: drag the 4 points onto the corners of the screen (as seen by the camera).</p>
         <div class="btns">
-          <button class="btn" id="rotate" data-i18n>Rotate 90°</button>
           <button class="btn primary" id="sendPoints" data-i18n>Send the corners</button>
         </div>
+        <div class="row-title" style="margin-top:16px"><span data-i18n>Top of the screen on the photo</span></div>
+        <div class="segmented small" id="screenTop"><button data-v="0" data-i18n>Top</button><button data-v="1" data-i18n>Right</button><button data-v="2" data-i18n>Bottom</button><button data-v="3" data-i18n>Left</button></div>
+        <p class="hint" data-i18n>Only if the camera is mounted upside down or sideways: pick the side of the photo where the top of the screen is. "Top" is then written along that edge.</p>
       </div>
 
       <div class="card" id="lensCard">

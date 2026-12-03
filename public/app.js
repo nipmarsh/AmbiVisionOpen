@@ -419,7 +419,10 @@ function readLeds() {
 }
 function renderLedTotal() {
   const l = readLeds();
-  $('#ledTotalOut').textContent = `${l.left + l.top + l.right + l.bottom} LED`;
+  const total = l.left + l.top + l.right + l.bottom;
+  $('#ledTotalOut').textContent = `${total} LED`;
+  // "Auto-distribute a total" starts from the current number of LEDs (not while it is being typed)
+  if (document.activeElement !== $('#led-total')) $('#led-total').value = total || '';
 }
 $('#ledAuto').addEventListener('click', () => {
   const total = +$('#led-total').value;
@@ -551,7 +554,12 @@ function renderTrack() {
     t.textContent = 'ABCD'[i];
     track.append(t);
   });
-  $('#orientOut').textContent = S.screenOrientation;
+  if (!isEditing('track')) setScreenTop(Math.max(0, ORIENTATIONS.indexOf(S.screenOrientation)));
+  // "Top" written along the real top edge of the screen, so the mounting choice can be checked on the photo
+  const [, tl, tr] = realCorners();
+  const top = sv('text', { x: (tl.x + tr.x) / 2, y: (tl.y + tr.y) / 2, class: 'top-mark' });
+  top.textContent = t('Top');
+  track.append(top);
 }
 function svgPoint(e) {
   const r = track.getBoundingClientRect();
@@ -584,12 +592,15 @@ const lensSlider = slider({
 $('#lensCard .btns').before(lensSlider.el);
 
 $('#sendPoints').addEventListener('click', async () => { if (confirmed(await cmd('trackingPoints', S.trackingPoints))) toast(t('Corners applied by the device')); });
-$('#rotate').addEventListener('click', () => {
-  const i = (ORIENTATIONS.indexOf(S.screenOrientation) + 1) % 4;
+// Camera mounting: which side of the photo the top of the screen is on (J = index + 1). With the
+// firmware's mapping (realCorners, LedMapper::screenCorners), index 1 puts the real top edge on the right
+// of the photo, 2 at the bottom (camera upside down), 3 on the left. Set once, apart from the corners.
+const setScreenTop = segmented($('#screenTop'), async (v) => {
+  const i = +v;
   S.screenOrientation = ORIENTATIONS[i];
   touch('track');
-  cmd('screenOrientation', i);
   renderTrack();
+  if (confirmed(await cmd('screenOrientation', i))) toast(t('Camera mounting applied by the device'));
 });
 // --- Device camera photo ----------------------------------------------------------------------------
 // The device sends a JPEG back after "4UPDATE_CAMERA_VIEW\n" + "9\n".
