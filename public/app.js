@@ -1481,12 +1481,20 @@ function updateText(st) {
 }
 
 // Progress of an update sent from this remote (status.update, followed by the server)
+let updShown = null; const updDoneAt = {};
 function renderUpdate() {
   const box = $('#updProgress');
   if (!box) return;
   const u = status.update;
-  box.hidden = !u;
-  if (!u) return;
+  // Finished on the expected build: shown at 100 % for a moment, then hidden (a toast says it once)
+  const success = u?.phase === 'finished' && S.build === u.build;
+  if (success && updShown !== u.startedAt) {
+    updShown = u.startedAt;
+    toast(t('Updated to build {b}', { b: u.build }));
+    setTimeout(renderUpdate, 3100);
+  }
+  box.hidden = !u || (success && Date.now() - (updDoneAt[u.startedAt] ??= Date.now()) > 3000);
+  if (box.hidden) return;
   const mb = (n) => (n / 1048576).toFixed(1);
   const st = S.updateState || '';
   let pct = 0, text;

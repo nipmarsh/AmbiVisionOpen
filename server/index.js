@@ -90,7 +90,9 @@ function followUpdate(buildNo, total) {
       clearInterval(updateTimer);
       u.phase = done ? 'finished' : 'timeout';
       client.emit('status', client.snapshot());
-      setTimeout(() => { if (client.update === u) { client.update = null; client.emit('status', client.snapshot()); } }, 60000);
+      // success: the bar goes away after a short look at "Updated"; a failure stays readable for a minute
+      const ok = done && client.state.build === buildNo;
+      setTimeout(() => { if (client.update === u) { client.update = null; client.emit('status', client.snapshot()); } }, ok ? 4000 : 60000);
       return;
     }
     client.requestSettings();
