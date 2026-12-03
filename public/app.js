@@ -1359,6 +1359,7 @@ function updateText(st) {
     [/^build (\d+) available/, (m) => t('Build {b} available', { b: m[1] })],
     [/^error: (.*)/, (m) => t('Update failed: {why}', { why: m[1] })],
     [/^no source$/, () => t('No update source')],
+    [/^idle$/, () => t('Nothing in progress')],
   ];
   for (const [re, f] of rules) { const m = st.match(re); if (m) return f(m); }
   return st;
@@ -1382,7 +1383,10 @@ function renderUpdate() {
   else if (u.phase === 'downloaded') {
     pct = /restarting/.test(st) || !status.online ? 90 : /installing/.test(st) ? 85 : 80;
     text = !status.online ? t('The device restarts on build {b}…', { b: u.build }) : updateText(st);
-  } else if (u.phase === 'finished') { pct = 100; text = updateText(st); }
+  } else if (u.phase === 'finished') {
+    pct = 100;
+    text = S.build === u.build ? t('Updated to build {b}', { b: u.build }) : updateText(st);
+  }
   else { text = t('No answer from the device for 6 min: check its state in Settings'); }
   box.querySelector('.upd-bar span').style.width = `${pct}%`;
   box.querySelector('.upd-bar').classList.toggle('failed', /^error|did not start/.test(st) || u.phase === 'interrupted' || u.phase === 'timeout');

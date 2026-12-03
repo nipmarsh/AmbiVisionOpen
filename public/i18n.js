@@ -15,6 +15,7 @@ const FR = {
   "Build {b} available": "Build {b} disponible",
   "Update failed: {why}": "Échec de la mise à jour : {why}",
   "No update source": "Aucune source de mise à jour",
+  "Nothing in progress": "Rien en cours",
   "Build {b} sent, the device is getting ready…": "Build {b} envoyée, le boîtier se prépare…",
   "The device downloads build {b}: {p} % ({s} / {t} MB)": "Le boîtier télécharge la build {b} : {p} % ({s} / {t} Mo)",
   "Download interrupted: the device will report the error": "Téléchargement interrompu : le boîtier va signaler l'erreur",

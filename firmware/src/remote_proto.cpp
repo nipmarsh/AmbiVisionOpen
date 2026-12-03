@@ -547,7 +547,8 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " SSH_PASSWORD_SET= {" << b(rt.sshPasswordSet) << "}\n";
     if (!rt.wifiSeal.empty()) o << " WIFI_SEAL= {" << clean(rt.wifiSeal) << "}\n";
     o << " UPDATE_URL= {" << clean(c.updateUrl) << "}\n";
-    if (!rt.updateState.empty()) o << " UPDATE_STATE= {" << clean(rt.updateState) << "}\n";
+    // always sent ("idle" when nothing happens), so that the remote never keeps a former state
+    o << " UPDATE_STATE= {" << (rt.updateState.empty() ? std::string("idle") : clean(rt.updateState)) << "}\n";
     o << " MAGIC_LINK_WIFI= {" << c.magicLinkStartupMode << "}\n";
     o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}\n";
     o << " DEBUG_LOG= {" << b(c.debugLog) << "} a{" << b(rt.debugActive) << "}\n";

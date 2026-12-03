@@ -82,7 +82,9 @@ function followUpdate(buildNo, total) {
   updateTimer = setInterval(() => {
     const u = client.update;
     const st = client.state.updateState || '';
-    const done = (client.state.build === buildNo && /^updated to build/.test(st)) || /did not start|^error/.test(st)
+    // Finished: the device runs the new build (after its restart), or reports a failure. The build number is the
+    // proof: a device updated by an older firmware does not say "updated to build N".
+    const done = (u.phase === 'downloaded' && client.state.build === buildNo && client.online) || /did not start|^error/.test(st)
       || (/^up to date/.test(st) && Date.now() - t0 > 5000); // nothing newer to install (same build sent again)
     if (done || Date.now() - t0 > 6 * 60 * 1000) {
       clearInterval(updateTimer);
