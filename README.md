@@ -7,8 +7,11 @@ An open replacement for the software of the **AmbiVision Pro** camera-based ambi
 - **Operating system** (`os/`, `tools/make-armbian-sd.sh`): a recent, maintained Armbian (Debian
   trixie, mainline 6.18 kernel) that boots **from a microSD card**. The internal eMMC is never
   touched: remove the card and the box boots its original system again.
-- **Web remote** (`public/`, `server/`): replaces the abandoned *AmbiVision PRO Wizard* mobile
-  app. It runs in any browser (phone, tablet, computer), in English or French.
+- **Remote** (`public/`, `server/`, `desktop/`, `mobile/`): replaces the abandoned *AmbiVision PRO
+  Wizard* mobile app. One interface, in English or French, available as:
+  - a **phone app** for Android and iOS that talks to the box directly over Wi-Fi;
+  - a **desktop app** for macOS, Windows and Linux;
+  - a **web page** served by a small Node.js server, for any browser.
 
 It speaks the original network protocol (UDP/TCP port 45457), so the web remote also drives a box
 that still runs the original firmware (with fewer features).
@@ -20,15 +23,15 @@ that still runs the original firmware (with fewer features).
 
 | | Original firmware | AmbiVision Open |
 |---|---|---|
-| Phone app | abandoned, no longer installs | web remote, any browser, EN/FR |
+| Remote | abandoned phone app, no longer installs | Android / iOS app, desktop app (macOS, Windows, Linux) and web remote, EN/FR |
 | Screen corners | manual | automatic detection by the box, fine-tune with a finger on the camera photo |
 | Fisheye lens | ignored | lens distortion measured and corrected (capture zones follow the curved edges) |
 | Colour calibration | "Not supported yet" | guided exposure + camera calibration, run by the box |
 | Capture | 640×480 | 1280×720, ~30 frames/s |
-| Standby | brightness thresholds | moving-picture detection (no false wake-ups from a lit room) |
-| Dark scenes | | adjustable dark-scene boost and residual white |
+| Standby | brightness thresholds | moving-picture detection whose threshold adapts to the camera noise of the room (no wake-ups from sun, clouds, dawn or dusk); live gauge in the remote |
+| Dark scenes | | adjustable brightening over the camera's real gain range, residual white, no red drift from the LEDs' own reflection on the screen |
 | Philips Hue | broken pairing | guided pairing, light placement, light state restored after sync |
-| Setup | | Wi-Fi access point for 10 min when unconfigured, full factory reset |
+| Setup | | runs from a microSD or installs on the eMMC (with a backup of the original system); Wi-Fi access point for 10 min when unconfigured; full factory reset |
 | Maintenance | | SSH (password chosen in the remote), signed updates with automatic rollback |
 
 ## Contents
@@ -37,7 +40,7 @@ that still runs the original firmware (with fewer features).
 2. [Get the image](#2-get-the-image)
 3. [Write the image to the card](#3-write-the-image-to-the-card)
 4. [First boot and Wi-Fi setup](#4-first-boot-and-wi-fi-setup)
-5. [Run the web remote](#5-run-the-web-remote)
+5. [Get the remote](#5-get-the-remote)
 6. [Set up the picture: step by step](#6-set-up-the-picture-step-by-step)
 7. [Everyday use and settings](#7-everyday-use-and-settings)
 8. [Updates, SSH, factory reset](#8-updates-ssh-factory-reset)
@@ -192,7 +195,7 @@ The script refuses system disks and non-removable devices.
    The same access point comes back after a factory reset, or whenever the box cannot reach a known
    network 90 s after boot. Power-cycle the box to get another 10 minutes.
 
-## 5. Run the web remote
+## 5. Get the remote
 
 ### Desktop app (macOS, Windows, Linux)
 
@@ -215,9 +218,10 @@ needed. Android: install the `.apk` from the [Releases](../../releases) page (al
 from your browser or file manager when asked). iOS: build it with Xcode (below); Apple only allows
 installing apps through the App Store, TestFlight or Xcode.
 
-On first launch iOS asks to access the local network: answer **Allow** (otherwise the box cannot be
-found). Firmware updates (`.ambi`) are installed from the desktop app or the Node server, not from
-a phone.
+The app finds the box on its own (it sweeps the local network) and keeps the last address. On first
+launch iOS asks to access the local network: answer **Allow**, otherwise the box cannot be found. To
+set up the box's Wi-Fi from the phone, join the `ambivisionpro` network first (§4). Firmware updates
+(`.ambi`) are installed from the desktop app or the Node server, not from a phone.
 
 Build them yourself (`mobile/`, Capacitor):
 
@@ -305,13 +309,19 @@ calibration runs.
 
 - **Home**: power, brightness, mode (**Screen** = follows the picture, **Ambience** = mood effects
   or a fixed colour, **Music** = reacts to sound) and the style of each mode.
-- **Profile**: how the LEDs follow the picture (smoothing, mix with the average screen colour,
-  eye-strain dead zone, dark-scene boost and residual white).
+- **Profile**: how the LEDs follow the picture: smoothing, mix with the average screen colour (taken
+  from the centre of the screen, where the LEDs' own light does not reach), eye-strain dead zone and:
+  - *Brighten dark scenes*: on the left the LEDs follow the real brightness of the picture (a dark
+    scene darkens them as much); on the right, dark scenes keep bright LEDs; bright scenes never change;
+  - *Residual white in the dark*: the faint white the LEDs keep in near-black scenes (0 = fade to black).
 - **Settings**:
   - *Connection*: find the box, reload its settings, manual IP, language, box Wi-Fi;
   - *LED sync (MagicLink)*: live statistics of the link (frames per second, delays);
-  - *Automatic on and off*: the LEDs switch off after a minute without a moving picture and come
-    back as soon as the picture moves again; motion threshold adjustable;
+  - *Automatic on and off*: the LEDs switch off after a delay without a moving picture (1 min by
+    default) and come back as soon as the picture moves. A live gauge shows what the camera sees:
+    camera noise (hatched), measured motion (bar) and the wake-up threshold (yellow line). Three
+    sensitivity presets; *Adapt to the room light* (recommended) raises the threshold by itself when
+    the camera "fizzes" in dim light;
   - *Philips Hue*: enable, **press the bridge button**, then place each light around the screen
     (a light not placed around the screen follows nothing);
   - *Device*: name, time, updates, SSH, factory reset;
@@ -366,7 +376,10 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |
 | LEDs do not match the screen sides | screen corners and orientation (step 1), strip start and direction |
 | Coloured bands / flicker with a DLP projector | redo *0. Exposure* |
-| LEDs switch on with the projector off | raise the motion threshold in *Automatic on and off* |
+| LEDs switch on with the projector off | *Automatic on and off*: keep *Adapt to the room light* on, choose *Not very sensitive*; the gauge shows whether the motion bar crosses the line |
+| LEDs go to standby during a calm scene | choose *Very sensitive* or lengthen the delay |
+| Dark scenes: LEDs too dark or too bright | *Profile → Brighten dark scenes* and *Residual white in the dark* |
+| The phone app does not find the box | phone on the same Wi-Fi as the box; iOS: *Settings → AmbiVision → Local network* must be on |
 | Box unreachable after a change | power-cycle; remove the card to get the original system back |
 
 ## 10. Development
@@ -374,7 +387,8 @@ the card). On a Linux computer, the backup file can also be copied from the card
 ```
 desktop/     desktop app (Electron) wrapping the web remote and its server
 mobile/      Android / iOS app (Capacitor): the web remote + bridge.js + the native AmbiNet UDP plugin
-public/      web remote (vanilla JS, PWA, no framework); protocol.js = protocol source of truth
+public/      web remote (vanilla JS, PWA, no framework); protocol.js = protocol source of truth,
+             net-client.js = network client shared by the Node server and the phone app
 server/      Node HTTP server + REST API + SSE stream, zero npm dependencies
 firmware/    camera firmware (C++20, static binary), see firmware/README.md
 os/          Armbian overlays and root file system additions, see os/README.md and docs/ARMBIAN.md
@@ -388,6 +402,8 @@ npm test                         # web/protocol tests
 npm run demo                     # fake box + server
 make -C firmware/tests           # pure firmware modules on the host
 sh tools/test-firmware.sh        # all firmware tests in an emulated ARM Debian (Docker)
+sh tools/test-emmc-installer.sh  # eMMC installer against a fake eMMC (Docker)
+sh tools/package-release.sh      # clean images, signed update and license notices for a GitHub release
 ```
 
 Conventions: the server and the web page have no npm dependencies; any protocol change comes with
