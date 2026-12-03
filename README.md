@@ -372,7 +372,8 @@ sh tools/deploy-firmware.sh <box-IP>
 ```
 
 **Factory reset** (*Settings → Device*) erases **everything**: LED setup, calibration, Hue pairing,
-saved Wi-Fi networks and the SSH password. The box then restarts (front LED red for a moment) and
+saved Wi-Fi networks and the SSH password. Only the pairing with the strip controller (MagicLink) is kept:
+when it reconnects, the box reads the LED count from it again. The box then restarts (front LED red for a moment) and
 opens its setup access point (§4) as soon as it is up, as when new. Use it before giving the box away.
 (Removing the SSH password needs an image from 2026-12-04 or later; on an older card, reflash it.)
 

@@ -1374,7 +1374,7 @@ $('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 
   } }, t('Set the time')),
   h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')),
   h('button', { class: 'btn danger', onclick: () => {
-    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) factoryReset();
+    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, IR remote, Hue pairing, SSH access, saved Wi-Fi networks (the pairing with the strip controller, MagicLink, is kept). The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) factoryReset();
   } }, t('Factory reset')),
 ), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')),
 h('div', { id: 'updProgress', class: 'upd-progress', hidden: true }, h('div', { class: 'upd-bar' }, h('span', {})), h('p', { class: 'upd-text' })));

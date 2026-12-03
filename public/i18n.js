@@ -161,7 +161,7 @@ const FR = {
   "Exposure set": "Exposition réglée",
   "Factory": "Usine",
   "Factory reset": "Réglages d'usine",
-  "Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?": "Réglages d'usine : le boîtier revient à neuf. TOUT est effacé : LED, coins de l'écran, calibrations, MagicLink, télécommande IR, association Hue, accès SSH, réseaux Wi-Fi enregistrés. Il redémarre ensuite et ouvre son réseau de configuration « ambivisionpro » : il faudra tout refaire.\n\nContinuer ?",
+  "Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, IR remote, Hue pairing, SSH access, saved Wi-Fi networks (the pairing with the strip controller, MagicLink, is kept). The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?": "Réglages d'usine : le boîtier revient à neuf. TOUT est effacé : LED, coins de l'écran, calibrations, télécommande IR, association Hue, accès SSH, réseaux Wi-Fi enregistrés (l'association avec le contrôleur de bande, MagicLink, est conservée). Il redémarre ensuite et ouvre son réseau de configuration « ambivisionpro » : il faudra tout refaire.\n\nContinuer ?",
   "Fade duration": "Durée des fondus",
   "Failed": "Échec",
   "faint": "léger",

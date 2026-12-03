@@ -179,12 +179,5 @@ void save(const std::string &path, const DeviceConfig &c)
     logd("settings saved (%s)", path.c_str());
 }
 
-DeviceConfig factoryDefaults(const DeviceConfig &)
-{
-    // Back to new, like a device fresh from the factory (resale): EVERYTHING returns to defaults, including
-    // LEDs, corners, calibrations, MagicLink, IR remote, Hue pairing and SSH (off). Wi-Fi networks are
-    // forgotten by App (system level), not here.
-    return DeviceConfig();
-}
 
 } // namespace store

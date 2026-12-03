@@ -83,8 +83,9 @@ the box (`src/seal.*`, `public/seal.js`): X25519 with a key pair renewed at each
 AES-256-GCM. This protects against listening on the open network, not against an active impostor.
 Plain `CONNECTION_PROP` stays accepted (original app).
 
-**Factory reset** (`SET_DEFAULT`) erases all settings (LEDs, corners, calibration, MagicLink, IR
-codes, Hue pairing), saved Wi-Fi connections and the SSH password (`ambi-ssh-password --reset`), then restarts the box, as if it
+**Factory reset** (`SET_DEFAULT`) erases all settings (LEDs, corners, calibration, IR
+codes, Hue pairing) except the MagicLink pairing (the kit's strip controller: its LED count is read again
+when it connects), saved Wi-Fi connections and the SSH password (`ambi-ssh-password --reset`), then restarts the box, as if it
 had been unplugged: with no saved network, the setup access point opens right after boot.
 
 ## Updates

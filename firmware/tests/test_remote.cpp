@@ -2,6 +2,7 @@
 // `./test_remote --dump` writes the answer to "5" on stdout (read back by roundtrip.mjs with the
 // web remote's parser).
 #include "../src/remote_proto.h"
+#include "../src/settings_store.h"
 #include "check.h"
 #include <cstring>
 
@@ -579,5 +580,18 @@ int main(int argc, char **argv)
         Runtime ri;
         CHECK(settingsFrame(cc, ri).find("CALIBRATION=") == std::string::npos);
     }
+    // Factory reset: everything back to defaults except the MagicLink pairing (the kit's strip controller)
+    {
+        DeviceConfig c;
+        c.magicLinkAddr = "00:21:08:35:71:84";
+        c.magicLinkID = 7;
+        c.magicLinkStartupMode = 1;
+        c.cLeftLED = 37;
+        c.hueUser = "key";
+        const DeviceConfig d = store::factoryDefaults(c);
+        CHECK(d.magicLinkAddr == "00:21:08:35:71:84" && d.magicLinkID == 7 && d.magicLinkStartupMode == 1);
+        CHECK(d.cLeftLED == DeviceConfig().cLeftLED && d.hueUser.empty());
+    }
+
     return report("remote");
 }

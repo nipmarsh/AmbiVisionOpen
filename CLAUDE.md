@@ -205,7 +205,7 @@ opens the open setup access point `ambivisionpro` (10.42.0.1). The radio cannot 
 request closes the access point, rescans, connects, and reopens it on failure (`App::joinWifi`, one
 attempt at a time: the remote sends every request over both UDP and TCP). Credentials travel sealed
 (`CONNECTION_SEALED`, X25519 + HKDF + AES-256-GCM: `src/seal.*` and `public/seal.js` must stay in step;
-`tests/test_seal.cpp` and `test/protocol.test.js` share one vector). A factory reset (`App::factoryReset`) erases the settings,
+`tests/test_seal.cpp` and `test/protocol.test.js` share one vector). A factory reset (`App::factoryReset`) erases the settings (except the MagicLink pairing, `store::factoryDefaults`),
 the saved networks and the SSH password, then reboots; with no saved network the access point opens
 right after boot.
 

@@ -19,7 +19,7 @@ all: test_effects test_magiclink test_remote test_audio test_calib test_activity
 test_magiclink: test_magiclink.cpp $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/curves_tables.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_magiclink.cpp $(SRC)/magiclink_proto.cpp
 
-test_remote: test_remote.cpp $(SRC)/remote_proto.cpp $(SRC)/remote_proto.h check.h
+test_remote: test_remote.cpp $(SRC)/remote_proto.cpp $(SRC)/remote_proto.h $(SRC)/settings_store.h $(SRC)/model.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_remote.cpp $(SRC)/remote_proto.cpp
 
 test_audio: test_audio.cpp $(SRC)/audio_fx.cpp $(SRC)/audio_fx.h check.h
