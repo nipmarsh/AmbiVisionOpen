@@ -88,6 +88,10 @@ int main(int argc, char **argv)
 
     ch = rp::apply(parse("AmbiVision4 CONNECTION_PROP={My Box}{my password} \n").settings, cfg);
     CHECK(ch.network); CHECK(ch.ssid == "My Box"); CHECK(ch.password == "my password");
+    ch = rp::apply(parse("AmbiVision4 CONNECTION_SEALED={3394c5}{0909}{3e9a88} \n").settings, cfg);
+    CHECK(ch.sealedNetwork); CHECK(!ch.network); CHECK(ch.sealedPub == "3394c5"); CHECK(ch.sealedIv == "0909"); CHECK(ch.sealedData == "3e9a88");
+    ch = rp::apply(parse("AmbiVision4 CONNECTION_SEALED={3394c5}{0909} \n").settings, cfg);
+    CHECK(!ch.sealedNetwork);
     ch = rp::apply(parse("AmbiVision4 SET_CURRENT_TIME={2026-11-30} \n SET_CLOCK={21:5} \n").settings, cfg);
     CHECK(ch.date == "2026-11-30"); CHECK(ch.clock == "21:5");
 
@@ -256,6 +260,9 @@ int main(int argc, char **argv)
         Runtime rt; rt.sshPasswordSet = true;
         CHECK(settingsFrame(z, rt).find("SSH_PASSWORD_SET= {1}") != std::string::npos);
         CHECK(settingsFrame(z, Runtime()).find("SSH_PASSWORD_SET= {0}") != std::string::npos);
+        Runtime rs; rs.wifiSeal = std::string(64, 'a');
+        CHECK(settingsFrame(z, rs).find(" WIFI_SEAL= {" + std::string(64, 'a') + "}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find("WIFI_SEAL") == std::string::npos);
     }
 
     // CAMERA_HD: 1280×720 by default
@@ -309,7 +316,7 @@ int main(int argc, char **argv)
         DeviceConfig z;
         const std::string f = settingsFrame(z, Runtime());
         CHECK(f.find(" GAIN_REF= {24}\n") != std::string::npos);
-        CHECK(f.find(" DARK_BOOST= {25}\n") != std::string::npos);
+        CHECK(f.find(" DARK_BOOST= {50}\n") != std::string::npos);
         CHECK(f.find(" DARK_FLOOR= {8}\n") != std::string::npos);
         CHECK(f.find(" DLP_PERIOD= {4167}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 DARK_BOOST= {60}\n GAIN_REF= {31}\n DLP_PERIOD= {5000}\n").settings, z);
