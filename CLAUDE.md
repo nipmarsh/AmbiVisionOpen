@@ -1,0 +1,216 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+An open replacement for both halves of the **AmbiVision Pro** ambilight box:
+
+- **The remote**: a web UI (`public/`), served by a zero-dependency Node bridge (`server/`) and also
+  shipped as an Electron app (`desktop/`) and a Capacitor app for Android/iOS (`mobile/`).
+- **The camera firmware** (`firmware/`): a C++20 rewrite of the original `ambivision35` program. It
+  runs as a static musl binary on Armbian trixie (kernel 6.18) on the box's Orange Pi Zero Plus 2
+  (Allwinner H3, OV5640 camera). The OS image is built by `tools/make-armbian-sd.sh` from `os/`.
+
+Both sides speak the box's original text protocol on **port 45457** (UDP by default, TCP possible),
+so the original app's commands keep working. The protocol is described in `docs/PROTOCOL.md`; firmware
+extensions are listed in `firmware/README.md`.
+
+## Commands
+
+```bash
+npm start                          # bridge server, auto-discovers the box -> http://localhost:8080
+npm run demo                       # fake box (tools/mock-device.js) + server, no hardware needed
+npm test                           # Node tests: node --test test/*.test.js
+node --test test/protocol.test.js  # a single Node test file
+npm run build:demo                 # standalone demo in dist-demo/ (run after changing public/)
+
+make -C firmware/tests                       # pure firmware modules, native compiler, no OpenCV
+make -C firmware/tests test_activity && firmware/tests/test_activity   # one firmware test
+make -C firmware/tests/core portable         # core INI / JSON / SHA-256 on the host
+sh tools/test-firmware.sh [bench]            # everything, incl. OpenCV tests, in emulated armhf Debian (Docker)
+sh tools/build-toolchain.sh                  # once: GCC 14 + musl + libjpeg-turbo + alsa-lib + OpenCV (~/.ambi-toolchain)
+sh tools/build-firmware.sh                   # -> firmware/build/ambivision (Docker, linux/arm64 container)
+sh tools/build-firmware.sh clean all         # make targets are passed through
+
+sh tools/make-armbian-sd.sh [emmc]           # SD image, or eMMC installer image (~/.ambi-armbian/)
+sh tools/test-emmc-installer.sh              # installer against a fake eMMC and fake LEDs (Docker)
+sudo sh tools/write-sd.sh <disk> [sd|emmc|file.img.xz]
+sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo)
+sh tools/package-release.sh                  # images + signed update + licence notices for a GitHub release
+
+cd desktop && npm install && npm start       # Electron (npm run dist:mac|win|linux to package)
+cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
+```
+
+Docker runs through colima on Apple Silicon: tools use `--platform linux/arm64`, the box's rootfs uses
+`linux/arm/v7`. Only the home folder is mounted into colima.
+
+Gotcha: `firmware/tests/Makefile` only rebuilds a test when its listed sources change. After editing a
+header it does not list (e.g. `tests/reference_ledmapper.h`, `model.h`), delete the test binary first.
+`test_ledmapper`, `test_screen` and `test_hue` need OpenCV or Linux and run only through
+`tools/test-firmware.sh`.
+
+## Remote architecture
+
+```
+browser / Electron / Capacitor WebView
+   app.js ──fetch /api/* + EventSource /api/events──▶ server/index.js  (Node)   ──UDP/TCP 45457──▶ box
+                                                    └▶ mobile/bridge.js (in-app) ──AmbiNet plugin──▶ box
+```
+
+- `public/protocol.js` is the **single source of truth** for the protocol: frame builders (`build.*`),
+  the reply parser and state merging. It is a pure ES module shared by the browser, the server and the
+  phone app. Any protocol change needs a test in `test/protocol.test.js`.
+- `public/net-client.js` (`NetClient`) holds the networking logic: broadcast discovery
+  (`AmbiVisionPing`), presence (ping every 5 s, offline after 16 s), sending, and state reception
+  (including the raw JPEG photo after `IMAGE`). Platforms subclass it and supply only `udpSend`,
+  `interfaces` and optionally `tcpWrite` / `sendWifi`:
+  - `server/ambivision.js`: Node `dgram`/`net`;
+  - `mobile/bridge.js`: native `AmbiNet` plugin (`AmbiNetPlugin.java` / `.swift`). iOS refuses
+    broadcasts without Apple's multicast entitlement, so discovery also sweeps the subnet by unicast.
+- `mobile/bridge.js` overrides `window.fetch` and `window.EventSource` to answer the same `/api/...`
+  routes as `server/index.js`. As a result, **`app.js` runs unchanged on every platform**. When you add
+  an API route to the server, add it to `bridge.js` too, or explain why it is desktop-only (example:
+  firmware upload, because the box downloads updates over HTTP from the sender).
+- `mobile/prepare.js` and `desktop/prepare.js` copy `public/` into the app. `mobile/www/` is generated:
+  never edit it.
+- The UI is vanilla JS with no framework and no npm dependencies (keep it that way for `server/` and
+  `public/`).
+  - Strings are written in English in the code and translated to French in `public/i18n.js`, with
+    `t('English text')` in JS and `data-i18n` in HTML.
+  - Settings are sent as `4KEY={value}` lines through `build.*`; the box answers `5` with the full
+    state.
+- The remote holds **no calibration or detection logic**: the box runs them (`CALIBRATE={...}`) and the
+  remote starts them and shows progress. `tools/*-ref.js` are JavaScript reference implementations,
+  used to produce the expected values for the firmware tests.
+
+## Firmware architecture (`firmware/src/`)
+
+The code has no Qt. A small in-house core (`core/`) provides the `epoll` loop, sockets, an HTTP client,
+processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. OpenCV 4 is trimmed down
+(core, imgproc, imgcodecs) and uses NEON.
+
+**Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
+`remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit` and
+`hue_state`. Keep new algorithms in this form whenever possible.
+
+**Threads and ownership**:
+- `App` (`app.cpp`): main `core::Loop`, the 45457 server, and the glue between the modules (MagicLink,
+  Hue, microphone, IR, front LEDs, updater). Settings live in `DeviceConfig` (`model.h`), whose field
+  names follow the keys of the original settings file. `settings_store` reads and writes that file,
+  keeping unknown keys.
+- `Engine` (`engine.cpp`) is the real-time capture thread: camera → `LedMapper` → `fx::Smoother` →
+  `onLeds` callback, called **in the capture thread**.
+  - Slow work runs on worker threads, each on a copy of the picture: JPEG photo, screen search, motion
+    analysis (`motionJob_`). Results come back to the main loop through callbacks.
+  - Sensor gain writes over I²C run on their own gain thread.
+- `MagicLink` (`magiclink.cpp`) is the transport thread to the strip controller (STM32 behind Bluetooth
+  RFCOMM at 921600 baud, or UDP 45450 over Wi-Fi).
+  - Pacing follows the original plan; "last frame wins": a frame is encoded only when its slot opens.
+  - Identical frames are resent only as a keep-alive.
+  - Bluetooth limits output to about 7.6 frames/s.
+
+**Per-frame capture pipeline**:
+1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.
+   - Everything stored or exchanged uses a **logical 640×480 frame**, the full 4:3 field of the sensor:
+     corners (`TRACKING_POINTS`), lens centre and `k`, the photo as placed by the UI.
+   - 720p is the central 16:9 band of that field at twice the scale:
+     camera pixel = (2x, 2y − 120), and it only sees logical rows 60 to 420.
+   - The conversion lives in `LedMapper` (`fs_`, `foy_`), in the engine's lens and screen jobs, and in
+     `app.js` (`photoDims`). Never store camera pixels.
+2. `LedMapper::map`:
+   - Each LED cell of a virtual straightened 320×180 picture is precomputed: lens model + inverse
+     homography + bilinear sampling, turned into weighted pixel-row segments.
+   - Each frame then performs one weighted YUV→RGB accumulation per cell. It is bit-exact with
+     `cvtColor` + `warpPerspective` + `INTER_AREA` and has a NEON path (`AMBI_LED_NEON=0` forces scalar).
+   - Cells are rebuilt only when the geometry or black bars move by ≥ 2 px.
+   - Statistics come from coarser grids: screen mean, ambient light, band peak (used by the auto gain),
+     and the screen average colour taken from the **central** part of the screen only, so the LEDs'
+     reflection on the screen edges does not tint it.
+3. Auto gain:
+   - It aims for the brightest band peak at about 180 and only moves when the peak leaves [110, 225].
+   - Each step is capped at ×4 / ÷4.
+   - It decides only once the requested gain is actually applied; the sensor applies it with a delay.
+4. Dark scenes:
+   - Above `fx::darkThreshold(gainRef, gainRangeMax, darkBoost)`, colours are compensated by
+     `gThr / gain`, so dark films stay dark on the LEDs, brightened by the "Brighten dark scenes"
+     setting.
+   - `gainRef` is the gain measured on the white pattern during calibration.
+   - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
+     not turn into red or blue.
+5. `fx::Smoother`: time-based smoothing (frame-rate independent), mixing with the average colour, an
+   eye-strain change limit and a residual-white floor. The parameters come from the capture profile
+   (`fx::profileFor`).
+
+**Other algorithms**:
+- **Standby** (`activity.cpp`): content presence from moving pictures, not brightness.
+  - `frameMotion` removes the global level and contrast, so the sun, auto-exposure and gain changes do
+    not count.
+  - `ActivityDetector` sets the threshold to `max(set threshold, noise floor + margin)`. The floor is
+    the 10th percentile over about 2 minutes, capped at `kFloorMax` (4.5) so that an action film never
+    raises it above real motion.
+  - It wakes after 500 ms of sustained motion and sleeps after the idle delay. The UI shows it live.
+- **Screen search** (`screenfinder.cpp`):
+  - A motion map (temporal std-dev) or a brightness map is computed with the LEDs off, then
+    thresholded with Otsu and cleaned with morphology.
+  - The most screen-like component's convex hull gives a maximum-area quadrilateral.
+  - Corners are refined along tangents, then at sub-pixel precision at full resolution.
+- **Lens** (`lens.h`, the same model as `public/lens.js`): division model around a free optical centre,
+  `p = c + (p' − c) / (1 + kρ²)`, with a closed-form inverse. `lens_fit` estimates `k` and the centre by
+  straightening the sampled screen edges.
+- **Calibration** (`calib*.cpp`, driven by `Engine`):
+  - Exposure is locked to a whole number of DLP colour-wheel periods, to avoid moving colour bands.
+  - The reference gain is measured on a white pattern.
+  - Camera colour is solved with ridge and bounded least squares; a per-side tint correction
+    (`ZONE_GAINS`) follows.
+  - The tests in `tests/test_calib*.cpp` hold values from `tools/calib-ref.js`.
+- **Hue** (`hue.cpp`):
+  - SSDP discovery and pairing with the bridge button. Each light follows the average of a segment of
+    the strip.
+  - At most 10 requests/s. The lights' state is saved and restored around sync (`hue_state`).
+- **Updates** (`updater.cpp`):
+  - A `.ambi` file, or `UPDATE_URL/latest.json` + binary + RSA signature, checked against
+    `runtime/update_pub.pem`.
+  - It installs `runtime/ambivision_<n>`. `ambi-start.sh` always launches the highest `<n>`.
+  - Rollback happens after 3 interrupted boots in a row.
+
+## OS image (`os/`, `tools/make-armbian-sd.sh`, `docs/ARMBIAN.md`)
+
+The image is the official Armbian image plus:
+- device-tree overlays: OV5640 on CSI, front LEDs, IR, audio codec and microphone, AP6212 Bluetooth;
+- `rootfs/`: systemd service, start script that sets up the camera media pipeline, sudoers, udev,
+  NetworkManager;
+- the eMMC installer (`os/installer/`): it backs up the eMMC to the card, writes
+  `payload.img.xz` (root file system with its own UUID), checks its SHA-256 and powers off.
+  - The front LEDs blink red/green from a software loop, because the `timer` LED trigger is a module on
+    this kernel.
+  - At the end, green means success and red means failure.
+
+Images contain **no secrets**. Wi-Fi credentials and SSH keys only come from environment variables at
+build time, and SSH passwords are set from the remote (`SSH_PASSWORD`). With no known Wi-Fi, the box
+opens the open setup access point `ambivisionpro` (10.42.0.1).
+
+## Rules and pitfalls
+
+- **Never commit** signing keys (`*.pem`, `~/.ambi-keys`), SD images, or settings backups taken from a
+  box: they contain Wi-Fi passwords and the Hue key. `CLAUDE.local.md` and `.local/` are private and
+  gitignored.
+- **`LEDS_TYPE`** (1 = RGBW, 2 = RGB): a wrong value garbles the whole strip. Never send it without
+  reading the current value back first.
+- Protocol quirks, all covered by tests:
+  - the last corner key in `TRACKING_POINTS` is `V`, not `W`, and orientation is `J{index+1}`;
+  - `HUE_LIGHTS=` has no space after the `4`;
+  - the photo is a `UPDATE_CAMERA_VIEW`, then `9` at least 300 ms later, otherwise `9` returns the
+    previous picture.
+- "LEDs off" for a measurement means `OVERALL_BRIGHTNESS={0}`, which fades out over about 2.5 s.
+  During a calibration, never re-read "the value to restore" from the state: it holds transient values.
+- Hot deploy on a running box:
+  1. `scp` the binary to `~/runtime/.incoming_<n>`;
+  2. `mv` it onto `ambivision_<n>`;
+  3. `pkill -x ambivision_<n>` (systemd restarts it).
+
+  Never use `pkill -f`: it also kills the SSH session. Never script SSH passwords (with `expect` or
+  similar): sshd locks out rapid failed attempts.
+- `firmware/tests/reference_ledmapper.h` is the slow reference implementation that `LedMapper` must
+  match bit for bit. When the mapper's maths changes, update the reference too.
