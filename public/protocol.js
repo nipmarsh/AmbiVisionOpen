@@ -166,8 +166,6 @@ export const build = {
 
   networkPing: ({ pingLocally, pingInternet }) => settings(` NETWORK_PING= n{${b(pingLocally)}} i{${b(pingInternet)}} \n`),
   // Extensions of the open camera firmware (firmware/): SSH maintenance access (user lufa)
-  // MagicLink send pacing: 0 original (safe), 1 fast, 2 auto (speeds up while the link keeps up)
-  magicLinkPacing: (v) => settings(` MAGIC_LINK_PACING={${Math.max(0, Math.min(2, r(v)))}} \n`),
   // Verbose box log (persistent); outside debug, only warnings and errors are written
   debugLog: (on) => settings(` DEBUG_LOG={${b(on)}} \n`),
   sshEnabled: (on) => settings(` SSH_ENABLED={${b(on)}} \n`),
@@ -382,7 +380,6 @@ export function parsePayload(text) {
     get(`${P}_PR_MIX_RATIO=`, (n) => { p().mixingRatio = n[0] / 100; });
     get(`${P}_PR_FPS=`, (n) => { p().fps = n[0]; });
   }
-  get('MAGIC_LINK_PACING=', (n) => { state.magicLinkPacing = n[0]; });
   get('SYNC_STATS=', (n) => {
     if (n.length >= 5) state.syncStats = { fps: n[0], frameMs: n[1], ageMs: n[2], level: n[3], packetPause: n[4] };
     // c{camera fps}{processing ms ×10}{frame age ms, 0 unknown}{output frames/s}

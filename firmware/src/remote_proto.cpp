@@ -437,10 +437,6 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             else if (!validSshPassword(pw) || (!old.empty() && !validSshPassword(old)))
                 ch.ignored.push_back(k + " (refused: 8 to 64 printable ASCII characters, no space or brace)");
             else { ch.sshPassword = true; ch.sshPasswordValue = pw; ch.sshPasswordOld = old; }
-        } else if (k == "MAGIC_LINK_PACING") {
-            const int p = e.num(0, -1);
-            if (p >= 0 && p <= 2) { c.magicLinkPacing = p; ch.leds = true; } // MagicLink configuration
-            else ch.ignored.push_back(k + " (0, 1 ou 2 attendu)");
         } else if (k == "MAGIC_LINK_WIFI") { c.magicLinkStartupMode = flag(e) ? 1 : 0; ch.magicLink = true; }
         else if (k == "MAGIC_LINK_ADDR") {
             const std::string a = e.groups.empty() ? "" : e.groups[0].value;
@@ -547,11 +543,10 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (!rt.updateState.empty()) o << " UPDATE_STATE= {" << clean(rt.updateState) << "}\n";
     o << " MAGIC_LINK_WIFI= {" << c.magicLinkStartupMode << "}\n";
     o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}\n";
-    o << " MAGIC_LINK_PACING= {" << c.magicLinkPacing << "}\n";
     o << " DEBUG_LOG= {" << b(c.debugLog) << "} a{" << b(rt.debugActive) << "}\n";
     if (rt.syncValid)
         o << " SYNC_STATS= m{" << std::max(0, rt.syncFps) << "}{" << std::max(0, rt.syncFrameMs) << "}{"
-          << std::max(0, rt.syncAgeMs) << "}{" << std::max(0, rt.syncLevel) << "}{" << std::max(0, rt.syncPacketPause) << "} c{" << std::max(0, rt.camFps)
+          << std::max(0, rt.syncAgeMs) << "}{0}{" << std::max(0, rt.syncPacketPause) << "} c{" << std::max(0, rt.camFps)
           << "}{" << std::max(0, rt.camProcMs10) << "}{" << std::max(0, rt.camAgeMs) << "}{" << std::max(0, rt.camOutFps) << "}\n";
     o << " IR_CODES= m{" << c.irChangeMode << "}{" << c.irChangeMode2 << "} s{" << c.irChangeSubmode << "}{"
       << c.irChangeSubmode2 << "} d{" << c.irDisable << "}{" << c.irDisable2 << "}\n";
@@ -679,7 +674,6 @@ void sanitize(DeviceConfig &c)
     }
     c.hueLights.swap(lights);
     pick(c.magicLinkStartupMode, 0, 1, d.magicLinkStartupMode);
-    pick(c.magicLinkPacing, 0, 2, d.magicLinkPacing);
 }
 
 void sortTrackingPoints(Point p[4])

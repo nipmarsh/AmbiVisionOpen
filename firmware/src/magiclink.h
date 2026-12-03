@@ -1,5 +1,5 @@
 // MagicLink transport: RFCOMM serial port (/dev/rfcomm0, bound to the Bluetooth address of the controller)
-// at 921600 baud, 8N1, or MagicLink Wi-Fi (UDP 45450). Dedicated thread: paced writes (see ml::Pacing),
+// at 921600 baud, 8N1, or MagicLink Wi-Fi (UDP 45450). Dedicated thread: paced writes (original pacing, see ml::PacingPlan),
 // reading of the "04 CA" status frames
 // including during the pauses.
 //
@@ -40,9 +40,6 @@ public:
         // smoothing therefore adds up to smoothing × (internal STM32 period, unknown) of perceived
         // latency, on top of the interval between frames; 0 = immediate change.
         uint8_t smoothing = 0;
-        // Pacing (ml::Pacing): 0 original (default), 1 fast, 2 auto.
-        // AMBI_ML_FAST=1 (fixed 2 ms pauses) and AMBI_ML_PACING=0|1|2 take precedence when set.
-        int pacing = 0;
         std::string device = "/dev/rfcomm0";
         std::string btAddr;          // magicLinkAddr; empty = port already set up (e.g. /dev/ttyS0)
         bool wifi = false;           // MagicLink Wi-Fi (UDP 45450) instead of Bluetooth
@@ -65,8 +62,6 @@ public:
         int replaced = 0;      // pictures replaced by a more recent one before being sent
         int unchanged = 0;     // identical frames not resent
         int stalls = 0;        // blocked writes (buffer full for too long)
-        int pacing = 0;        // effective ml::Pacing
-        int level = 0;         // auto mode level
         int packetPause = 0;   // current original pause (autoDelayAnalyze)
     };
 
@@ -113,7 +108,6 @@ private:
     void sendConfig(int64_t now);
     void sendLatest(int64_t now);
     void maybeLogStats(int64_t now);
-    int effectivePacing() const;
     ml::Config desiredConfig() const;
 
     // Shared (protected by mutex_)
@@ -145,7 +139,6 @@ private:
         bool operator==(const LinkKey &o) const { return wifi == o.wifi && btAddr == o.btAddr && device == o.device; }
     } openLink_;
     uint64_t setupGen_ = 0;
-    int envPacing_ = -1;
     int fd_ = -1;
     int64_t nextOpenMs_ = 0;
     int lastOpenErrno_ = 0;
@@ -162,7 +155,6 @@ private:
     int64_t lastStatusMs_ = 0, lastConfigMs_ = 0;
     int configTries_ = 0;
     ml::DelayAnalyzer delay_;
-    ml::AutoPacer auto_;
     int64_t slotAtMs_ = 0;     // opening of the next send slot
     ml::Bytes lastFrame_;     // last LED frame fully sent (identical frames not resent)
     // Reused buffers (no allocation per frame once the size is reached): encoded colours,

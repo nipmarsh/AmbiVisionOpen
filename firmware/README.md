@@ -15,7 +15,7 @@ keep working.
 | Capture | 4-corner rectification, capture zones, LED order, auto gain, profiles and sub-modes | mainline V4L2 camera, 1280×720 capture, lens distortion model, letterbox detection, dark-scene boost and residual white |
 | Calibration | — (`82` was never implemented) | box-driven exposure and camera calibration (`CALIBRATE=`), per-side tint (`ZONE_GAINS`) |
 | Screen | photo (`UPDATE_CAMERA_VIEW` + `9`), corner search (`81`) | sub-pixel corner search + lens fit (`CALIBRATE={screen\|lens}`) |
-| MagicLink | frames, CRC, 16/24 bits, "half" mode, colour curves, pacing, Bluetooth and Wi-Fi | up to 511 LEDs, adaptive pacing, sync statistics |
+| MagicLink | frames, CRC, 16/24 bits, "half" mode, colour curves, pacing, Bluetooth and Wi-Fi | up to 511 LEDs, sync statistics, low-level colour balance of RGB strips |
 | Ambience | 5 effects, auto off (`AUTO_OFF_MOOD`: 180 min, else 24 h) | — |
 | Audio | H3 codec microphone, FFT 256, 5 effects | — |
 | Standby | night light, switch to ambience | moving-picture standby (`MOTION_STANDBY`) |
@@ -64,7 +64,7 @@ from the system's `/usr/share/alsa`.
 (numeric sort on `<n>`) and restarts it if it stops. Settings live in the original QSettings file
 under `/home/lufa`. Useful environment overrides: `AMBI_DEBUG=1` (verbose log), `AMBI_LOG` (log
 path), `AMBI_SETTINGS` (settings file), `AMBI_PORT`, `AMBI_AUDIO_DEV` (microphone, else `default`,
-`plughw:0,0`, `hw:0,0`), `AMBI_MAGICLINK_DEV`, `AMBI_ML_PACING`.
+`plughw:0,0`, `hw:0,0`), `AMBI_MAGICLINK_DEV`.
 
 **Log**: `runtime/Logs/ambivision-libre.log`, written by a dedicated thread, 2 MB max (rotated to
 `.1`), repeated messages grouped. By default only warnings (W) and errors (E) are written; info (I)
@@ -102,13 +102,12 @@ calibration keys):
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address |
-| `MAGIC_LINK_PACING={0/1/2}` | 0 original (default), 1 fast, 2 auto |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
 The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret), `UPDATE_URL`,
-`UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `MAGIC_LINK_PACING`, `DEBUG_LOG= {saved} a{active}`,
-`SYNC_STATS= m{fps}{frameMs}{ageMs}{level}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
+`UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `DEBUG_LOG= {saved} a{active}`,
+`SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
 `IR_PROGRAMMING`, `VERSION`.
 
 ## Accepted without effect

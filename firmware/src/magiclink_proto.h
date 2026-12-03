@@ -58,32 +58,14 @@ std::vector<Bytes> chunks(const Bytes &frame, size_t size = PACKET);
 // Original pacing: for each frame, sleep(pause + 15) then the current frame is written in 127-byte packets,
 // each packet followed by a CUMULATIVE pause of 15, 30, 45... ms (reset at each frame). `pause` starts at 8
 // on connection and is adjusted by DelayAnalyzer. Wi-Fi: sleep(pause + 15) then one datagram.
-enum Pacing {
-    PACING_ORIGIN = 0, // original pacing (default)
-    PACING_FAST = 1,   // short pauses based on the assumed Bluetooth SPP throughput
-    PACING_AUTO = 2,   // starts from the original pacing, speeds up as long as the controller reports nothing
-    PACING_FIXED2 = 3, // AMBI_ML_FAST=1: fixed 2 ms pauses (historical experiment)
-};
-const char *pacingName(int pacing);
-
 struct PacingPlan {
     int preGapMs = 0;        // minimum silence before the frame (after the pause of the last packet)
     std::vector<int> pauses; // pause after each packet, the last one included (empty on Wi-Fi)
     int cycleMs() const;     // minimum duration of a frame + pauses cycle
 };
-// Fast mode assumptions: useful SPP throughput ≥ 60 bytes/ms (60 kB/s, low end of the 70–100 kB/s
-// range), i.e. 3 ms per 127-byte packet, + 2 ms margin for the unknown STM32 receive buffer; before each
-// frame, 4 ms + the WS2812 output time (30 µs/LED). In practice the Bluetooth link tops out at ~8 frames/s.
-const int FAST_BYTES_PER_MS = 60, FAST_MARGIN_MS = 2, FAST_GAP_MS = 4;
+// Original pacing plan, written into `p` (capacity reused: no allocation per frame)
+void planOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi);
 PacingPlan planOrigin(size_t frameBytes, int packetPause, bool wifi);
-PacingPlan planFast(size_t frameBytes, unsigned leds, bool wifi);
-PacingPlan planFixed2(size_t frameBytes, bool wifi);
-// Auto mode: level 0 = original; each level multiplies the original pauses by 0.7, never going below those
-// of the fast mode, reached at level AUTO_MAX_LEVEL.
-const int AUTO_MAX_LEVEL = 8;
-PacingPlan planAuto(int level, size_t frameBytes, unsigned leds, int packetPause, bool wifi);
-// Plan of the `pacing` rhythm (level `autoLevel` in auto mode) written into `p` (capacity reused)
-void plan(PacingPlan &p, int pacing, int autoLevel, size_t frameBytes, unsigned leds, int packetPause, bool wifi);
 
 // The "delay" byte of the status frame is an 8-bit COUNTER of the controller — most likely rejected frames /
 // receive overruns. If, since the previous analysis, it increased by at least `errorThreshold` (6; 4 for
@@ -101,28 +83,6 @@ struct DelayAnalyzer {
     bool update(int64_t nowSec, uint8_t counter, uint8_t firmware, bool flag40);
     // Link quality: bits 0..2 hw, 3.. pause/4, 8.. counter difference.
     int linkQuality(uint8_t hwFlags) const;
-};
-
-// Auto mode: windows of at least 4 s; speeds up one level if the window saw ≥ 2 statuses, ≥ 10 frames sent
-// and a stable incident counter (< threshold); backs off 2 levels otherwise (3 on a local incident: blocked
-// write, link lost) and caps below the faulty level for 2 min, doubled at each close back-off (< 10 min),
-// up to 32 min.
-struct AutoPacer {
-    int level = 0;
-    int ceiling = AUTO_MAX_LEVEL;
-    int64_t ceilingUntilMs = 0;
-    int64_t penaltyMs = 120000;
-    int64_t lastBackOffMs = -1;
-    int64_t windowStartMs = -1;
-    uint8_t windowCounter = 0;
-    int statuses = 0, frames = 0;
-    void frameSent() { ++frames; }
-    // Returns +1 (speed up), -1 (back off) or 0.
-    int onStatus(int64_t nowMs, uint8_t counter, int threshold);
-    int trouble(int64_t nowMs, uint8_t counter, int steps = 3);
-private:
-    void restart(int64_t nowMs, uint8_t counter);
-    int backOff(int64_t nowMs, uint8_t counter, int steps);
 };
 
 // --- Colour encoding ---------------------------------------------------------------------------

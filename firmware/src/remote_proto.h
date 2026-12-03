@@ -147,9 +147,10 @@ struct Runtime {
     int irProgramming = 0;     // presses left during IR learning (6..1), 0 otherwise
     bool sshPasswordSet = false; // an SSH password was set through SSH_PASSWORD (marker, not the secret)
     // MagicLink sync diagnostics (MagicLink::stats(), last ~30 s period), rounded integers:
-    // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{level}{packetPause}" if syncValid
+    // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{packetPause}" if syncValid (the 4th field, the former auto
+    // pacing level, stays 0: original pacing only, format unchanged)
     bool syncValid = false;
-    int syncFps = 0, syncFrameMs = 0, syncAgeMs = 0, syncLevel = 0, syncPacketPause = 0;
+    int syncFps = 0, syncFrameMs = 0, syncAgeMs = 0, syncPacketPause = 0;
     // Capture (Engine::captureStats): "c{camera fps}{processing ms ×10}{picture age ms, 0 = unknown}{output frames/s}"
     // age -1 = unknown
     int camFps = 0, camProcMs10 = 0, camAgeMs = -1, camOutFps = 0;

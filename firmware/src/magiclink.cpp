@@ -103,17 +103,9 @@ MagicLink::Stats MagicLink::stats() const
     // Safety net: measurements older than two periods (thread blocked in an RFCOMM open, for example)
     // -> zeros rather than frozen numbers
     if (lastStatsAtMs_ && monoMs() - lastStatsAtMs_ > 65000) {
-        Stats z;
-        z.pacing = lastStats_.pacing;
-        return z;
+        return Stats();
     }
     return lastStats_;
-}
-
-int MagicLink::effectivePacing() const
-{
-    if (envPacing_ >= 0) return envPacing_;
-    return std::max(0, std::min(int(ml::PACING_AUTO), cur_.pacing));
 }
 
 bool MagicLink::openPort()
@@ -183,9 +175,7 @@ void MagicLink::closePort(int retryMs)
     // instead of the numbers of the last connected period
     {
         std::lock_guard<std::mutex> l(mutex_);
-        Stats z;
-        z.pacing = effectivePacing();
-        lastStats_ = z;
+        lastStats_ = Stats();
         lastStatsAtMs_ = 0;
         replaced_ = 0;
     }
@@ -193,9 +183,6 @@ void MagicLink::closePort(int retryMs)
     stFrameMs_ = stAgeMs_ = 0;
     if (connected_) {
         connected_ = false;
-        // Auto mode: a link loss slows the pacing down
-        if (effectivePacing() == ml::PACING_AUTO) auto_.trouble(now, status_.delay);
-        auto_.windowStartMs = -1;
         if (statusChanged_) statusChanged_(false, firmware_, 0);
     }
 }
@@ -331,8 +318,8 @@ void MagicLink::handleStatus(const ml::Status &st)
         stFrames_ = stUnchanged_ = stStalls_ = 0;
         stFrameMs_ = stAgeMs_ = 0;
         connected_ = true;
-        logi("MagicLink: connected, firmware %d, %u LEDs known, %s, half=%u, pacing %s", st.firmware, st.ledCount,
-             st.color24bit ? "24 bits" : "16 bits", st.halving, ml::pacingName(effectivePacing()));
+        logi("MagicLink: connected, firmware %d, %u LEDs known, %s, half=%u", st.firmware, st.ledCount,
+             st.color24bit ? "24 bits" : "16 bits", st.halving);
         if (statusChanged_) statusChanged_(true, st.firmware, int(st.ledCount));
     }
     // Original pacing: DelayAnalyzer
@@ -340,11 +327,6 @@ void MagicLink::handleStatus(const ml::Status &st)
     if (delay_.update(now / 1000, st.delay, st.firmware, flag40) && delay_.pause != before)
         logd("MagicLink : pause %d -> %d ms (compteur d'incidents +%u)", before, delay_.pause, delay_.lastDelta);
     linkQuality_ = delay_.linkQuality(st.hwFlags);
-    if (effectivePacing() == ml::PACING_AUTO) {
-        const int r = auto_.onStatus(now, st.delay, ml::errorThreshold(st.firmware, flag40));
-        if (r > 0) logd("MagicLink: auto pacing faster, level %d/%d", auto_.level, ml::AUTO_MAX_LEVEL);
-        else if (r < 0) logi("MagicLink: auto pacing slower (incidents reported), level %d/%d", auto_.level, ml::AUTO_MAX_LEVEL);
-    }
 }
 
 ml::Config MagicLink::desiredConfig() const
@@ -466,7 +448,7 @@ bool MagicLink::drainOut(int maxMs)
     return true;
 }
 
-// Sends a frame according to the chosen pacing and sets the opening of the next slot:
+// Sends a frame with the original pacing and sets the opening of the next slot:
 // end of write + pause of the last packet + silence before the frame.
 //
 // Slow link (RFCOMM credits exhausted): a frame started then abandoned midway is lost anyway (the
@@ -477,8 +459,8 @@ bool MagicLink::drainOut(int maxMs)
 // (writeAll, link almost dead) still abandons it.
 MagicLink::Result MagicLink::transmit(const ml::Bytes &f, unsigned leds)
 {
-    const int pacing = effectivePacing();
-    ml::plan(plan_, pacing, auto_.level, f.size(), leds, delay_.pause, udp_);
+    (void)leds;
+    ml::planOrigin(plan_, f.size(), delay_.pause, udp_);
     const ml::PacingPlan &plan = plan_;
     if (udp_) {
         // Wi-Fi: one frame = one datagram, after (pause + 15) ms
@@ -492,7 +474,6 @@ MagicLink::Result MagicLink::transmit(const ml::Bytes &f, unsigned leds)
         ++stStalls_;
         if (!stWarned_) logw("MagicLink: output queue still full, frame postponed (slow link)");
         stWarned_ = true;
-        if (pacing == ml::PACING_AUTO) auto_.trouble(monoMs(), status_.delay);
         slotAtMs_ = monoMs() + 20;
         return Result::Deferred;
     }
@@ -519,7 +500,6 @@ MagicLink::Result MagicLink::transmit(const ml::Bytes &f, unsigned leds)
         // header)
         ++stStalls_;
         logw("MagicLink: write blocked, frame abandoned");
-        if (pacing == ml::PACING_AUTO) auto_.trouble(monoMs(), status_.delay);
         slotAtMs_ = monoMs() + 200;
         lastFrame_.clear();
         return Result::Failed;
@@ -528,7 +508,6 @@ MagicLink::Result MagicLink::transmit(const ml::Bytes &f, unsigned leds)
         ++stStalls_;
         if (!stWarned_) logw("MagicLink: slow output queue drain (> 100 ms per packet)");
         stWarned_ = true;
-        if (pacing == ml::PACING_AUTO) auto_.trouble(monoMs(), status_.delay);
     }
     slotAtMs_ = monoMs() + tail + plan.preGapMs;
     return Result::Sent;
@@ -590,7 +569,6 @@ void MagicLink::sendLatest(int64_t now)
     ++stFrames_;
     stFrameMs_ += t1 - t0;
     stAgeMs_ += t1 - at;
-    auto_.frameSent();
 }
 
 void MagicLink::maybeLogStats(int64_t now)
@@ -603,8 +581,6 @@ void MagicLink::maybeLogStats(int64_t now)
     s.ageMs = stFrames_ ? int(stAgeMs_ / stFrames_) : 0;
     s.unchanged = stUnchanged_;
     s.stalls = stStalls_;
-    s.pacing = effectivePacing();
-    s.level = auto_.level;
     s.packetPause = delay_.pause;
     {
         std::lock_guard<std::mutex> l(mutex_);
@@ -615,11 +591,9 @@ void MagicLink::maybeLogStats(int64_t now)
     }
     stWarned_ = false;
     if ((stFrames_ || stUnchanged_ || s.replaced) && ambilog::enabled(ambilog::Info)) {
-        char lvl[24] = "";
-        if (s.pacing == ml::PACING_AUTO) snprintf(lvl, sizeof lvl, " level %d", s.level);
-        logi("MagicLink: %.1f frames/s (pacing %s%s, pause %d), write %d ms, age %d ms, "
+        logi("MagicLink: %.1f frames/s (pause %d), write %d ms, age %d ms, "
              "%d pictures replaced, %d identical not resent, %d stalls",
-             s.fps, ml::pacingName(s.pacing), lvl, s.packetPause, s.frameMs, s.ageMs, s.replaced, s.unchanged, s.stalls);
+             s.fps, s.packetPause, s.frameMs, s.ageMs, s.replaced, s.unchanged, s.stalls);
     }
     statsStartMs_ = now;
     stFrames_ = stUnchanged_ = stStalls_ = 0;
@@ -628,15 +602,6 @@ void MagicLink::maybeLogStats(int64_t now)
 
 void MagicLink::run()
 {
-    const char *fast = std::getenv("AMBI_ML_FAST");
-    const char *pac = std::getenv("AMBI_ML_PACING");
-    if (fast && std::strcmp(fast, "1") == 0) {
-        envPacing_ = ml::PACING_FIXED2;
-    } else if (pac && *pac) {
-        char *end = nullptr;
-        const long p = std::strtol(pac, &end, 10);
-        if (end && *end == '\0' && p >= 0 && p <= ml::PACING_AUTO) envPacing_ = int(p);
-    }
     while (!quit_) {
         int64_t now = monoMs();
         // Reopen decided here, under the lock, according to the link ACTUALLY open: the order of the

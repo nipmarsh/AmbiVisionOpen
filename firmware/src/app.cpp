@@ -203,7 +203,6 @@ rp::Runtime App::runtime() const
     rt.syncFps = int(std::lround(st.fps));
     rt.syncFrameMs = st.frameMs;
     rt.syncAgeMs = st.ageMs;
-    rt.syncLevel = st.level;
     rt.syncPacketPause = st.packetPause;
     const Engine::CaptureStats cs = engine_->captureStats();
     rt.camFps = int(std::lround(cs.cameraFps));
@@ -279,12 +278,10 @@ void App::applyConfig()
     const int sub = std::max(1, std::min(5, cfg_.captureMode));
     const int base = sub == 5 ? cfg_.userSmoothing : cfg_.generalSmoothing + extra[sub];
     s.smoothing = uint8_t(std::max(0, std::min(0x31, base)));
-    s.pacing = std::max(0, std::min(int(ml::PACING_AUTO), cfg_.magicLinkPacing)); // MAGIC_LINK_PACING
     // The MagicLink sends its tables to the controller at each configure(): only when they change (a mode,
     // Hue or profile setting does not touch the strip)
     std::vector<int> sig{int(s.layout.left), int(s.layout.top), int(s.layout.right), int(s.layout.bottom), int(s.layout.offset),
-                         int(s.layout.halving), s.layout.rgbw, s.luts.overall, s.colorCurve, s.want24bit, s.smoothing, s.wifi,
-                         s.pacing};
+                         int(s.layout.halving), s.layout.rgbw, s.luts.overall, s.colorCurve, s.want24bit, s.smoothing, s.wifi};
     sig.reserve(sig.size() + 6 + 16);
     for (int i = 0; i < 3; ++i) { sig.push_back(s.luts.gamma[i]); sig.push_back(s.luts.limit[i]); }
     for (int i = 0; i < 4; ++i) {

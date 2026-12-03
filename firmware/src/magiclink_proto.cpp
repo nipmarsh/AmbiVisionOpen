@@ -165,17 +165,7 @@ std::vector<Bytes> chunks(const Bytes &frame, size_t size)
     return out;
 }
 
-// --- Rythme -------------------------------------------------------------------------------------
-const char *pacingName(int pacing)
-{
-    switch (pacing) {
-    case PACING_FAST: return "fast";
-    case PACING_AUTO: return "auto";
-    case PACING_FIXED2: return "fixed 2 ms (AMBI_ML_FAST)";
-    default: return "original";
-    }
-}
-
+// --- Pacing ------------------------------------------------------------------------------------
 int PacingPlan::cycleMs() const
 {
     int t = preGapMs;
@@ -194,37 +184,6 @@ static void fillOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool w
         for (size_t i = 0; i < packetCount(frameBytes); ++i) p.pauses.push_back(15 * int(i + 1));
 }
 
-static void fillFast(PacingPlan &p, size_t frameBytes, unsigned leds, bool wifi)
-{
-    // WS2812 output: 24 bits × 1.25 µs = 30 µs per LED, rounded up
-    p.preGapMs = FAST_GAP_MS + int((leds * 30 + 999) / 1000);
-    const int perPacket = int((PACKET + FAST_BYTES_PER_MS - 1) / FAST_BYTES_PER_MS) + FAST_MARGIN_MS;
-    p.pauses.assign(wifi ? 0 : packetCount(frameBytes), perPacket);
-}
-
-static void fillFixed2(PacingPlan &p, size_t frameBytes, bool wifi)
-{
-    p.preGapMs = 2;
-    p.pauses.assign(wifi ? 0 : packetCount(frameBytes), 2);
-}
-
-static void fillAuto(PacingPlan &p, int level, size_t frameBytes, unsigned leds, int packetPause, bool wifi)
-{
-    fillOrigin(p, frameBytes, packetPause, wifi);
-    if (level <= 0) return;
-    if (level >= AUTO_MAX_LEVEL) {
-        fillFast(p, frameBytes, leds, wifi);
-        return;
-    }
-    // Original pauses × 0.7^level, never below those of the fast mode (same values
-    // for every packet in fast mode)
-    const double k = std::pow(0.7, level);
-    const int fastGap = FAST_GAP_MS + int((leds * 30 + 999) / 1000);
-    const int fastPause = int((PACKET + FAST_BYTES_PER_MS - 1) / FAST_BYTES_PER_MS) + FAST_MARGIN_MS;
-    p.preGapMs = std::max(fastGap, int(std::lround(p.preGapMs * k)));
-    for (int &x : p.pauses) x = std::max(fastPause, int(std::lround(x * k)));
-}
-
 PacingPlan planOrigin(size_t frameBytes, int packetPause, bool wifi)
 {
     PacingPlan p;
@@ -232,35 +191,9 @@ PacingPlan planOrigin(size_t frameBytes, int packetPause, bool wifi)
     return p;
 }
 
-PacingPlan planFast(size_t frameBytes, unsigned leds, bool wifi)
+void planOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi)
 {
-    PacingPlan p;
-    fillFast(p, frameBytes, leds, wifi);
-    return p;
-}
-
-PacingPlan planFixed2(size_t frameBytes, bool wifi)
-{
-    PacingPlan p;
-    fillFixed2(p, frameBytes, wifi);
-    return p;
-}
-
-PacingPlan planAuto(int level, size_t frameBytes, unsigned leds, int packetPause, bool wifi)
-{
-    PacingPlan p;
-    fillAuto(p, level, frameBytes, leds, packetPause, wifi);
-    return p;
-}
-
-void plan(PacingPlan &p, int pacing, int autoLevel, size_t frameBytes, unsigned leds, int packetPause, bool wifi)
-{
-    switch (pacing) {
-    case PACING_FAST: fillFast(p, frameBytes, leds, wifi); break;
-    case PACING_AUTO: fillAuto(p, autoLevel, frameBytes, leds, packetPause, wifi); break;
-    case PACING_FIXED2: fillFixed2(p, frameBytes, wifi); break;
-    default: fillOrigin(p, frameBytes, packetPause, wifi); break;
-    }
+    fillOrigin(p, frameBytes, packetPause, wifi);
 }
 
 int errorThreshold(uint8_t firmware, bool flag40)
@@ -300,54 +233,6 @@ bool DelayAnalyzer::update(int64_t nowSec, uint8_t counter, uint8_t firmware, bo
 int DelayAnalyzer::linkQuality(uint8_t hwFlags) const
 {
     return (hwFlags & 7) | (int(lastDelta) << 8) | ((pause >> 2) << 3);
-}
-
-void AutoPacer::restart(int64_t nowMs, uint8_t counter)
-{
-    windowStartMs = nowMs;
-    windowCounter = counter;
-    statuses = 0;
-    frames = 0;
-}
-
-int AutoPacer::backOff(int64_t nowMs, uint8_t counter, int steps)
-{
-    const int before = level;
-    level = std::max(0, level - steps);
-    ceiling = std::max(0, before - 1);
-    // Repeated back-offs: the ceiling lasts longer and longer (less frequent probing)
-    if (lastBackOffMs >= 0 && nowMs - lastBackOffMs < 600000) penaltyMs = std::min<int64_t>(penaltyMs * 2, 32 * 60000);
-    else penaltyMs = 120000;
-    lastBackOffMs = nowMs;
-    ceilingUntilMs = nowMs + penaltyMs;
-    restart(nowMs, counter);
-    return before != level ? -1 : 0;
-}
-
-int AutoPacer::onStatus(int64_t nowMs, uint8_t counter, int threshold)
-{
-    if (windowStartMs < 0) {
-        restart(nowMs, counter);
-        return 0;
-    }
-    ++statuses;
-    if (uint8_t(counter - windowCounter) >= threshold) return backOff(nowMs, counter, 2);
-    if (nowMs - windowStartMs < 4000) return 0;
-    int r = 0;
-    if (statuses >= 2 && frames >= 10) {
-        if (nowMs >= ceilingUntilMs) ceiling = AUTO_MAX_LEVEL;
-        if (level < std::min(ceiling, AUTO_MAX_LEVEL)) {
-            ++level;
-            r = 1;
-        }
-    }
-    restart(nowMs, counter);
-    return r;
-}
-
-int AutoPacer::trouble(int64_t nowMs, uint8_t counter, int steps)
-{
-    return backOff(nowMs, counter, steps);
 }
 
 void applyZoneGains(SideLuts &luts, const int gain[4][3], int maxv)

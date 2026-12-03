@@ -97,9 +97,6 @@ struct DeviceConfig {
     std::string magicLinkAddr;
     long magicLinkID = 0;
     int magicLinkStartupMode = 0;         // 0 = Bluetooth/serial, 1 = Wi-Fi (UDP 45450)
-    // Extension: frame pacing (ml::Pacing): 0 original, 1 fast, 2 auto
-    // (AMBI_ML_FAST / AMBI_ML_PACING take precedence when set in the environment)
-    int magicLinkPacing = 0;
 
     // IR remote: two learnt codes per action (0 = none)
     int irChangeMode = 0, irChangeMode2 = 0, irChangeSubmode = 0, irChangeSubmode2 = 0, irDisable = 0, irDisable2 = 0;

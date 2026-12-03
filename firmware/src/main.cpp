@@ -5,7 +5,6 @@
 //   AMBI_PORT           network port (default 45457)
 //   AMBI_RUNTIME        binaries directory (default /home/lufa/runtime, used by updates)
 //   AMBI_MAGICLINK_DEV  strip controller port (default /dev/rfcomm0; e.g. /dev/ttyS0)
-//   AMBI_ML_FAST=1      fast output pacing to the MagicLink (experimental)
 //   AMBI_AUDIO_DEV      ALSA microphone device (default "default", then plughw:0,0, hw:0,0)
 //   AMBI_DEBUG=1        detailed log (info + debug) from start-up, whatever DEBUG_LOG says
 #include "app.h"

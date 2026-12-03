@@ -1324,16 +1324,13 @@ $('#sendSshPw').addEventListener('click', async () => {
     toast(t('SSH password sent'));
   } catch (e) { toast(e.message); }
 });
-const setPacing = segmented($('#pacing'), (v) => { S.magicLinkPacing = +v; cmd('magicLinkPacing', +v); });
 function renderSync() {
-  setPacing(S.magicLinkPacing ?? '');
   const st = S.syncStats;
   $('#syncStats').textContent = st
     ? t('Camera {fps} fps, processing {ms} ms', { fps: st.camFps ?? '?', ms: st.camProcMs ?? '?' })
       + (st.camAgeMs > 0 ? t(', picture age {age} ms', { age: st.camAgeMs }) : '') + ' · '
       + t('{fps} frames/s to the LEDs · age when sent {age} ms · write {w} ms', { fps: st.fps, age: st.ageMs, w: st.frameMs })
-      + (S.magicLinkPacing === 2 ? t(' · auto level {l}/8', { l: st.level }) : '')
-    : (S.magicLinkPacing == null ? t('The device does not report its pacing: original firmware?') : '');
+    : t('No sync statistics yet (the device reports them every 30 s; original firmware: never).');
 }
 
 function renderSsh() {

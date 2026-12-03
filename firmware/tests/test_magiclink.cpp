@@ -138,17 +138,8 @@ static void testOptimized()
     PacingPlan p;
     for (size_t bytes : {size_t(10), size_t(429), size_t(639), size_t(1542)})
         for (int wifi = 0; wifi < 2; ++wifi) {
-            plan(p, PACING_ORIGIN, 0, bytes, 210, 8, wifi != 0);
+            planOrigin(p, bytes, 8, wifi != 0);
             CHECK(p.pauses == planOrigin(bytes, 8, wifi != 0).pauses && p.preGapMs == planOrigin(bytes, 8, wifi != 0).preGapMs);
-            plan(p, PACING_FAST, 0, bytes, 210, 8, wifi != 0);
-            CHECK(p.pauses == planFast(bytes, 210, wifi != 0).pauses && p.preGapMs == planFast(bytes, 210, wifi != 0).preGapMs);
-            plan(p, PACING_FIXED2, 0, bytes, 210, 8, wifi != 0);
-            CHECK(p.pauses == planFixed2(bytes, wifi != 0).pauses && p.cycleMs() == planFixed2(bytes, wifi != 0).cycleMs());
-            for (int l = 0; l <= AUTO_MAX_LEVEL; ++l) {
-                plan(p, PACING_AUTO, l, bytes, 400, 12, wifi != 0);
-                const PacingPlan a = planAuto(l, bytes, 400, 12, wifi != 0);
-                CHECK(p.pauses == a.pauses && p.preGapMs == a.preGapMs);
-            }
         }
 }
 
@@ -391,21 +382,6 @@ int main()
         PacingPlan w = planOrigin(639, 8, true);
         CHECK_EQ(w.preGapMs, 23);
         CHECK(w.pauses.empty());
-        PacingPlan f = planFast(429, 210, false);
-        CHECK_EQ(f.preGapMs, 4 + 7);
-        CHECK(f.pauses == std::vector<int>({5, 5, 5, 5}));
-        CHECK_EQ(planFixed2(429, false).cycleMs(), 2 + 4 * 2);
-        // Auto: level 0 = original, max = fast, decreasing duration
-        CHECK(planAuto(0, 639, 210, 8, false).pauses == planOrigin(639, 8, false).pauses);
-        CHECK(planAuto(AUTO_MAX_LEVEL, 639, 210, 8, false).pauses == planFast(639, 210, false).pauses);
-        int prev = 1 << 30;
-        for (int l = 0; l <= AUTO_MAX_LEVEL; ++l) {
-            const int c = planAuto(l, 639, 210, 8, false).cycleMs();
-            CHECK(c <= prev);
-            prev = c;
-        }
-        CHECK(planAuto(1, 639, 210, 8, false).cycleMs() < planOrigin(639, 8, false).cycleMs());
-        CHECK(planAuto(AUTO_MAX_LEVEL - 1, 639, 210, 8, false).cycleMs() >= planFast(639, 210, false).cycleMs());
     }
 
     // --- autoDelayAnalyze
@@ -445,45 +421,6 @@ int main()
         CHECK_EQ(r.linkQuality(0x01), 0x01 | (7 << 8) | ((10 >> 2) << 3));
     }
 
-    // --- Auto mode (statuses every 0.5 s, frames sent between two statuses)
-    {
-        AutoPacer a;
-        auto feed = [&a](int64_t from, int64_t to, uint8_t counter, int framesPerStatus) {
-            for (int64_t t = from; t < to; t += 500) {
-                for (int k = 0; k < framesPerStatus; ++k) a.frameSent();
-                a.onStatus(t, counter, 6);
-            }
-        };
-        feed(0, 4600, 3, 3);
-        CHECK_EQ(a.level, 1); // a 4 s window without incident
-        feed(4600, 20000, 3, 0);
-        CHECK_EQ(a.level, 1); // without frames sent: no speed-up
-        feed(20000, 33000, 3, 3);
-        CHECK_EQ(a.level, 4);
-        // Incident counter +6: immediate back-off of 2, ceiling below the faulty level
-        CHECK_EQ(a.onStatus(33000, 9, 6), -1);
-        CHECK_EQ(a.level, 2);
-        CHECK_EQ(a.ceiling, 3);
-        feed(33500, 100000, 9, 3);
-        CHECK_EQ(a.level, 3); // capped for 2 min
-        feed(100000, 160000, 9, 3);
-        CHECK(a.level >= 4); // ceiling lifted after 2 min
-        // Isolated incidents below the threshold: continue
-        feed(160000, 170000, 10, 3);
-        CHECK(a.level >= 5);
-        // Local incident (blocked write): back-off of 3
-        const int lv = a.level;
-        a.trouble(171000, 10);
-        CHECK_EQ(a.level, lv - 3);
-        a.trouble(172000, 10);
-        a.trouble(173000, 10);
-        CHECK_EQ(a.level, 0);
-        CHECK_EQ(a.trouble(174000, 10), 0);
-        // Close back-offs: longer and longer ceiling (2, 4, 8, 16 min...)
-        CHECK_EQ(a.penaltyMs, int64_t(32 * 60000)); // 5 back-offs: ceiling reached
-        a.trouble(174000 + 700000, 10); // isolated (> 10 min): back to 2 min
-        CHECK_EQ(a.penaltyMs, int64_t(120000));
-    }
     testOptimized();
     return report("magiclink");
 }

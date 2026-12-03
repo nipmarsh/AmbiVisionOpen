@@ -149,11 +149,10 @@ test('SSH: password validated, state read back', () => {
   assert.deepEqual(p.state.ssh, { enabled: true, passwordSet: false });
 });
 
-test('MagicLink: pacing and sync statistics', () => {
-  assert.equal(build.magicLinkPacing(2), '4 MAGIC_LINK_PACING={2} \n');
-  assert.equal(build.magicLinkPacing(9), '4 MAGIC_LINK_PACING={2} \n');
+test('MagicLink: sync statistics (original pacing only, no pacing setting)', () => {
+  assert.equal(build.magicLinkPacing, undefined);
   const p = parsePayload('4 MAGIC_LINK_PACING={1} \n SYNC_STATS= m{31}{12}{22}{0}{8} c{15}{13}{0}{15} \n');
-  assert.equal(p.state.magicLinkPacing, 1);
+  assert.equal(p.state.magicLinkPacing, undefined);
   assert.deepEqual(p.state.syncStats, { fps: 31, frameMs: 12, ageMs: 22, level: 0, packetPause: 8, camFps: 15, camProcMs: 1.3, camAgeMs: 0, outFps: 15 });
 });
 

@@ -25,9 +25,8 @@ int main(int argc, char **argv)
     if (argc > 1 && !std::strcmp(argv[1], "--dump")) {
         Runtime rt; rt.linkQuality = 2649; rt.networkName = "Home"; rt.version = "abc123_V.36"; rt.needSystemTime = true;
         rt.sshPasswordSet = true;
-        rt.syncValid = true; rt.syncFps = 24; rt.syncFrameMs = 9; rt.syncAgeMs = 31; rt.syncLevel = 3; rt.syncPacketPause = 12;
+        rt.syncValid = true; rt.syncFps = 24; rt.syncFrameMs = 9; rt.syncAgeMs = 31; rt.syncPacketPause = 12;
         DeviceConfig c = sample();
-        c.magicLinkPacing = 2;
         c.debugLog = true;
         rt.debugActive = true;
         std::fputs(settingsFrame(c, rt).c_str(), stdout);
@@ -363,42 +362,24 @@ int main(int argc, char **argv)
         CHECK(f.find("MOTION_LIVE") < f.find("HUE_LIGHTS="));
     }
 
-    // MAGIC_LINK_PACING: 0 original, 1 fast, 2 auto; out of range refused; sent back by "5"
+    // MAGIC_LINK_PACING (removed: original pacing only): ignored, no longer sent back by "5"
     {
         DeviceConfig z;
-        CHECK_EQ(z.magicLinkPacing, 0);
-        CHECK(settingsFrame(z, Runtime()).find(" MAGIC_LINK_PACING= {0}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find("MAGIC_LINK_PACING") == std::string::npos);
         ch = rp::apply(parse("AmbiVision4 MAGIC_LINK_PACING={2} \n").settings, z);
-        CHECK_EQ(z.magicLinkPacing, 2); CHECK(ch.any()); CHECK(ch.ignored.empty());
-        ch = rp::apply(parse("AmbiVision4 MAGIC_LINK_PACING={1} \n").settings, z);
-        CHECK_EQ(z.magicLinkPacing, 1);
-        const char *bad[] = {"AmbiVision4 MAGIC_LINK_PACING={3} \n", "AmbiVision4 MAGIC_LINK_PACING={-1} \n",
-                             "AmbiVision4 MAGIC_LINK_PACING={} \n", "AmbiVision4 MAGIC_LINK_PACING={rapide} \n"};
-        for (const char *b : bad) {
-            ch = rp::apply(parse(b).settings, z);
-            CHECK_EQ(z.magicLinkPacing, 1); CHECK(!ch.any()); CHECK_EQ(ch.ignored.size(), size_t(1));
-        }
-        CHECK(settingsFrame(z, Runtime()).find(" MAGIC_LINK_PACING= {1}\n") != std::string::npos);
-        // Round trip through our own parser
-        DeviceConfig back;
-        rp::apply(parseSettings(settingsFrame(z, Runtime()).substr(sizeof(PREFIX) - 1)), back);
-        CHECK_EQ(back.magicLinkPacing, 1);
-        // Settings file: value outside the list brought back to the default
-        z.magicLinkPacing = 7; sanitize(z); CHECK_EQ(z.magicLinkPacing, 0);
-        z.magicLinkPacing = -2; sanitize(z); CHECK_EQ(z.magicLinkPacing, 0);
-        z.magicLinkPacing = 2; sanitize(z); CHECK_EQ(z.magicLinkPacing, 2);
+        CHECK(!ch.any()); CHECK_EQ(ch.ignored.size(), size_t(1));
     }
 
     // SYNC_STATS: only present when provided, negative values brought back to 0
     {
         DeviceConfig z;
         CHECK(settingsFrame(z, Runtime()).find("SYNC_STATS") == std::string::npos);
-        Runtime rt; rt.syncValid = true; rt.syncFps = 24; rt.syncFrameMs = 9; rt.syncAgeMs = 31; rt.syncLevel = 3; rt.syncPacketPause = 12;
+        Runtime rt; rt.syncValid = true; rt.syncFps = 24; rt.syncFrameMs = 9; rt.syncAgeMs = 31; rt.syncPacketPause = 12;
         const std::string f = settingsFrame(z, rt);
-        CHECK(f.find(" SYNC_STATS= m{24}{9}{31}{3}{12} c{0}{0}{0}{0}\n") != std::string::npos);
+        CHECK(f.find(" SYNC_STATS= m{24}{9}{31}{0}{12} c{0}{0}{0}{0}\n") != std::string::npos);
         CHECK(f.find("SYNC_STATS") < f.find("HUE_LIGHTS=")); // HUE_LIGHTS stays the last key
         rt.syncAgeMs = -5;
-        CHECK(settingsFrame(z, rt).find(" SYNC_STATS= m{24}{9}{0}{3}{12} c{0}{0}{0}{0}\n") != std::string::npos);
+        CHECK(settingsFrame(z, rt).find(" SYNC_STATS= m{24}{9}{0}{0}{12} c{0}{0}{0}{0}\n") != std::string::npos);
         // Unknown key in the input (answer sent back as is): ignored, nothing modified
         ch = rp::apply(parse("AmbiVision4 SYNC_STATS= m{1}{2}{3}{4}{5}\n").settings, z);
         CHECK(!ch.any()); CHECK_EQ(ch.ignored.size(), size_t(1));

@@ -29,7 +29,7 @@ static const char SECTION[] = "DeviceSettings";
     X(generalMixingRatio) X(generalFPS) X(userEyestrainDeadzone) X(userSmoothing) X(userMixingRatio) X(userFPS) \
     X(turnOffThreshold) X(turnOnThreshold) X(turnOnLightThreshold) X(hueBrigthness) X(hueDeadZone) X(hueSmoothing) \
     X(magicLinkStartupMode) X(irChangeMode) X(irChangeMode2) X(irChangeSubmode) X(irChangeSubmode2) X(irDisable) \
-    X(irDisable2) X(preprevMode) X(magicLinkPacing) X(motionThreshold) X(idleOffSeconds) X(motionMargin) X(lensDistortion) \
+    X(irDisable2) X(preprevMode) X(motionThreshold) X(idleOffSeconds) X(motionMargin) X(lensDistortion) \
     X(lensCenterX) X(lensCenterY) X(calibDone)
 #define AMBI_BOOLS(X) \
     X(userDefinedNumberOfLeds) X(blackBars) X(cameraHd) X(nightLight) X(standbyInDaylight) X(workInDark) \

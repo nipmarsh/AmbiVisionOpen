@@ -309,8 +309,7 @@ calibration runs.
   eye-strain dead zone, dark-scene boost and residual white).
 - **Settings**:
   - *Connection*: find the box, reload its settings, manual IP, language, box Wi-Fi;
-  - *LED pace (MagicLink)*: *Original* (safe), *Fast*, or *Auto* (speeds up while the Bluetooth link
-    keeps up);
+  - *LED sync (MagicLink)*: live statistics of the link (frames per second, delays);
   - *Automatic on and off*: the LEDs switch off after a minute without a moving picture and come
     back as soon as the picture moves again; motion threshold adjustable;
   - *Philips Hue*: enable, **press the bridge button**, then place each light around the screen
