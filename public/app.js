@@ -960,7 +960,9 @@ const sendProfile = () => cmd('profile', profileSel, prof());
 // Real meaning of each setting (firmware: effects.cpp, Smoother::process), explained to the user
 const profSliders = {
   smoothing: slider({
-    key: 'p-smooth', label: t('Smoothing (reaction speed)'), min: 0, max: 1, step: 0.01,
+    // the device stores it as an integer 0..30 (PR_SMOOTHING): the slider uses those 31 steps, so the
+    // value chosen is the one read back (with 0.01 steps, 25 % came back as 8/30 = 27 %)
+    key: 'p-smooth', label: t('Smoothing (reaction speed)'), min: 0, max: 1, step: 1 / 30,
     fmt: (v) => (v === 0 ? t('none') : pct(v)),
     ends: [t('− reacts right away'), t('slow and soft transitions +')],
     hint: t('The LEDs catch up with the colour of the picture gradually. 0: they follow instantly (lively, may flicker); high: they glide from one colour to the next (calm, but late on hard cuts). The "Soft" style doubles this value, "Fast" divides it by 3.'),
