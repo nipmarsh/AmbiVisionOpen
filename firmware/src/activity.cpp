@@ -35,9 +35,29 @@ void ActivityDetector::configure(float noise, int64_t wakeMs, int64_t idleMs)
     idleMs_ = idleMs;
 }
 
+float ActivityDetector::threshold() const
+{
+    return std::max(noise_, floor_ + kFloorMargin);
+}
+
+void ActivityDetector::learn(float m)
+{
+    if (++sub_ < kFloorEvery) return;
+    sub_ = 0;
+    if (int(hist_.size()) < kFloorWindow) hist_.push_back(m);
+    else hist_[size_t(histPos_)] = m;
+    histPos_ = (histPos_ + 1) % kFloorWindow;
+    if (int(hist_.size()) < kFloorMinSamples) return;
+    std::vector<float> v(hist_);
+    const size_t k = v.size() / 10; // 10th percentile: the quiet frames, even during a film
+    std::nth_element(v.begin(), v.begin() + long(k), v.end());
+    floor_ = std::min(v[k], kFloorMax);
+}
+
 bool ActivityDetector::update(float m, int64_t now)
 {
-    const bool activity = m > noise_;
+    const bool activity = m > threshold(); // threshold of the scene BEFORE this metric
+    learn(m);
     if (activity) {
         lastActive_ = now;
         if (activeSince_ < 0) activeSince_ = now; // wake-up armed

@@ -787,7 +787,7 @@ void Engine::run()
                         static int64_t lastTrace = 0;
                         if (tms - lastTrace >= 1000) {
                             lastTrace = tms;
-                            logd("mouvement : M=%.2f Mn=%.2f gain=%d actif=%d", double(M), double(Mn), gnow, int(detector_.active()));
+                            logd("motion: M=%.2f floor=%.2f threshold=%.2f gain=%d active=%d", double(Mn), double(detector_.floor()), double(detector_.threshold()), gnow, int(detector_.active()));
                         }
                         contentActive_ = detector_.active();
                         if (edge) {
