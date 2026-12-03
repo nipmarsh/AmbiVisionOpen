@@ -7,6 +7,7 @@
 //   AMBI_IP=192.168.1.50 device IP (otherwise: last IP used, otherwise automatic discovery)
 //   AMBI_TRANSPORT=udp   udp (default) or tcp
 //   AMBI_EXTRA=127.0.0.1 extra discovery targets (comma-separated)
+//   AMBI_DATA=folder     where config.json is kept (default: data/ next to the server)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import { build } from '../public/protocol.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
-const DATA = path.join(ROOT, 'data');
+const DATA = process.env.AMBI_DATA || path.join(ROOT, 'data'); // AMBI_DATA: writable folder (desktop app)
 const CONFIG = path.join(DATA, 'config.json');
 
 function loadConfig() {

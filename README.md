@@ -194,6 +194,22 @@ The script refuses system disks and non-removable devices.
 
 ## 5. Run the web remote
 
+### Desktop app (macOS, Windows, Linux)
+
+The easiest way: download **AmbiVision Remote** from the [Releases](../../releases) page and install it
+(`.dmg` for macOS, `.exe` for Windows, `.AppImage` or `.deb` for Linux). It contains the remote and its
+bridge server: open it, it finds the box on its own. While it runs, a phone on the same Wi-Fi can also
+use the remote: *File → Phone address…* shows the address to open.
+
+The apps are not signed with a paid developer certificate, so the first launch is blocked once:
+macOS: right-click the app → *Open* → *Open*; Windows: *More info* → *Run anyway*.
+
+To build them yourself: `cd desktop && npm install && npm run dist` (installers in `desktop/dist/`;
+each system builds its own: macOS for `.dmg`, Windows for `.exe`). The GitHub workflow
+`.github/workflows/desktop.yml` builds all three and attaches them to the release of a `v*` tag.
+
+### From the source code (any machine with Node.js)
+
 The remote is a small Node.js server (no dependencies) that serves the web page and relays
 commands to the box. Run it on any machine on the same network as the box: your computer, a
 Raspberry Pi, a NAS…
@@ -335,6 +351,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 ## 10. Development
 
 ```
+desktop/     desktop app (Electron) wrapping the web remote and its server
 public/      web remote (vanilla JS, PWA, no framework); protocol.js = protocol source of truth
 server/      Node HTTP server + REST API + SSE stream, zero npm dependencies
 firmware/    camera firmware (C++20, static binary), see firmware/README.md

@@ -1,0 +1,76 @@
+{
+  "name": "ambivision-remote",
+  "productName": "AmbiVision Remote",
+  "version": "1.1.0",
+  "description": "Desktop app of the AmbiVision Open web remote",
+  "author": "Nicolas Maréchal",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare-app": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "dist": "node prepare.js && electron-builder --publish never",
+    "dist:mac": "node prepare.js && electron-builder --mac --publish never",
+    "dist:win": "node prepare.js && electron-builder --win --publish never",
+    "dist:linux": "node prepare.js && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.github.ambivision-open.remote",
+    "productName": "AmbiVision Remote",
+    "artifactName": "AmbiVision-Remote-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "app/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "maintainer": "AmbiVision Open"
+    }
+  },
+  "allowScripts": {
+    "electron@45.3.4": true,
+    "electron-winstaller": false
+  }
+}
