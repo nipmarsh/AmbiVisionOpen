@@ -63,7 +63,8 @@ public:
         if (bgr.empty() || homography_.empty()) return false;
         cv::warpPerspective(bgr, warped_, homography_, cv::Size(W, H), cv::INTER_LINEAR, cv::BORDER_REPLICATE);
         cv::cvtColor(warped_, gray_, cv::COLOR_BGR2GRAY);
-        const cv::Scalar avg = cv::mean(warped_);
+        // average colour: central part of the rectified screen only (20..80 %), like LedMapper
+        const cv::Scalar avg = cv::mean(warped_(cv::Rect(W / 5, H / 5, W * 4 / 5 - W / 5, H * 4 / 5 - H / 5)));
         st.average = cv::Vec3f(float(avg[2]), float(avg[1]), float(avg[0]));
         st.screenMean = float(cv::mean(gray_)[0]);
         if (ambientMask_.size() == bgr.size()) {

@@ -3,7 +3,8 @@ CXX ?= c++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
 SRC := ../src
 
-all: test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+	./test_effects
 	./test_magiclink
 	./test_remote
 	./test_audio
@@ -25,6 +26,9 @@ test_audio: test_audio.cpp $(SRC)/audio_fx.cpp $(SRC)/audio_fx.h check.h
 
 test_calib: test_calib.cpp $(SRC)/calib.cpp $(SRC)/calib.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_calib.cpp $(SRC)/calib.cpp
+
+test_effects: test_effects.cpp $(SRC)/effects.cpp $(SRC)/effects.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_effects.cpp $(SRC)/effects.cpp
 
 test_activity: test_activity.cpp $(SRC)/activity.cpp $(SRC)/activity.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_activity.cpp $(SRC)/activity.cpp

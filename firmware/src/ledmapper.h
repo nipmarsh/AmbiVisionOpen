@@ -112,6 +112,7 @@ private:
     // Fixed grids (computed at configuration)
     std::vector<Sample> stat_;          // whole screen (first screenN_ points), then outside the screen
     size_t screenN_ = 0;
+    std::vector<uint8_t> statCentre_;   // per screen point: 1 in the central part used for the average colour
     std::vector<uint8_t> screenGray_;   // luminance per screen point of the last picture (see screenGray())
     std::vector<Sample> barRows_;       // rows of the top then bottom 25 % (barRowsPer_ points per row)
     std::vector<Sample> barCols_;       // columns of the left then right 25 % (barColsPer_ points)

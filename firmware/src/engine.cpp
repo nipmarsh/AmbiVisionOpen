@@ -1022,7 +1022,9 @@ void Engine::run()
             // Smoothing according to real elapsed time; output as soon as the picture is processed, at most profile.fps
             const float dt = lastSmooth ? float(now - lastSmooth) / 1e6f : 1.f / fx::Smoother::REF_FPS;
             lastSmooth = now;
-            const float avg[3] = {st.average[0], st.average[1], st.average[2]};
+            const float rawAvg[3] = {st.average[0], st.average[1], st.average[2]};
+            float avg[3];
+            fx::trustedAverage(rawAvg, avg); // dark scene: the tint of the average is reflections + noise
             smoother.process(profile, raw, avg, out, dt, gainComp);
             // Tuning trace (detailed log, every 0.5 s): gain, compensation, LED level and flicker
             // (mean change from one picture to the next, in levels 0..255)

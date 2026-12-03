@@ -364,9 +364,15 @@ void LedMapper::configure(const DeviceConfig &c, int camWidth, int camHeight)
 
     // Whole screen: mean and luminance
     stat_.reserve(size_t(W / SCREEN_STEP) * (H / SCREEN_STEP) + size_t(camW_ / AMBIENT_STEP + 1) * (camH_ / AMBIENT_STEP + 1));
+    // The average COLOUR only uses the central part (20..80 % of each side): near the edges the screen
+    // reflects the light of the LEDs themselves (measured: edges 49,12,6 vs centre 10,4,1 in a dark scene
+    // with red LEDs), which fed their own tint back through the mixing
+    statCentre_.clear();
     for (int v = 0; v < H; v += SCREEN_STEP)
-        for (int u = 0; u < W; u += SCREEN_STEP)
+        for (int u = 0; u < W; u += SCREEN_STEP) {
             stat_.push_back(sampleAt(u + (SCREEN_STEP - 1) / 2.0, v + (SCREEN_STEP - 1) / 2.0));
+            statCentre_.push_back(uint8_t(u >= W / 5 && u < W * 4 / 5 && v >= H / 5 && v < H * 4 / 5));
+        }
     screenN_ = stat_.size();
 
     // Outside the screen (room light)
@@ -598,7 +604,7 @@ bool LedMapper::map(const cv::Mat &i420, std::vector<uint8_t> &rgb, FrameStats &
     // A single pass over the statistics points: screen (average colour and luminance, means of converted
     // pixels), then outside the screen (luminance only)
     {
-        uint32_t sr = 0, sg = 0, sb = 0, sy = 0;
+        uint32_t sr = 0, sg = 0, sb = 0, sy = 0, cr = 0, cg = 0, cb = 0, cn = 0;
         screenGray_.resize(screenN_);
         const Sample *base = stat_.data(), *s = base, *e = s + screenN_, *end = s + stat_.size();
         int r, g, b;
@@ -607,9 +613,11 @@ bool LedMapper::map(const cv::Mat &i420, std::vector<uint8_t> &rgb, FrameStats &
             screenGray_[size_t(s - base)] = uint8_t(gy < 0 ? 0 : gy > 255 ? 255 : gy);
             sy += uint32_t(gy);
             sr += uint32_t(r); sg += uint32_t(g); sb += uint32_t(b);
+            if (statCentre_[size_t(s - base)]) { cr += uint32_t(r); cg += uint32_t(g); cb += uint32_t(b); ++cn; }
         }
         const float n = float(std::max<size_t>(1, screenN_));
-        st.average = cv::Vec3f(float(sr) / n, float(sg) / n, float(sb) / n);
+        if (cn) st.average = cv::Vec3f(float(cr) / float(cn), float(cg) / float(cn), float(cb) / float(cn));
+        else st.average = cv::Vec3f(float(sr) / n, float(sg) / n, float(sb) / n);
         st.screenMean = float(sy) / n;
         if (end > e) {
             uint32_t sa = 0;

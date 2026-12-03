@@ -4,6 +4,13 @@
 
 namespace fx {
 
+void trustedAverage(const float in[3], float out[3])
+{
+    const float lum = (in[0] + in[1] + in[2]) / 3.f;
+    const float s = std::max(0.f, std::min(1.f, (lum - kAvgNeutralLevel) / (kAvgTrustLevel - kAvgNeutralLevel)));
+    for (int c = 0; c < 3; ++c) out[c] = lum + (in[c] - lum) * s;
+}
+
 namespace {
 
 // Fractional part in [0, 1) (replaces fmod(fmod(h, 1) + 1, 1))

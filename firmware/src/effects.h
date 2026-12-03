@@ -22,6 +22,15 @@ struct Profile {
 };
 Profile profileFor(const DeviceConfig &c);
 
+// Screen average colour that the LEDs may trust (raw camera levels, before gain compensation). In a dark
+// scene the tint of the average is mostly the LEDs' own light reflected on the screen plus camera noise
+// (measured 2026-12-03 on a dark film: average 23,5,4 while the camera sees neutral black as neutral and a grey
+// sent to the strip stays grey down to level 5): mixed into every LED and kept by the dark-floor logic, it
+// turned dark scenes red. Below kAvgTrustLevel the tint is faded towards the neutral grey of the same
+// luminance (fully grey at kAvgNeutralLevel and below); the luminance is kept.
+constexpr float kAvgNeutralLevel = 6.f, kAvgTrustLevel = 36.f;
+void trustedAverage(const float in[3], float out[3]);
+
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no
 // longer depends on the camera rate. The constants reproduce exactly the former per-frame smoothing at
 // 30 fps (reference): alpha(dt) = 1 - (1 - alpha30)^(30·dt), change limit = step30 × 30 × dt.
