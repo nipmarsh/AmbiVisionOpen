@@ -1323,7 +1323,9 @@ $('#sendSshPw').addEventListener('click', async () => {
     if (S.ssh?.passwordSet && !current) return toast(t('Enter the current password'));
     await api('/api/ssh-password', { password: pw, current });
     $('#sshPw').value = ''; $('#sshPw2').value = ''; $('#sshOld').value = '';
-    toast(t('SSH password sent'));
+    // Followed until the device reports its result (renderSsh)
+    sshPending = { seq: S.ssh?.result?.seq ?? 0, wasSet: !!S.ssh?.passwordSet, at: Date.now() };
+    renderSsh();
   } catch (e) { toast(e.message); }
 });
 function renderSync() {
@@ -1335,6 +1337,16 @@ function renderSync() {
     : t('No sync statistics yet (the device reports them every 30 s; original firmware: never).');
 }
 
+let sshPending = null; // { seq, wasSet, at }: password sent, result awaited
+let sshTick = 0;
+const SSH_RESULTS = {
+  3: 'Password refused: 8 to 64 characters, no space or brace',
+  5: 'Current password wrong',
+  6: 'The device could not check the current password',
+  7: 'Too many failures: try again in 5 minutes',
+  8: 'Enter the current password',
+  9: 'A change is already in progress',
+};
 function renderSsh() {
   const ssh = S.ssh;
   $('#sshCard').hidden = false;
@@ -1342,7 +1354,26 @@ function renderSsh() {
   sshToggle.set(ssh.enabled);
   debugToggle.set(S.debugLog?.enabled);
   $('#sshOldField').hidden = !ssh.passwordSet;
-  $('#sshState').textContent = ssh.passwordSet ? t('A password has already been set.') : t('No password set yet.');
+  let text = ssh.passwordSet ? t('A password has already been set.') : t('No password set yet.');
+  if (sshPending) {
+    const r = ssh.result;
+    if (r && r.seq > sshPending.seq) { // answer of the device (build 105 and later)
+      sshPending = null;
+      const msg = r.code === 0 ? t('SSH password changed') : t(SSH_RESULTS[r.code] || 'The device refused the password (code {c})', { c: r.code });
+      toast(msg);
+      text = `${msg}. ${text}`;
+    } else if (!r && !sshPending.wasSet && ssh.passwordSet) { // older firmware: only the marker tells
+      sshPending = null;
+      toast(t('SSH password changed'));
+    } else if (Date.now() - sshPending.at > 16000) {
+      sshPending = null;
+      text = `${t('No confirmation from the device: check its log, or try again.')} ${text}`;
+    } else {
+      text = t('Setting the password on the device…');
+      clearTimeout(sshTick); sshTick = setTimeout(renderSsh, 1000); // the timeout above must show without new data
+    }
+  }
+  $('#sshState').textContent = text;
 }
 
 // Update state reported by the device (English, see firmware/src/updater.cpp) -> interface language

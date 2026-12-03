@@ -91,6 +91,7 @@ private:
     unsigned hotspotGen_ = 0;    // bumped at each access point opening / Wi-Fi attempt: stale timers do nothing
     std::string lastJoinId_;     // SHA-256 of the last Wi-Fi request (SSID \0 password), to drop its UDP/TCP twin
     int64_t lastJoinMs_ = 0;
+    int sshSeq_ = 0, sshCode_ = 0; // SSH_PASSWORD_RESULT: requests handled, result of the last one
     bool resetting_ = false, rebooting_ = false; // factory reset in progress
     bool joinBusy_ = false, hasPendingJoin_ = false; // a Wi-Fi attempt is running / another one waits
     std::pair<std::string, std::string> pendingJoin_;

@@ -200,3 +200,9 @@ test('BUILD line of the "5" answer', () => {
   assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n BUILD= {102}\n').state.build, 102);
   assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n').state.build, undefined);
 });
+
+test('SSH_PASSWORD_RESULT: counter and code of the last SSH password request', () => {
+  const st = parsePayload('4 SSH_ENABLED= {1}\n SSH_PASSWORD_SET= {1}\n SSH_PASSWORD_RESULT= {3}{5}\n').state;
+  assert.deepEqual(st.ssh, { enabled: true, passwordSet: true, result: { seq: 3, code: 5 } });
+  assert.equal(parsePayload('4 SSH_PASSWORD_SET= {0}\n').state.ssh.result, undefined);
+});

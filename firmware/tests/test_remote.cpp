@@ -263,6 +263,9 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(z, Runtime()).find(" UPDATE_STATE= {idle}\n") != std::string::npos);
         Runtime ru; ru.updateState = "downloading 104";
         CHECK(settingsFrame(z, ru).find(" UPDATE_STATE= {downloading 104}\n") != std::string::npos);
+        Runtime rr; rr.sshSeq = 3; rr.sshCode = 5;
+        CHECK(settingsFrame(z, rr).find(" SSH_PASSWORD_RESULT= {3}{5}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find("SSH_PASSWORD_RESULT") == std::string::npos);
         Runtime rb; rb.build = 102;
         CHECK(settingsFrame(z, rb).find(" BUILD= {102}\n") != std::string::npos);
         CHECK(settingsFrame(z, Runtime()).find("BUILD=") == std::string::npos);

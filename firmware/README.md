@@ -116,7 +116,9 @@ calibration keys):
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
-The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret), `WIFI_SEAL` (X25519
+The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret),
+`SSH_PASSWORD_RESULT= {seq}{code}` (requests handled, result of the last one: 0 changed, 3 format, 5 old
+password wrong, 7 too many failures, 8 old password required, 9 busy), `BUILD`, `WIFI_SEAL` (X25519
 public key for `CONNECTION_SEALED`), `UPDATE_URL`,
 `UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `DEBUG_LOG= {saved} a{active}`,
 `SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,

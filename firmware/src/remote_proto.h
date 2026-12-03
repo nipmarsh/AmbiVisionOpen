@@ -151,6 +151,10 @@ struct Runtime {
     std::string updateState;   // "up to date", "downloading 101", error...
     int irProgramming = 0;     // presses left during IR learning (6..1), 0 otherwise
     bool sshPasswordSet = false; // an SSH password was set through SSH_PASSWORD (marker, not the secret)
+    // Last SSH_PASSWORD handled: "SSH_PASSWORD_RESULT= {seq}{code}" when seq > 0. code: 0 changed, 3 format refused,
+    // 4 sshd_config refused, 5 old password wrong, 6 check impossible, 7 too many failures (5 min), 8 old password
+    // required, 9 change already in progress, other: script failure
+    int sshSeq = 0, sshCode = 0;
     std::string wifiSeal;        // device public key for CONNECTION_SEALED (64 hex): "WIFI_SEAL= {…}"
     // MagicLink sync diagnostics (MagicLink::stats(), last ~30 s period), rounded integers:
     // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{packetPause}" if syncValid (the 4th field, the former auto

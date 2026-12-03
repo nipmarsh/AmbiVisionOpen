@@ -390,6 +390,7 @@ export function parsePayload(text) {
   get('DEBUG_LOG=', (n) => { state.debugLog = { enabled: !!n[0], active: !!(n[1] ?? n[0]) }; });
   get('SSH_ENABLED=', (n) => { (state.ssh ??= {}).enabled = !!n[0]; });
   get('SSH_PASSWORD_SET=', (n) => { (state.ssh ??= {}).passwordSet = !!n[0]; });
+  get('SSH_PASSWORD_RESULT=', (n) => { if (n.length >= 2) (state.ssh ??= {}).result = { seq: n[0], code: n[1] }; });
   { const l = lineOf(text, 'WIFI_SEAL='); const m = l && l.match(/\{([0-9a-f]{64})\}/i); if (m) state.wifiSeal = m[1].toLowerCase(); }
   get('FIRMWARE_AUTO_UPDATE=', (n) => { state.updateAutomatically = !!n[0]; });
   get('SCREEN_TYPE=', (n) => { state.screenType = SCREEN_TYPES[n[0]] ?? 'not_specified'; });

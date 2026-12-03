@@ -545,6 +545,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (rt.build > 0) o << " BUILD= {" << rt.build << "}\n";
     o << " SSH_ENABLED= {" << b(c.sshEnabled) << "}\n";
     o << " SSH_PASSWORD_SET= {" << b(rt.sshPasswordSet) << "}\n";
+    if (rt.sshSeq > 0) o << " SSH_PASSWORD_RESULT= {" << rt.sshSeq << "}{" << rt.sshCode << "}\n";
     if (!rt.wifiSeal.empty()) o << " WIFI_SEAL= {" << clean(rt.wifiSeal) << "}\n";
     o << " UPDATE_URL= {" << clean(c.updateUrl) << "}\n";
     // always sent ("idle" when nothing happens), so that the remote never keeps a former state

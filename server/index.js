@@ -166,7 +166,7 @@ const api = {
   // SSH password (user lufa): dedicated route so that it is never echoed in the answer
   'POST /api/ssh-password': ({ password, current }) => {
     try { client.send(build.sshPassword(String(password ?? ''), current ? String(current) : undefined)); } catch (e) { throw Object.assign(e, { code: e.code || 400 }); }
-    client.scheduleRefresh();
+    client.refreshSeries(); // the device changes it in the background (a few seconds)
     return { ok: true };
   },
   'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),

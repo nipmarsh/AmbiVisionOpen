@@ -306,6 +306,8 @@ rp::Runtime App::runtime() const
     rt.updateState = updater_->state();
     rt.irProgramming = irProgramming_;
     rt.sshPasswordSet = sshPasswordSet_;
+    rt.sshSeq = sshSeq_;
+    rt.sshCode = sshCode_;
     if (std::any_of(std::begin(sealPub_), std::end(sealPub_), [](uint8_t v) { return v != 0; })) rt.wifiSeal = seal::toHex(sealPub_, 32);
     // MagicLink sync (last ~30 s period; zeros before the first period)
     const MagicLink::Stats st = link_->stats();
@@ -718,13 +720,18 @@ void App::changeSshPassword(rp::Changes &ch)
         std::fill(old.begin(), old.end(), '\0');
     };
     const int64_t now = nowMs();
+    // Result for the remote (SSH_PASSWORD_RESULT): a counter so that it knows its own request was handled
+    const auto result = [this](int code) { ++sshSeq_; sshCode_ = code; };
     if (sshGuard_.blocked(now)) {
         logw("SSH: SSH_PASSWORD refused (too many failures, new attempt possible 5 min after the last lock)");
+        result(7);
     } else if (sshPasswordBusy_) {
         logw("SSH: change already in progress, SSH_PASSWORD refused");
+        result(9);
     } else if (sshPasswordSet_ && old.empty()) {
         sshGuard_.failed(now);
         logw("SSH: SSH_PASSWORD refused: a password is already set, {new}{old} format required");
+        result(8);
     } else {
         sshPasswordBusy_ = true;
         std::weak_ptr<bool> alive = alive_;
@@ -732,6 +739,8 @@ void App::changeSshPassword(rp::Changes &ch)
             const auto a = alive.lock();
             if (!a || !*a) return;
             sshPasswordBusy_ = false;
+            ++sshSeq_;
+            sshCode_ = code;
             if (code != 0) {
                 sshGuard_.failed(nowMs());
                 return;

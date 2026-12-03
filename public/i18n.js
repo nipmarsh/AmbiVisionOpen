@@ -3,6 +3,15 @@
 // data-i18n are translated by applyI18n (key = their HTML content, whitespace collapsed); data-i18n-attr lists
 // attributes to translate (placeholder, title, aria-label).
 const FR = {
+  "Password refused: 8 to 64 characters, no space or brace": "Mot de passe refusé : 8 à 64 caractères, sans espace ni accolade",
+  "Current password wrong": "Mot de passe actuel incorrect",
+  "The device could not check the current password": "Le boîtier n'a pas pu vérifier le mot de passe actuel",
+  "Too many failures: try again in 5 minutes": "Trop d'échecs : réessaie dans 5 minutes",
+  "A change is already in progress": "Un changement est déjà en cours",
+  "SSH password changed": "Mot de passe SSH changé",
+  "The device refused the password (code {c})": "Le boîtier a refusé le mot de passe (code {c})",
+  "No confirmation from the device: check its log, or try again.": "Pas de confirmation du boîtier : regarde son journal, ou réessaie.",
+  "Setting the password on the device…": "Mise en place du mot de passe sur le boîtier…",
   "Firmware build": "Build du firmware",
   "Looking for an update": "Recherche d'une mise à jour",
   "Downloading build {b}": "Téléchargement de la build {b}",

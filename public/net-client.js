@@ -202,6 +202,11 @@ export class NetClient extends Emitter {
     if (this.ip) this.send(build.getAllSettings());
   }
 
+  /** Reads the settings back several times: for a change the device makes in the background (SSH password). */
+  refreshSeries(delays = [1000, 2500, 4500, 7000, 10000, 14000]) {
+    for (const ms of delays) setTimeout(() => this.requestSettings(), ms);
+  }
+
   /** Reads the settings back shortly after a burst of commands. */
   scheduleRefresh(ms = 900) {
     clearTimeout(this.refreshTimer);

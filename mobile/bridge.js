@@ -76,7 +76,7 @@ const api = {
   'POST /api/raw': ({ payload }) => { const sent = client.send(String(payload).replace(/\\n/g, '\n')); client.scheduleRefresh(); return { sent }; },
   'POST /api/ssh-password': ({ password, current }) => {
     client.send(build.sshPassword(String(password ?? ''), current ? String(current) : undefined));
-    client.scheduleRefresh();
+    client.refreshSeries(); // the device changes it in the background (a few seconds)
     return { ok: true };
   },
   'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),
