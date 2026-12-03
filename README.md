@@ -164,9 +164,21 @@ sudo sh tools/write-sd.sh /dev/sdb emmc   # the eMMC installer you built (or "sd
 
 The script refuses system disks and non-removable devices.
 
+### Accessing the microSD slot of the camera unit
+
+The microSD slot is inside the camera unit:
+
+1. **Unplug the camera unit** (power off before opening).
+2. Remove the **4 screws** of the case; it then opens easily.
+3. **Open it slowly**: the power cables go from one half of the case to the other, and opening too fast
+   can pull them out of their connectors.
+4. Insert the card, close the case and screw it back. The same steps apply to remove the card
+   (after an eMMC install, or to go back to the original system).
+
 ### Installing on the eMMC
 
-1. Write the **installer** image to a 16 GB+ card, insert it in the unplugged box, power it on.
+1. Write the **installer** image to a 16 GB+ card, insert it in the unplugged box (see
+   [Accessing the microSD slot](#accessing-the-microsd-slot-of-the-camera-unit)), power it on.
 2. The front LEDs alternate red / green while it works: first boot (~2 min), backup of the original eMMC, then the
    copy and its verification — **15 to 30 minutes in all. Do not unplug the box.**
 3. **Green steady, then the box powers off**: done. Remove the card and power the box on again: it
@@ -179,7 +191,9 @@ The script refuses system disks and non-removable devices.
 
 ## 4. First boot and Wi-Fi setup
 
-1. Unplug the camera unit, insert the card (or, after an eMMC install, no card), plug it back in.
+1. Unplug the camera unit, insert the card (see
+   [Accessing the microSD slot](#accessing-the-microsd-slot-of-the-camera-unit); after an eMMC install,
+   no card), plug it back in.
    The H3 boots from the microSD when there is one, else from the eMMC. The first boot takes about
    2 minutes (the file system is expanded, SSH host keys are created).
 2. The green front LED means the firmware is running; red means a problem (see §9).
