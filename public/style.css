@@ -18,6 +18,8 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+/* No double-tap zoom (iOS / Android web views): taps on buttons and sliders stay instant */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 body {
   font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   min-height: 100dvh;
