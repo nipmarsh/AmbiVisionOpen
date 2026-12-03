@@ -191,7 +191,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (key === 'GET /api/camera.jpg') {
-    if (!client.image) return sendJson(res, 404, { error: 'Pas encore de photo' });
+    if (!client.image) return sendJson(res, 404, { error: 'No photo yet' });
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
     res.end(client.image);
     return;

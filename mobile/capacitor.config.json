@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.ambivisionopen.remote",
+  "appName": "AmbiVision Remote",
+  "webDir": "www",
+  "backgroundColor": "#0b0d14",
+  "android": { "allowMixedContent": true },
+  "server": { "androidScheme": "https", "iosScheme": "capacitor" }
+}

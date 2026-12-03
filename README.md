@@ -208,6 +208,28 @@ To build them yourself: `cd desktop && npm install && npm run dist` (installers 
 each system builds its own: macOS for `.dmg`, Windows for `.exe`). The GitHub workflow
 `.github/workflows/desktop.yml` builds all three and attaches them to the release of a `v*` tag.
 
+### Phone app (Android, iOS)
+
+**AmbiVision Remote** also exists as a phone app that talks to the box directly over Wi-Fi: no computer
+needed. Android: install the `.apk` from the [Releases](../../releases) page (allow installing apps
+from your browser or file manager when asked). iOS: build it with Xcode (below); Apple only allows
+installing apps through the App Store, TestFlight or Xcode.
+
+On first launch iOS asks to access the local network: answer **Allow** (otherwise the box cannot be
+found). Firmware updates (`.ambi`) are installed from the desktop app or the Node server, not from
+a phone.
+
+Build them yourself (`mobile/`, Capacitor):
+
+```bash
+cd mobile && npm install
+npm run android            # needs JDK 21 + Android SDK -> android/app/build/outputs/apk/debug/
+npm run ios                # needs Xcode: opens the project, then Run on a simulator or your iPhone
+```
+
+An iPhone build with a free Apple ID works for 7 days; a paid Apple Developer account (99 $/year) is
+needed for longer or for TestFlight / App Store.
+
 ### From the source code (any machine with Node.js)
 
 The remote is a small Node.js server (no dependencies) that serves the web page and relays
@@ -352,6 +374,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 
 ```
 desktop/     desktop app (Electron) wrapping the web remote and its server
+mobile/      Android / iOS app (Capacitor): the web remote + bridge.js + the native AmbiNet UDP plugin
 public/      web remote (vanilla JS, PWA, no framework); protocol.js = protocol source of truth
 server/      Node HTTP server + REST API + SSE stream, zero npm dependencies
 firmware/    camera firmware (C++20, static binary), see firmware/README.md

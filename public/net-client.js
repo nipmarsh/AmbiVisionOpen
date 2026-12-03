@@ -1,0 +1,286 @@
+// AmbiVision network client, platform-neutral: discovery, presence, command sending, state reception.
+// Follows the networking logic of the original mobile app. The platform supplies the sockets:
+//   - Node (server/ambivision.js): dgram + net;
+//   - mobile app (mobile/bridge.js): the native AmbiNet plugin (Capacitor).
+// Subclasses implement:
+//   udpSend(text, host)  send a latin-1 string to host:port over UDP
+//   interfaces()         [{ address, netmask }] of the local IPv4 interfaces (non-internal)
+// and may override tcpWrite(text) (TCP transport) and sendWifi(ssid, password).
+import { PORT, PING, AP_ADDRESS, frame, parsePayload, mergeState, build } from './protocol.js';
+
+const PING_INTERVAL_MS = 5000;
+const OFFLINE_AFTER_MS = 16000;
+
+export const ipToInt = (s) => s.split('.').reduce((a, o) => ((a << 8) | (Number(o) & 255)) >>> 0, 0) >>> 0;
+export const intToIp = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+
+/** IPv4 broadcast addresses of the given interfaces (+ the limited broadcast). */
+export function broadcastAddresses(ifaces) {
+  const out = new Set(['255.255.255.255']);
+  for (const i of ifaces) {
+    const ip = ipToInt(i.address), mask = ipToInt(i.netmask);
+    out.add(intToIp((ip & mask) | (~mask >>> 0)));
+  }
+  return [...out];
+}
+
+/**
+ * Every host address of the given IPv4 subnets (except network, broadcast and our own address). Used to look
+ * for the device in UNICAST: a device in Wi-Fi power save ignores broadcasts, but the access point queues (and
+ * wakes it up for) unicast packets addressed to it. Subnets larger than maxHosts (e.g. a /16) are skipped.
+ */
+export function subnetHosts(ifaces, maxHosts = 1024) {
+  const hosts = [];
+  for (const i of ifaces) {
+    const ip = ipToInt(i.address), mask = ipToInt(i.netmask);
+    const netAddr = (ip & mask) >>> 0, bcast = (netAddr | (~mask >>> 0)) >>> 0;
+    if (bcast - netAddr - 1 < 1 || bcast - netAddr - 1 > maxHosts) continue;
+    for (let a = netAddr + 1; a < bcast; a++) if (a !== ip) hosts.push(intToIp(a));
+  }
+  return hosts;
+}
+
+/** Minimal event emitter (same on/off/emit as Node's for what is used here). */
+class Emitter {
+  constructor() { this._ev = {}; }
+  on(e, f) { (this._ev[e] ||= []).push(f); return this; }
+  off(e, f) { this._ev[e] = (this._ev[e] || []).filter((g) => g !== f); return this; }
+  emit(e, ...a) { for (const f of this._ev[e] || []) f(...a); return true; }
+}
+
+export class NetClient extends Emitter {
+  /**
+   * @param {object} opts
+   * @param {string} [opts.ip]          device IP (otherwise discovery)
+   * @param {'udp'|'tcp'} [opts.transport]
+   * @param {string[]} [opts.extraTargets] extra discovery targets (e.g. 127.0.0.1)
+   * @param {number} [opts.port]
+   */
+  constructor(opts = {}) {
+    super();
+    this.port = opts.port || PORT;
+    this.transport = opts.transport === 'tcp' ? 'tcp' : 'udp';
+    this.extraTargets = opts.extraTargets || [];
+    this.devices = new Map(); // ip -> { ip, name, lastSeen }
+    this.ip = opts.ip || null;
+    this.state = {};
+    this.stateVersion = 0;
+    this.lastSeen = 0;
+    this.image = null; // last photo from the device camera (JPEG bytes, Uint8Array)
+    this.imageVersion = 0;
+    this.imagePending = null; // JPEG being received (fragmented TCP)
+    this.timer = null;
+  }
+
+  // --- Platform hooks ---------------------------------------------------------------------------
+  udpSend(_text, _host) { throw new Error('udpSend not implemented'); }
+  interfaces() { return []; }
+  tcpWrite(text) { this.udpSend(text, this.ip); }
+
+  get online() {
+    return !!this.ip && Date.now() - this.lastSeen < OFFLINE_AFTER_MS;
+  }
+
+  snapshot() {
+    return {
+      ip: this.ip,
+      transport: this.transport,
+      online: this.online,
+      lastSeen: this.lastSeen || null,
+      devices: [...this.devices.values()],
+      state: this.state,
+      stateVersion: this.stateVersion,
+      imageVersion: this.imageVersion,
+    };
+  }
+
+  /** Call once the socket is open. */
+  startTimers() {
+    this.timer = setInterval(() => this.keepAlive(), PING_INTERVAL_MS);
+    if (this.ip) this.select(this.ip);
+    else this.discover();
+  }
+
+  stop() { clearInterval(this.timer); }
+
+  log(level, msg) {
+    this.emit('log', { t: Date.now(), level, msg });
+  }
+
+  // --- Discovery & presence ---------------------------------------------------------------------
+
+  /** Targets of a search cycle: broadcast + access point + the whole subnet in unicast. */
+  discoveryTargets() {
+    const ifaces = this.interfaces();
+    return [...broadcastAddresses(ifaces), AP_ADDRESS, ...subnetHosts(ifaces), ...this.extraTargets];
+  }
+
+  /** Sends "AmbiVisionPing" to every target, in small batches (the subnet can have hundreds of hosts). */
+  sendDiscoveryPings() {
+    const targets = this.discoveryTargets();
+    let i = 0;
+    const burst = () => {
+      for (let n = 0; n < 48 && i < targets.length; n++, i++) this.udpSend(PING, targets[i]);
+      if (i < targets.length) setTimeout(burst, 12);
+    };
+    burst();
+  }
+
+  /** Sends "AmbiVisionPing" in broadcast + unicast over the whole subnet; answers fill devices. */
+  discover() {
+    this.log('info', 'Searching for the device (broadcast + unicast subnet sweep)...');
+    this.sendDiscoveryPings();
+    // The real device may answer after several seconds (~4 s observed): automatic selection is also
+    // attempted at each new answer (onMessage), not only at the end of this delay.
+    return new Promise((resolve) => setTimeout(() => {
+      this.autoSelect();
+      resolve([...this.devices.values()]);
+    }, 5000));
+  }
+
+  /**
+   * Automatic selection if there is a single device (same name seen on several IPs = one). As long as the
+   * selected device answers, nothing changes; if it no longer answers, switch to a device seen recently.
+   */
+  autoSelect() {
+    if (this.online) return;
+    const now = Date.now();
+    const fresh = [...this.devices.values()]
+      .filter((d) => !d.ip.startsWith('127.') && now - d.lastSeen < OFFLINE_AFTER_MS);
+    if (this.ip && fresh.some((d) => d.ip === this.ip)) return; // the known IP still answers
+    if (fresh.length && new Set(fresh.map((d) => d.name)).size === 1) this.select(fresh[0].ip);
+  }
+
+  keepAlive() {
+    if (this.online) {
+      this.udpSend(PING, this.ip);
+      this.onKeepAlive?.();
+    } else {
+      // As long as the device is not found (or no longer reachable), look for it actively:
+      // wake the known IP in unicast AND sweep the whole subnet.
+      if (this.ip) this.udpSend(PING, this.ip);
+      this.sendDiscoveryPings();
+      this.autoSelect();
+    }
+    this.emit('status', this.snapshot());
+  }
+
+  select(ip) {
+    this.ip = ip;
+    this.state = {};
+    this.stateVersion++;
+    this.log('info', `Device selected: ${ip} (${this.transport.toUpperCase()})`);
+    this.onSelect?.(ip);
+    this.udpSend(PING, ip);
+    setTimeout(() => this.requestSettings(), 300);
+    this.emit('status', this.snapshot());
+    this.emit('select', ip);
+  }
+
+  // --- Sending ------------------------------------------------------------------------------------
+
+  /** Sends a payload (without prefix) to the selected device. */
+  send(payload) {
+    if (!this.ip) throw new Error('No device selected');
+    const text = frame(payload);
+    // The SSH password must appear neither in the console nor in the log
+    this.log('tx', text.replace(/SSH_PASSWORD=(\{[^}]*\})+/, 'SSH_PASSWORD={••••••}'));
+    if (this.transport === 'tcp') this.tcpWrite(text);
+    else this.udpSend(text, this.ip);
+    return text;
+  }
+
+  requestSettings() {
+    if (this.ip) this.send(build.getAllSettings());
+  }
+
+  /** Reads the settings back shortly after a burst of commands. */
+  scheduleRefresh(ms = 900) {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => this.requestSettings(), ms);
+  }
+
+  /**
+   * Initial Wi-Fi setup: the phone/PC must be connected to the device's "ambivisionpro" access point.
+   * Sent over UDP (TCP as well where the platform supports it: subclasses).
+   */
+  async sendWifi(ssid, password) {
+    const text = frame(build.connectionProp(ssid, password));
+    this.log('tx', text.replace(/\}\{.*\}/, '}{••••••}'));
+    this.udpSend(text, AP_ADDRESS);
+    return { ok: true, msg: 'Sent (UDP)' };
+  }
+
+  // --- Reception ----------------------------------------------------------------------------------
+
+  /**
+   * Camera photo: the device sends "IMAGE" followed by the raw JPEG bytes (here as a latin-1 string). Over
+   * TCP the picture may arrive in several chunks. Returns the text without the binary part.
+   */
+  extractImage(text) {
+    if (this.imagePending) {
+      this.imagePending.data += text;
+      const end = this.imagePending.data.lastIndexOf('\xFF\xD9');
+      if (end >= 0 || Date.now() - this.imagePending.t > 3000) {
+        this.storeImage(this.imagePending.data.slice(0, end >= 0 ? end + 2 : undefined));
+        const rest = end >= 0 ? this.imagePending.data.slice(end + 2) : '';
+        this.imagePending = null;
+        return rest;
+      }
+      return '';
+    }
+    const i = text.indexOf('IMAGE');
+    if (i < 0 || /^IMAGE\s*=?\s*\{?\d/.test(text.slice(i))) return text;
+    const soi = text.indexOf('\xFF\xD8', i);
+    if (soi < 0 || soi > i + 16) return text;
+    const end = text.lastIndexOf('\xFF\xD9');
+    if (end > soi) {
+      this.storeImage(text.slice(soi, end + 2));
+      return text.slice(0, i) + text.slice(end + 2);
+    }
+    this.imagePending = { data: text.slice(soi), t: Date.now() };
+    return text.slice(0, i);
+  }
+
+  storeImage(latin1) {
+    const b = new Uint8Array(latin1.length);
+    for (let k = 0; k < latin1.length; k++) b[k] = latin1.charCodeAt(k) & 255;
+    this.image = b;
+    this.imageVersion++;
+    this.log('info', `Camera photo received (${Math.round(b.length / 1024)} KB)`);
+    this.emit('image', { version: this.imageVersion });
+  }
+
+  /** A datagram or TCP chunk received from `from` (latin-1 string). */
+  onMessage(raw, from, via) {
+    const text = from === this.ip ? this.extractImage(raw) : raw;
+    if (!text.trim()) { this.lastSeen = Date.now(); return; }
+    const parsed = parsePayload(text);
+    if (parsed.type === 'PING') {
+      const known = this.devices.get(from);
+      this.devices.set(from, { ip: from, name: parsed.name, lastSeen: Date.now() });
+      if (!known) {
+        this.log('info', `Device found: ${parsed.name} @ ${from}`);
+        this.autoSelect();
+      }
+    } else {
+      this.log('rx', `${from} [${via}] ${text.trim().slice(0, 500)}`);
+    }
+    if (from !== this.ip) {
+      this.emit('status', this.snapshot());
+      return;
+    }
+    this.lastSeen = Date.now();
+    if (parsed.type === 'PING' && parsed.name) this.state.deviceName = parsed.name;
+    if (parsed.type === 'REQUESTED_DATA') {
+      mergeState(this.state, parsed.state);
+      this.stateVersion++;
+      if (parsed.state.needSystemTime) {
+        this.log('info', 'The device asks for the time: sending date and time');
+        this.send(build.setDateAndClock(new Date()));
+      }
+      this.emit('state', this.state);
+    }
+    this.emit('status', this.snapshot());
+  }
+}
