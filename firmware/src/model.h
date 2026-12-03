@@ -77,6 +77,9 @@ struct DeviceConfig {
     int turnOffThreshold = 50, turnOnThreshold = 50, turnOnLightThreshold = 50;
     // Standby on moving pictures: motion threshold (1..20, raw metric), delay without content (10..600 s)
     int motionThreshold = 4, idleOffSeconds = 60; // raw metric threshold: camera noise ≈ 2..3
+    // Adaptive threshold: margin above the measured camera noise (tenths, 0..50) and on/off (activity.h)
+    int motionMargin = 15;
+    bool motionAdapt = true;
     int calibDone = 0; // calibration steps done (bits: 1 exposure, 2 camera)
     bool nightLight = false, standbyInDaylight = false, workInDark = false;
     bool applyThresholdsToAllModes = false, switchToMood = false, moodAutoOff = true;

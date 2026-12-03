@@ -134,7 +134,9 @@ export const build = {
   // Motion standby — motion threshold (1..20), delay without content (10..600 s)
   // Completed calibration steps (bits: 1 exposure, 2 camera), stored by the box
   calibDone: (n) => settings(` CALIB_DONE= {${r(n)}}\n`),
-  motionStandby: ({ threshold, idleSeconds }) => settings(` MOTION_STANDBY= t{${r(threshold)}} s{${r(idleSeconds)}}\n`),
+  // threshold: minimum (1..20); adapt: threshold raised above the measured camera noise by margin (0..5)
+  motionStandby: ({ threshold, idleSeconds, adapt = true, margin = 1.5 }) =>
+    settings(` MOTION_STANDBY= t{${r(threshold)}} s{${r(idleSeconds)}} a{${adapt ? 1 : 0}} m{${r(Math.max(0, Math.min(5, margin)) * 10)}}\n`),
   updateCameraView: () => settings('UPDATE_CAMERA_VIEW\n'),
   calibResult: () => `${CMD.CALIB_RESULT}\n`,
   findScreen: () => `${CMD.CALIB_1}1\n`,
@@ -359,7 +361,14 @@ export function parsePayload(text) {
     state.lens = { k: state.lensK, cx: n[1] != null ? n[1] / 10 : 320, cy: n[2] != null ? n[2] / 10 : 240 };
   });
   get('CALIB_DONE=', (n) => { state.calibDone = n[0]; });
-  get('MOTION_STANDBY=', (n) => { state.motionStandby = { threshold: n[0], idleSeconds: n[1] }; });
+  get('MOTION_STANDBY=', (n) => {
+    state.motionStandby = { threshold: n[0], idleSeconds: n[1] };
+    if (n.length >= 4) Object.assign(state.motionStandby, { adapt: n[2] === 1, margin: n[3] / 10 });
+  });
+  // Live motion detector: metric, camera noise floor, threshold in use (×100), awake, camera gain
+  get('MOTION_LIVE=', (n) => {
+    if (n.length >= 5) state.motionLive = { m: n[0] / 100, floor: n[1] / 100, threshold: n[2] / 100, active: n[3] === 1, gain: n[4], at: Date.now() };
+  });
   get('NETWORK_PING=', (n) => { state.networkOptions = { pingLocally: !!n[0], pingInternet: !!n[1] }; });
   get('MOOD_SPEED=', (n) => { (state.misc ??= {}).moodSpeed = n[0]; });
   get('NIGHT_LIGHT=', (n) => { (state.misc ??= {}).nightLight = !!n[0]; });

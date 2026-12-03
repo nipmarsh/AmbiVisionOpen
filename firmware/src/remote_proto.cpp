@@ -368,6 +368,8 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         else if (k == "MOTION_STANDBY") {
             c.motionThreshold = clampi(e.byLabel('t', c.motionThreshold), 1, 20);
             c.idleOffSeconds = clampi(e.byLabel('s', c.idleOffSeconds), 10, 600);
+            c.motionAdapt = e.byLabel('a', c.motionAdapt ? 1 : 0) != 0;
+            c.motionMargin = clampi(e.byLabel('m', c.motionMargin), 0, 50);
             ch.profile = true;
         }
         else if (k == "MOOD_SPEED") { c.moodSpeed = clampi(e.num(0), 0, 200); ch.misc = true; }
@@ -504,7 +506,8 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " THRESH_ON= {" << c.turnOnThreshold << "}\n";
     o << " THRESH_LIGHT= {" << c.turnOnLightThreshold << "}\n";
     o << " CALIB_DONE= {" << c.calibDone << "}\n";
-    o << " MOTION_STANDBY= t{" << c.motionThreshold << "} s{" << c.idleOffSeconds << "}\n";
+    o << " MOTION_STANDBY= t{" << c.motionThreshold << "} s{" << c.idleOffSeconds << "} a{" << b(c.motionAdapt) << "} m{"
+      << c.motionMargin << "}\n";
     o << " TRACKING_POINTS= J{" << c.tvOrientation << "} A{" << c.screenTrackA.x << "} Z{" << c.screenTrackA.y << "} B{"
       << c.screenTrackB.x << "} Y{" << c.screenTrackB.y << "} C{" << c.screenTrackC.x << "} X{" << c.screenTrackC.y << "} D{"
       << c.screenTrackD.x << "} V{" << c.screenTrackD.y << "}\n";
@@ -553,6 +556,9 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " IR_CODES= m{" << c.irChangeMode << "}{" << c.irChangeMode2 << "} s{" << c.irChangeSubmode << "}{"
       << c.irChangeSubmode2 << "} d{" << c.irDisable << "}{" << c.irDisable2 << "}\n";
     if (rt.irProgramming) o << " IR_PROGRAMMING= {" << rt.irProgramming << "}\n";
+    if (rt.motionValid)
+        o << " MOTION_LIVE= m{" << rt.motionM100 << "} f{" << rt.motionFloor100 << "} t{" << rt.motionThr100 << "} a{"
+          << (rt.motionActive ? 1 : 0) << "} g{" << rt.motionGain << "}\n";
     if (rt.calibActive || rt.calibDone)
     {
         o << " CALIBRATION= a{" << (rt.calibActive ? 1 : 0) << "} s{" << rt.calibStep << "} {" << rt.calibPct << "} c{" << rt.calibCode
@@ -661,7 +667,7 @@ void sanitize(DeviceConfig &c)
     cl(c.generalMixingRatio, 0, 100); cl(c.userMixingRatio, 0, 100);
     pick(c.generalFPS, 5, 60, d.generalFPS); pick(c.userFPS, 5, 60, d.userFPS);
     cl(c.turnOffThreshold, 0, 100); cl(c.turnOnThreshold, 0, 100); cl(c.turnOnLightThreshold, 0, 100);
-    cl(c.calibDone, 0, 255); cl(c.motionThreshold, 1, 20); cl(c.idleOffSeconds, 10, 600);
+    cl(c.calibDone, 0, 255); cl(c.motionThreshold, 1, 20); cl(c.idleOffSeconds, 10, 600); cl(c.motionMargin, 0, 50);
     cl(c.lensDistortion, -1000, 300); cl(c.lensCenterX, 2200, 4200); cl(c.lensCenterY, 1400, 3400);
     cl(c.hueBrigthness, 0, 100); cl(c.hueDeadZone, 0, 145); cl(c.hueSmoothing, 0, 20);
     std::vector<HueLight> lights;

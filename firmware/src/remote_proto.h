@@ -156,6 +156,10 @@ struct Runtime {
     // Detailed log actually active (DEBUG_LOG, DEBUG_OUTPUTS_ON_NOW or AMBI_DEBUG=1):
     // "DEBUG_LOG= {persistent} a{active}"
     bool debugActive = false;
+    // Moving-picture detector, live (Engine::motionStats): "MOTION_LIVE= m{metric} f{noise floor} t{threshold}
+    // a{active} g{gain}", metric / floor / threshold ×100; only once the detector has run
+    bool motionValid = false, motionActive = false;
+    int motionM100 = 0, motionFloor100 = 0, motionThr100 = 0, motionGain = 0;
     // Calibration in progress: "CALIBRATION= a{1} s{step} {progress %} c{code}"
     bool calibActive = false;
     bool calibDone = false; // calibration finished: still emit CALIBRATION= (a{0}) for the result

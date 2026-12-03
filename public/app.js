@@ -159,7 +159,7 @@ const S = {
     user: { eyestrainOrDeadzone: 110, mixingRatio: 0.5, smoothing: 0.3, fps: 50 },
   },
   thresholds: { on: 0, off: 0, enviroment: 0 },
-  motionStandby: { threshold: 6, idleSeconds: 60 },
+  motionStandby: { threshold: 4, idleSeconds: 60, adapt: true, margin: 1.5 },
   lens: { k: 0, cx: 320, cy: 240 }, // objectif (lens.js) : k = 0 -> aucune correction ; centre optique
   cameraHd: true,
   misc: { moodSpeed: 0, nightLight: true, workOnlyInNight: true, applyAutomationToAll: false, switchToMood: false },
@@ -1062,30 +1062,82 @@ const applyAll = toggle({
 });
 
 // Standby on MOVING PICTURES: replaces the former brightness thresholds, which no longer act.
+// The firmware raises the threshold above the camera noise it measures (activity.h): dim light (dawn, dusk)
+// makes the camera "fizz" at high gain. Sensitivity = three presets of (minimum threshold, margin above noise).
+const MOTION_PRESETS = { high: { threshold: 3, margin: 1 }, normal: { threshold: 4, margin: 1.5 }, low: { threshold: 6, margin: 2.5 } };
 const sendMotion = () => cmd('motionStandby', S.motionStandby);
-const motionSliders = {
-  threshold: slider({
-    key: 'mo-thr', label: t('Motion sensitivity'), min: 1, max: 20, fmt: (v) => `${v}`,
-    ends: [t('− the slightest motion wakes it'), t('needs more motion +')],
-    onChange: (v) => { S.motionStandby.threshold = v; sendMotion(); },
-  }),
-  idleSeconds: slider({
-    key: 'mo-idle', label: t('Switch-off without moving picture'), min: 10, max: 600, step: 10,
-    fmt: (v) => (v % 60 ? `${v} s` : `${v / 60} min`),
-    ends: [t('− switches off quickly'), t('waits longer +')],
-    onChange: (v) => { S.motionStandby.idleSeconds = v; sendMotion(); },
-  }),
+const motionPreset = () => Object.keys(MOTION_PRESETS).find((k) => MOTION_PRESETS[k].threshold === S.motionStandby.threshold
+  && Math.abs(MOTION_PRESETS[k].margin - (S.motionStandby.margin ?? 1.5)) < 0.05) || 'custom';
+const sensPick = h('div', { class: 'segmented small', id: 'motionSens' },
+  h('button', { 'data-v': 'high' }, t('Very sensitive')), h('button', { 'data-v': 'normal' }, t('Normal')),
+  h('button', { 'data-v': 'low' }, t('Not very sensitive')));
+const setSens = segmented(sensPick, (v) => {
+  touch('motionSens');
+  Object.assign(S.motionStandby, MOTION_PRESETS[v]);
+  sendMotion(); renderMotion();
+});
+const motionIdle = slider({
+  key: 'mo-idle', label: t('Switch-off without moving picture'), min: 10, max: 600, step: 10,
+  fmt: (v) => (v % 60 ? `${v} s` : `${v / 60} min`),
+  ends: [t('− switches off quickly'), t('waits longer +')],
+  onChange: (v) => { S.motionStandby.idleSeconds = v; sendMotion(); },
+});
+const motionAdapt = toggle({
+  key: 'mo-adapt', label: t('Adapt to the room light (recommended)'),
+  hint: t('At dawn, at dusk or with a dimmed lamp, the camera "fizzes". The threshold rises by itself so that this fizz does not switch the LEDs on.'),
+  onChange: (v) => { S.motionStandby.adapt = v; sendMotion(); renderMotion(); },
+});
+// Live gauge: camera noise (grey zone), measured motion (bar), wake-up threshold (line)
+const GAUGE_MAX = 10;
+const gauge = {
+  noise: h('i', { class: 'mg-noise' }), bar: h('i', { class: 'mg-bar' }), line: h('i', { class: 'mg-thr' }),
+  state: h('span', { class: 'mg-state' }), text: h('small', { class: 'mg-text' }),
 };
+const gaugeEl = h('div', { class: 'motion-gauge' },
+  h('div', { class: 'row-title' }, h('span', {}, t('What the camera sees, live')), gauge.state),
+  h('div', { class: 'mg-track' }, gauge.noise, gauge.bar, gauge.line),
+  h('div', { class: 'mg-legend' }, h('span', {}, h('i', { class: 'k-noise' }), t('camera noise')),
+    h('span', {}, h('i', { class: 'k-bar' }), t('motion')), h('span', {}, h('i', { class: 'k-thr' }), t('wake-up threshold'))),
+  gauge.text);
+function noiseWord(f) { return f < 2 ? t('low (good light or dark room)') : f < 3.2 ? t('medium') : t('high (dim light)'); }
+function renderMotion() {
+  setSens(motionPreset());
+  motionAdapt.set(S.motionStandby.adapt ?? true);
+  motionIdle.set(S.motionStandby.idleSeconds);
+  const L = S.motionLive;
+  const fresh = L && Date.now() - L.at < 5000 && status.online;
+  gaugeEl.classList.toggle('stale', !fresh);
+  if (!L) { gauge.text.textContent = t('Waiting for the device (firmware with live measure needed)…'); gauge.state.textContent = ''; return; }
+  const x = (v) => `${Math.max(0, Math.min(100, (v / GAUGE_MAX) * 100))}%`;
+  gauge.noise.style.width = x(L.floor);
+  gauge.bar.style.width = x(L.m);
+  gauge.bar.classList.toggle('over', L.m > L.threshold);
+  gauge.line.style.left = x(L.threshold);
+  gauge.state.textContent = L.active ? t('● LEDs on') : t('○ Standby');
+  gauge.state.classList.toggle('on', L.active);
+  const auto = (S.motionStandby.adapt ?? true) && L.threshold > (S.motionStandby.threshold ?? 0) + 0.01;
+  gauge.text.textContent = t('Camera noise: {n} · threshold {t}{a}', {
+    n: noiseWord(L.floor), t: L.threshold.toFixed(1), a: auto ? t(' (raised automatically)') : '',
+  });
+}
+// Live measure: the settings are read back every second, only while this card is on screen
+let motionPoll = null;
+new IntersectionObserver(([e]) => {
+  clearInterval(motionPoll); motionPoll = null;
+  if (e.isIntersecting) motionPoll = setInterval(() => { if (!document.hidden && status.online) api('/api/refresh', {}).catch(() => {}); }, 1000);
+}).observe(gaugeEl);
 
 $('#thresholds').append(
   h('p', { class: 'explain' },
     t('The device camera watches your screen. As long as the picture MOVES (film, game), the AmbiVision runs; when nothing moves any more (projector off, frozen screen) for the chosen delay, it goes to standby. '),
     t('A uniform light change (sun, cloud) does not count as motion. No standby during a calibration.')),
-  motionSliders.threshold.el, motionSliders.idleSeconds.el,
+  gaugeEl,
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Sensitivity'))), sensPick,
+  motionIdle.el, motionAdapt.el,
   h('details', { class: 'tips' }, h('summary', {}, t('Which setting to change?')),
     h('ul', {},
-      h('li', {}, h('b', {}, t('It wakes up while the screen is off')), t(' → raise the sensitivity (need more motion).')),
-      h('li', {}, h('b', {}, t('It goes to standby during a very calm scene')), t(' → lower the sensitivity or lengthen the delay.')),
+      h('li', {}, h('b', {}, t('It wakes up while the screen is off')), t(' → choose "Not very sensitive", and keep "Adapt to the room light" on. The gauge shows whether the motion bar crosses the line.')),
+      h('li', {}, h('b', {}, t('It goes to standby during a very calm scene')), t(' → choose "Very sensitive" or lengthen the delay.')),
       h('li', {}, h('b', {}, t('It stays on too long after the projector is switched off')), t(' → shorten the delay.')))),
   h('div', { class: 'row-title mt' }, h('span', {}, t('Scope'))),
   applyAll.el,
@@ -1298,7 +1350,7 @@ function renderSettings() {
   renderDevices();
   for (const [k, t] of Object.entries(miscToggles)) t.set(S.misc[k]);
   for (const [k, s] of Object.entries(thrSliders)) s.set(S.thresholds[k]);
-  for (const [k, s] of Object.entries(motionSliders)) s.set(S.motionStandby[k]);
+  renderMotion();
   workInDark.set(S.misc.workOnlyInNight);
   applyAll.set(S.misc.applyAutomationToAll);
   thrSliders.enviroment.disable(!S.misc.workOnlyInNight);

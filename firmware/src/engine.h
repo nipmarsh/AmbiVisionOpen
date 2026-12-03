@@ -57,6 +57,8 @@ public:
     bool searching() const { return searching_ || searchBusy_; }
     // Safe across threads (copy under a lock); updated every 30 s
     CaptureStats captureStats() const;
+    struct MotionStats { bool valid = false, active = false; int m100 = 0, floor100 = 0, thr100 = 0, gain = 0; };
+    MotionStats motionStats() const;
     void setAudio(const afx::Frame &f);    // called by AudioInput (main thread)
     // Feedback animation (IR learning): n blinks of the strip
     void flash(int times) { flash_ = times * 2; }
@@ -139,6 +141,10 @@ private:
     std::atomic<bool> motionReset_{false};  // reset requested by the loop, applied IN the worker
     std::atomic<int> motionNoise_{4};       // settings (MOTION_STANDBY), applied in the worker
     std::atomic<int> motionIdleMs_{60000};
+    std::atomic<int> motionMargin10_{15};
+    std::atomic<bool> motionAdapt_{true};
+    // last measure, for MOTION_LIVE (written by the motion worker)
+    std::atomic<int> liveM100_{-1}, liveFloor100_{0}, liveThr100_{0}, liveGain_{0};
     std::atomic<int64_t> motionResetAt_{0};
     std::function<void(bool)> activityChanged_;
     // --- Device calibrations (calibJob_ thread) ---

@@ -211,6 +211,13 @@ rp::Runtime App::runtime() const
     rt.camAgeMs = cs.ageMs < 0 ? -1 : int(std::lround(cs.ageMs));
     rt.camOutFps = int(std::lround(cs.outputFps));
     rt.debugActive = ambilog::debug();
+    const Engine::MotionStats ms = engine_->motionStats();
+    rt.motionValid = ms.valid;
+    rt.motionActive = ms.active;
+    rt.motionM100 = ms.m100;
+    rt.motionFloor100 = ms.floor100;
+    rt.motionThr100 = ms.thr100;
+    rt.motionGain = ms.gain;
     const Engine::CalibStatus calib = engine_->calibStatus();
     rt.calibActive = calib.active;
     rt.calibDone = calib.done;

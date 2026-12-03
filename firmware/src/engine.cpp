@@ -46,6 +46,18 @@ void Engine::post(std::function<void()> f)
     if (loop_) loop_->post(std::move(f));
 }
 
+Engine::MotionStats Engine::motionStats() const
+{
+    MotionStats m;
+    m.m100 = liveM100_.load();
+    m.valid = m.m100 >= 0;
+    m.floor100 = liveFloor100_.load();
+    m.thr100 = liveThr100_.load();
+    m.gain = liveGain_.load();
+    m.active = contentActive_.load();
+    return m;
+}
+
 Engine::CaptureStats Engine::captureStats() const
 {
     std::lock_guard<std::mutex> l(mutex_);
@@ -617,6 +629,8 @@ void Engine::run()
             cam.setExposurePermille(permilleFor(c.dlpPeriodUs, camHd));
             motionNoise_ = std::max(1, c.motionThreshold);
             motionIdleMs_ = std::max(10, c.idleOffSeconds) * 1000;
+            motionMargin10_ = c.motionMargin;
+            motionAdapt_ = c.motionAdapt;
         }
         // Camera: only copy the zones read by the mapper
         if (mapper.geometryVersion() != spansVersion) {
@@ -772,7 +786,8 @@ void Engine::run()
                     const int64_t tms = now / MS;
                     motionBusy_ = true;
                     launch(motionJob_, [this, cur = std::move(cur), gnow, tms]() {
-                        detector_.configure(float(motionNoise_.load()), 500, motionIdleMs_.load());
+                        detector_.configure(float(motionNoise_.load()), 500, motionIdleMs_.load(), float(motionMargin10_.load()) / 10.f,
+                                            motionAdapt_.load());
                         if (motionReset_.exchange(false)) { detector_.prime(motionResetAt_.load()); motionPrev_.clear(); }
                         const bool sizeOk = motionPrev_.size() == cur.size() && !cur.empty();
                         const float M = act::frameMotion(cur.data(), sizeOk ? motionPrev_.data() : cur.data(), int(cur.size()));
@@ -790,6 +805,10 @@ void Engine::run()
                             logd("motion: M=%.2f floor=%.2f threshold=%.2f gain=%d active=%d", double(Mn), double(detector_.floor()), double(detector_.threshold()), gnow, int(detector_.active()));
                         }
                         contentActive_ = detector_.active();
+                        liveFloor100_ = int(std::lround(detector_.floor() * 100));
+                        liveThr100_ = int(std::lround(detector_.threshold() * 100));
+                        liveGain_ = gnow;
+                        liveM100_ = int(std::lround(Mn * 100));
                         if (edge) {
                             const bool a = detector_.active();
                             post([this, a]() { if (activityChanged_) activityChanged_(a); });

@@ -29,12 +29,12 @@ static const char SECTION[] = "DeviceSettings";
     X(generalMixingRatio) X(generalFPS) X(userEyestrainDeadzone) X(userSmoothing) X(userMixingRatio) X(userFPS) \
     X(turnOffThreshold) X(turnOnThreshold) X(turnOnLightThreshold) X(hueBrigthness) X(hueDeadZone) X(hueSmoothing) \
     X(magicLinkStartupMode) X(irChangeMode) X(irChangeMode2) X(irChangeSubmode) X(irChangeSubmode2) X(irDisable) \
-    X(irDisable2) X(preprevMode) X(magicLinkPacing) X(motionThreshold) X(idleOffSeconds) X(lensDistortion) \
+    X(irDisable2) X(preprevMode) X(magicLinkPacing) X(motionThreshold) X(idleOffSeconds) X(motionMargin) X(lensDistortion) \
     X(lensCenterX) X(lensCenterY) X(calibDone)
 #define AMBI_BOOLS(X) \
     X(userDefinedNumberOfLeds) X(blackBars) X(cameraHd) X(nightLight) X(standbyInDaylight) X(workInDark) \
     X(applyThresholdsToAllModes) X(switchToMood) X(moodAutoOff) X(pingLocal) X(pingInternet) X(autoUpdate) X(hueEnabled) \
-    X(sshEnabled) X(debugLog)
+    X(sshEnabled) X(debugLog) X(motionAdapt)
 #define AMBI_STRINGS(X) X(hueUser) X(hueBridge) X(magicLinkAddr) X(updateUrl)
 #define AMBI_POINTS(X) X(screenTrackA) X(screenTrackB) X(screenTrackC) X(screenTrackD)
 

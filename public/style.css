@@ -302,3 +302,22 @@ body.off .power svg { stroke: var(--muted); }
 /* Frame rates above the camera's: no effect in capture */
 .chips button.over { opacity: .75; border-style: dashed; }
 .chips button.over small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
+
+/* Live motion gauge (automatic on and off) */
+.motion-gauge { margin: 12px 0 6px; }
+.motion-gauge .row-title { display: flex; justify-content: space-between; align-items: baseline; }
+.mg-state { font-size: 13px; color: var(--muted); }
+.mg-state.on { color: rgb(var(--live)); }
+.mg-track { position: relative; height: 22px; border-radius: 11px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; margin: 8px 0 6px; }
+.mg-track i { position: absolute; top: 0; bottom: 0; left: 0; transition: width .5s, left .5s; }
+.mg-noise { background: repeating-linear-gradient(135deg, rgba(160,160,170,.35) 0 6px, rgba(160,160,170,.18) 6px 12px); }
+.mg-bar { top: 6px !important; bottom: 6px !important; border-radius: 5px; background: rgba(var(--live), .55); }
+.mg-bar.over { background: rgb(var(--live)); box-shadow: 0 0 12px rgba(var(--live), .6); }
+.mg-thr { width: 3px; margin-left: -1px; background: #f5c542; }
+.mg-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.mg-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.k-noise { background: rgba(160,160,170,.45); }
+.k-bar { background: rgb(var(--live)); }
+.k-thr { background: #f5c542; width: 3px !important; }
+.mg-text { display: block; margin-top: 4px; color: var(--muted); }
+.motion-gauge.stale .mg-track { opacity: .45; }

@@ -37,7 +37,7 @@ const s = {
     THRESH_OFF: 'THRESH_OFF= {50}',
     THRESH_ON: 'THRESH_ON= {50}',
     THRESH_LIGHT: 'THRESH_LIGHT= {50}',
-    MOTION_STANDBY: 'MOTION_STANDBY= t{6} s{60}',
+    MOTION_STANDBY: 'MOTION_STANDBY= t{4} s{60} a{1} m{15}',
     CALIB_DONE: 'CALIB_DONE= {0}',
     CAMERA_EXPOSURE: 'CAMERA_EXPOSURE= {887}',
     DLP_PERIOD: 'DLP_PERIOD= {4167}',
@@ -63,7 +63,21 @@ const s = {
   },
 };
 
-const dump = () => [`CURRENT_MODES=${s.modes.join('')}`, ...Object.values(s.lines), ''].join('\n');
+// Live motion detector (MOTION_LIVE): camera noise drifting slowly between "day" (~1.5) and "dusk" (~3.9),
+// a film burst of ~15 s every 45 s; same threshold rule as the firmware (activity.h)
+let motionAwakeUntil = 0;
+function motionLive() {
+  const now = Date.now() / 1000;
+  const [t, , a, m] = (s.lines.MOTION_STANDBY.match(/\{\d+\}/g) || []).map((x) => Number(x.slice(1, -1)));
+  const floor = 2.7 + 1.2 * Math.sin(now / 40);
+  const film = now % 45 < 15;
+  const M = film ? 6.5 + Math.random() * 3 : floor + (Math.random() - 0.3) * 0.9;
+  const thr = a === 0 ? t : Math.max(t, Math.min(floor, 4.5) + (m ?? 15) / 10);
+  if (M > thr) motionAwakeUntil = Date.now() + 8000; // short delay so that the demo shows both states
+  const c = (v) => Math.round(v * 100);
+  return `MOTION_LIVE= m{${c(M)}} f{${c(floor)}} t{${c(thr)}} a{${Date.now() < motionAwakeUntil ? 1 : 0}} g{${Math.round(30 + 60 * (floor - 1.5))}}`;
+}
+const dump = () => [`CURRENT_MODES=${s.modes.join('')}`, ...Object.values(s.lines), motionLive(), ''].join('\n');
 
 // --- Simulated camera calibration: CALIBRATE={camera} moves CAMERA_EXPERIMENTAL towards a neutral target over
 // ~1.5 s while publishing CALIBRATION= (a{1} increasing then a{0}); undo/cancel restore the previous snapshot.

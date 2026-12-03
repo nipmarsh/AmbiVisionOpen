@@ -51,8 +51,12 @@ test('commands identical to the original app', () => {
   assert.equal(build.lensDistortion({ k: -0.815, cx: 337.6, cy: 255.7 }), '4 LENS_DISTORTION= k{185} x{3376} y{2557}\n');
   assert.deepEqual(parsePayload('4 LENS_DISTORTION= k{185} x{3376} y{2557}\n').state.lens, { k: -0.815, cx: 337.6, cy: 255.7 });
   assert.deepEqual(parsePayload('4 LENS_DISTORTION= k{877}\n').state.lens, { k: -0.123, cx: 320, cy: 240 }); // older device
-  assert.equal(build.motionStandby({ threshold: 5, idleSeconds: 90 }), '4 MOTION_STANDBY= t{5} s{90}\n');
+  assert.equal(build.motionStandby({ threshold: 5, idleSeconds: 90 }), '4 MOTION_STANDBY= t{5} s{90} a{1} m{15}\n');
   assert.deepEqual(parsePayload('4 MOTION_STANDBY= t{5} s{90}\n').state.motionStandby, { threshold: 5, idleSeconds: 90 });
+  assert.equal(build.motionStandby({ threshold: 3, idleSeconds: 60, adapt: false, margin: 1 }), '4 MOTION_STANDBY= t{3} s{60} a{0} m{10}\n');
+  assert.deepEqual(parsePayload('4 MOTION_STANDBY= t{4} s{60} a{1} m{25}\n').state.motionStandby, { threshold: 4, idleSeconds: 60, adapt: true, margin: 2.5 });
+  const live = parsePayload('4 MOTION_LIVE= m{412} f{409} t{559} a{1} g{250}\n').state.motionLive;
+  assert.deepEqual({ ...live, at: 0 }, { m: 4.12, floor: 4.09, threshold: 5.59, active: true, gain: 250, at: 0 });
   assert.equal(build.screenOrientation(2), '4 TRACKING_POINTS=J{3}\n'); // 180°
   assert.equal(build.hueBrightness(0.42), '4 HUE_BRIGHT_VAL= {42}\n');
   assert.equal(build.hueEyestrain(0.5), '4 HUE_DEAD_VAL= {73}\n');

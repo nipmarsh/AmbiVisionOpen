@@ -26,7 +26,8 @@ float frameMotion(const uint8_t *yCur, const uint8_t *yPrev, int n);
 // update() returns true when active() has just CHANGED (edge).
 class ActivityDetector {
 public:
-    void configure(float noise, int64_t wakeMs, int64_t idleMs);
+    // adapt = false: fixed threshold (noise) as before; margin: above the measured floor (kFloorMargin by default)
+    void configure(float noise, int64_t wakeMs, int64_t idleMs, float margin = kFloorMargin, bool adapt = true);
     bool update(float m, int64_t nowMs);
     bool active() const { return active_; }
     // Current threshold and noise floor (for the tuning trace)
@@ -44,7 +45,8 @@ public:
     void prime(int64_t nowMs) { active_ = true; lastActive_ = nowMs; activeSince_ = -1; }
 
 private:
-    float noise_ = 2.f;
+    float noise_ = 2.f, margin_ = kFloorMargin;
+    bool adapt_ = true;
     int64_t wakeMs_ = 500, idleMs_ = 60000;
     bool active_ = false;
     int64_t lastActive_ = 0;   // time of the last moving frame

@@ -335,12 +335,32 @@ int main(int argc, char **argv)
         DeviceConfig z;
         CHECK_EQ(z.motionThreshold, 4);
         CHECK_EQ(z.idleOffSeconds, 60);
-        CHECK(settingsFrame(z, Runtime()).find(" MOTION_STANDBY= t{4} s{60}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find(" MOTION_STANDBY= t{4} s{60} a{1} m{15}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 MOTION_STANDBY= t{5} s{90}\n").settings, z);
         CHECK_EQ(z.motionThreshold, 5); CHECK_EQ(z.idleOffSeconds, 90); CHECK(ch.any());
         ch = rp::apply(parse("AmbiVision4 MOTION_STANDBY= t{99} s{1}\n").settings, z);
         CHECK_EQ(z.motionThreshold, 20); CHECK_EQ(z.idleOffSeconds, 10);
-        CHECK(settingsFrame(z, Runtime()).find(" MOTION_STANDBY= t{20} s{10}\n") != std::string::npos);
+        CHECK(settingsFrame(z, Runtime()).find(" MOTION_STANDBY= t{20} s{10} a{1} m{15}\n") != std::string::npos);
+        // adaptive threshold: a{0/1}, margin m{0..50} (tenths); absent = unchanged
+        ch = rp::apply(parse("AmbiVision4 MOTION_STANDBY= t{3} s{60} a{0} m{10}\n").settings, z);
+        CHECK(!z.motionAdapt); CHECK_EQ(z.motionMargin, 10);
+        ch = rp::apply(parse("AmbiVision4 MOTION_STANDBY= t{3} s{60} m{99}\n").settings, z);
+        CHECK(!z.motionAdapt); CHECK_EQ(z.motionMargin, 50);
+        z.motionMargin = -4; sanitize(z); CHECK_EQ(z.motionMargin, 0);
+        DeviceConfig back;
+        z.motionAdapt = true; z.motionMargin = 25;
+        rp::apply(parseSettings(settingsFrame(z, Runtime()).substr(sizeof(PREFIX) - 1)), back);
+        CHECK(back.motionAdapt); CHECK_EQ(back.motionMargin, 25); CHECK_EQ(back.motionThreshold, 3);
+    }
+
+    // MOTION_LIVE: only once the detector has run
+    {
+        DeviceConfig z;
+        CHECK(settingsFrame(z, Runtime()).find("MOTION_LIVE") == std::string::npos);
+        Runtime rt; rt.motionValid = true; rt.motionActive = true; rt.motionM100 = 412; rt.motionFloor100 = 409; rt.motionThr100 = 559; rt.motionGain = 250;
+        const std::string f = settingsFrame(z, rt);
+        CHECK(f.find(" MOTION_LIVE= m{412} f{409} t{559} a{1} g{250}\n") != std::string::npos);
+        CHECK(f.find("MOTION_LIVE") < f.find("HUE_LIGHTS="));
     }
 
     // MAGIC_LINK_PACING: 0 original, 1 fast, 2 auto; out of range refused; sent back by "5"

@@ -28,16 +28,18 @@ float frameMotion(const uint8_t *cur, const uint8_t *prev, int n)
     return float(s / n);
 }
 
-void ActivityDetector::configure(float noise, int64_t wakeMs, int64_t idleMs)
+void ActivityDetector::configure(float noise, int64_t wakeMs, int64_t idleMs, float margin, bool adapt)
 {
     noise_ = noise;
+    margin_ = margin;
+    adapt_ = adapt;
     wakeMs_ = wakeMs;
     idleMs_ = idleMs;
 }
 
 float ActivityDetector::threshold() const
 {
-    return std::max(noise_, floor_ + kFloorMargin);
+    return adapt_ ? std::max(noise_, floor_ + margin_) : noise_;
 }
 
 void ActivityDetector::learn(float m)
