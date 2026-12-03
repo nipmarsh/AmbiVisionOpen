@@ -25,5 +25,11 @@ int main()
     // neutral stays neutral, black stays black
     { const float in[3] = {10, 10, 10}; trustedAverage(in, o); CHECK(near(o[0], 10) && near(o[2], 10)); }
     { const float in[3] = {0, 0, 0}; trustedAverage(in, o); CHECK(near(o[0], 0)); }
+    // dark-scene threshold: whole slider within the reachable gain range (24..48 measured)
+    CHECK(near(darkThreshold(16, 48, 0), 16)); CHECK(near(darkThreshold(16, 48, 100), 48));
+    CHECK(near(darkThreshold(16, 48, 50), 16 * std::sqrt(3.f)));
+    CHECK(darkThreshold(16, 48, 40) < darkThreshold(16, 48, 60)); // still acts above 40 (it no longer did)
+    CHECK(near(darkThreshold(30, 20, 70), 30)); // ceiling below the reference: no scaling range
+    CHECK(near(darkThreshold(0, 48, 100), 48)); CHECK(near(darkThreshold(16, 48, 250), 48));
     return report("effects");
 }

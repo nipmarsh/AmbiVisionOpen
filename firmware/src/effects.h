@@ -31,6 +31,13 @@ Profile profileFor(const DeviceConfig &c);
 constexpr float kAvgNeutralLevel = 6.f, kAvgTrustLevel = 36.f;
 void trustedAverage(const float in[3], float out[3]);
 
+// Camera gain above which the LED colours are scaled down like the picture ("brighten dark scenes",
+// DARK_BOOST 0..100). Spans the gain range the camera can actually reach: 0 -> gainRef (LEDs faithful to the
+// picture brightness), 100 -> gainMax (never scaled down), geometric in between. The former 2^(boost/25)
+// scale went past the gain ceiling set by the exposure calibration (24..48 measured): from ~40 up, the
+// slider no longer did anything.
+float darkThreshold(int gainRef, int gainMax, int boost);
+
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no
 // longer depends on the camera rate. The constants reproduce exactly the former per-frame smoothing at
 // 30 fps (reference): alpha(dt) = 1 - (1 - alpha30)^(30·dt), change limit = step30 × 30 × dt.

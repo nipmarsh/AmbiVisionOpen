@@ -762,7 +762,7 @@ void Engine::run()
             // (bright scene: normal level). Reference = gain of the screen white (step 0). Measured: bringing back
             // exactly to white made a dark film almost black (0..3 / 255) -> brightening ×2 by default.
             gainComp = 1.f;
-            const float gThr = float(std::max(1, c.gainRef)) * std::pow(2.f, std::max(0, std::min(100, c.darkBoost)) / 25.f);
+            const float gThr = fx::darkThreshold(c.gainRef, c.gainRangeMax, c.darkBoost);
             if (!calib.active() && ovGain_ < 0 && gainEff > gThr) gainComp = gThr / float(gainEff);
             gainNow_ = gainEff;
             if (next != gain) {

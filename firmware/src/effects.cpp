@@ -4,6 +4,13 @@
 
 namespace fx {
 
+float darkThreshold(int gainRef, int gainMax, int boost)
+{
+    const float ref = float(std::max(1, gainRef));
+    const float top = std::max(ref, float(gainMax));
+    return ref * std::pow(top / ref, float(std::max(0, std::min(100, boost))) / 100.f);
+}
+
 void trustedAverage(const float in[3], float out[3])
 {
     const float lum = (in[0] + in[1] + in[2]) / 3.f;
