@@ -43,7 +43,8 @@ part() { # part <title> <tarball> <file in the archive>...
     done
 }
 cat > "$L" <<'EOF'
-AmbiVision Open is distributed under the GNU GPL v3.0 or later (LICENSE). The firmware binary
+AmbiVision Open is distributed under the GNU GPL v3.0 or later (LICENSE), with an app store
+exception (LICENSE-APP-STORE-EXCEPTION). The firmware binary
 (runtime/ambivision_<build> in the images, and the .ambi update) statically links the libraries
 below, under their own licenses. alsa-lib is LGPL 2.1: its complete source, and everything needed to
 rebuild and relink the firmware with a modified alsa-lib, is in the AmbiVision Open repository
@@ -57,6 +58,7 @@ part "alsa-lib 1.2.16.1 (LGPL 2.1)" alsa-lib-1.2.16.1.tar.bz2 alsa-lib-1.2.16.1/
 part "GCC 14.3.0 runtime libraries (GPL 3 with GCC Runtime Library Exception)" gcc-14.3.0.tar.xz gcc-14.3.0/COPYING.RUNTIME
 rm -rf "$X"
 cp "$ROOT/LICENSE" "$OUT/LICENSE.txt"
+cp "$ROOT/LICENSE-APP-STORE-EXCEPTION" "$OUT/LICENSE-APP-STORE-EXCEPTION.txt"
 
 (cd "$OUT" && for f in *.img.xz *.ambi; do sha256 "$f" > "$f.sha256"; done)
 ls -lh "$OUT"

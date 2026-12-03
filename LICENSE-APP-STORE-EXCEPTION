@@ -1,0 +1,25 @@
+AmbiVision Open — additional permission under GNU GPL version 3 section 7
+(app store exception)
+
+Copyright (c) 2026 Nicolas Maréchal
+
+This permission applies to AmbiVision Open, which is licensed under the GNU General Public License,
+version 3 or (at your option) any later version (see LICENSE).
+
+If you convey this program, or a work based on it, in object code form through an application store
+or distribution platform (for example Apple's App Store, Google Play, the Microsoft Store or the Mac
+App Store) whose terms of service impose restrictions on recipients beyond those of the GNU GPL (for
+example usage rules, limits on the number of devices, a ban on redistributing the downloaded copy, or
+digital rights management), you are granted permission to do so, and those restrictions are not a
+violation of the GNU GPL, provided that both of the following hold:
+
+  1. the Corresponding Source of the work, as defined by the GNU GPL, is made available to every
+     recipient, free of charge, under the terms of the GNU GPL together with this permission; and
+  2. the restrictions come only from the terms of the store or platform, and you add no further
+     restriction of your own.
+
+This permission does not change anything else in the GNU GPL. In particular, every modified version
+must still be released with its complete source code under the GNU GPL.
+
+If you modify this program, you may extend this permission to your version of it, but you are not
+obliged to do so. If you do not wish to, delete this permission from your version.

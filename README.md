@@ -440,6 +440,10 @@ Copyright © 2026 Nicolas Maréchal. Released under the [GNU General Public Lice
 (GPL-3.0-or-later): you may use, study, modify and share this software, and any modified version you
 distribute must stay under the GPL with its full source code.
 
+An [app store exception](LICENSE-APP-STORE-EXCEPTION) (GPL section 7 additional permission) allows
+distribution through the App Store, Google Play and similar stores despite their terms of use, as long
+as the complete source stays available under the GPL.
+
 The author, as the copyright holder, may also offer this software under other terms, including
 commercial ones. Contributions are welcome under the GPL; by submitting one, you agree that the author
 may also distribute it under such other terms.
