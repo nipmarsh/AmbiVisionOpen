@@ -160,6 +160,8 @@ struct Runtime {
     // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{packetPause}" if syncValid (the 4th field, the former auto
     // pacing level, stays 0: original pacing only, format unchanged)
     bool syncValid = false;
+    // No strip controller address, the device searches for it (bt_finder.h): "MAGIC_LINK_ADDR= {} s{1}"
+    bool magicLinkSearch = false;
     int syncFps = 0, syncFrameMs = 0, syncAgeMs = 0, syncPacketPause = 0;
     // Capture (Engine::captureStats): "c{camera fps}{processing ms ×10}{picture age ms, 0 = unknown}{output frames/s}"
     // age -1 = unknown

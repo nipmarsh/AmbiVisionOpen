@@ -19,6 +19,9 @@ void runAsync(const std::string &program, const Args &args, int timeoutMs = 1000
               const Done &done = Done(), const std::string &input = std::string());
 
 void bindRfcomm(const std::string &btAddr);       // rfcomm release all + rfcomm bind rfcomm0 <addr> (blocking)
+// Bluetooth Classic scan (bluetoothctl, async, about 15 s; no sudo: the D-Bus policy of bluez lets any user
+// talk to bluetoothd): done(output of "scan bredr" followed by "devices"), to parse with btf::parseScan
+void scanBluetooth(const std::function<void(const std::string &out)> &done);
 void setDateTime(const std::string &date, const std::string &clock); // timedatectl (async); ignored when NTP-synced
 void setTimezone(const std::string &tz);                             // timedatectl set-timezone (async)
 void timeInfo(const std::function<void(const std::string &tz, bool ntp)> &done); // time zone, NTP-synced

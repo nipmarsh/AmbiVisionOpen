@@ -31,7 +31,7 @@ constexpr int TCP_IDLE_MS = 50, TCP_INCOMPLETE_MS = 2000;
 
 App::App(const std::string &settingsPath, core::Loop *loop)
     : loop_(loop), path_(settingsPath), engine_(new Engine(loop)), link_(new MagicLink), hue_(new Hue(loop)), ir_(new IrReceiver(loop)),
-      updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop)
+      updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop), linkSearchTimer_(loop)
 {
     cfg_ = store::load(path_);
     name_ = sys::boardId() + "_V." + VERSION;
@@ -81,12 +81,17 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     // Strip (re)connected: it announces its LED count. Restarting it amounts to asking for a recalibration:
     // that count is adopted, distributed over the sides and saved (callback from the MagicLink thread ->
     // main thread)
-    link_->onStatusChanged([this](bool connected, int firmware, int hwLeds) {
+    link_->onStatusChanged([this](bool connected, int firmware, int hwLeds, const std::string &btAddr) {
         if (!connected) return;
-        loop_->post([this, firmware, hwLeds, alive = std::weak_ptr<bool>(alive_)]() {
-            if (alive.lock()) adoptLinkLedCount(firmware, hwLeds);
+        loop_->post([this, firmware, hwLeds, btAddr, alive = std::weak_ptr<bool>(alive_)]() {
+            if (!alive.lock()) return;
+            adoptLinkAddr(btAddr);
+            adoptLinkLedCount(firmware, hwLeds);
         });
     });
+    // No controller address: one search step per second (scan, next device to try)
+    linkSearchTimer_.setInterval(1000);
+    linkSearchTimer_.setCallback([this]() { linkSearchTick(); });
     hue_->onLights([this](const std::vector<std::pair<int, std::string>> &found) {
         if (!rp::mergeHueLights(cfg_.hueLights, found)) return;
         logi("Hue: %zu light(s) in the configuration (new ones must be placed in the remote)", cfg_.hueLights.size());
@@ -311,6 +316,7 @@ rp::Runtime App::runtime() const
     if (std::any_of(std::begin(sealPub_), std::end(sealPub_), [](uint8_t v) { return v != 0; })) rt.wifiSeal = seal::toHex(sealPub_, 32);
     // MagicLink sync (last ~30 s period; zeros before the first period)
     const MagicLink::Stats st = link_->stats();
+    rt.magicLinkSearch = linkSearchWanted();
     rt.syncValid = true;
     rt.syncFps = int(std::lround(st.fps));
     rt.syncFrameMs = st.frameMs;
@@ -385,6 +391,15 @@ void App::applyConfig()
     if (!magicLinkDev_.empty()) s.device = magicLinkDev_;
     s.btAddr = cfg_.magicLinkAddr;
     s.wifi = cfg_.magicLinkStartupMode == 1;
+    if (linkSearchWanted()) {
+        // No known address: the device being tried, or the port kept closed (scan, between two rounds)
+        s.btAddr = linkFinder_.target();
+        s.hold = s.btAddr.empty();
+        if (!linkSearchTimer_.isActive()) linkSearchTimer_.start();
+    } else if (linkSearchTimer_.isActive()) {
+        linkSearchTimer_.stop();
+        linkFinder_.reset();
+    }
     // Hardware smoothing: profile + offset per sub-mode
     static constexpr int extra[6] = {0, 3, 10, 3, 6, 0};
     const int sub = std::max(1, std::min(5, cfg_.captureMode));
@@ -400,7 +415,7 @@ void App::applyConfig()
         sig.push_back(s.luts.side[i]);
         for (int c = 0; c < 3; ++c) sig.push_back(s.zoneGain[i][c]);
     }
-    const std::string sigText = s.device + '|' + s.btAddr;
+    const std::string sigText = s.device + '|' + s.btAddr + (s.hold ? "|hold" : "");
     if (sig != linkSig_ || sigText != linkSigText_) {
         linkSig_.swap(sig);
         linkSigText_ = sigText;
@@ -418,6 +433,54 @@ void App::updateHueDriving()
     if (driving == hueDriving_) return;
     hueDriving_ = driving;
     hue_->setDriving(driving);
+}
+
+// Search for the strip controller: only over Bluetooth (rfcomm), when no address is known (new box, erased
+// settings file). An address entered by hand (MAGIC_LINK_ADDR) ends it.
+bool App::linkSearchWanted() const
+{
+    return cfg_.magicLinkAddr.empty() && cfg_.magicLinkStartupMode != 1 &&
+           (magicLinkDev_.empty() || magicLinkDev_.compare(0, 11, "/dev/rfcomm") == 0);
+}
+
+void App::linkSearchTick()
+{
+    if (!linkSearchWanted()) {
+        linkSearchTimer_.stop();
+        return;
+    }
+    switch (linkFinder_.next(nowMs())) {
+    case btf::Finder::Action::Scan:
+        logi("MagicLink: no strip controller address, scanning nearby Bluetooth devices");
+        sys::scanBluetooth([this, alive = std::weak_ptr<bool>(alive_)](const std::string &out) {
+            if (!alive.lock()) return;
+            const std::vector<std::string> found = btf::parseScan(out);
+            logi("MagicLink: %zu Bluetooth device(s) nearby", found.size());
+            linkFinder_.scanned(nowMs(), found);
+        });
+        break;
+    case btf::Finder::Action::Target:
+        if (!linkFinder_.target().empty()) logi("MagicLink: trying %s (does it send a status frame?)", linkFinder_.target().c_str());
+        else logi("MagicLink: strip controller not found, new scan in at most %d s", int(btf::Finder::RESCAN_MS / 1000));
+        applyConfig();
+        break;
+    case btf::Finder::Action::None:
+        break;
+    }
+}
+
+// A device sent a valid status frame ("04 CA") while no address was known: it is the controller. Its address
+// is saved; the link already open stays as it is (same address).
+void App::adoptLinkAddr(const std::string &btAddr)
+{
+    if (!linkSearchWanted()) return;
+    const std::string a = btf::normalizeAddr(btAddr);
+    if (a.empty()) return;
+    cfg_.magicLinkAddr = a;
+    logw("MagicLink: strip controller found at %s, address saved", a.c_str());
+    linkFinder_.reset();
+    saveTimer_.start();
+    applyConfig();
 }
 
 // Microphone: opened when entering audio mode; if missing, at most one new attempt every 30 s (applyConfig

@@ -2,7 +2,7 @@
 // (wire format reference for interoperability).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { build, frame, parsePayload, autoDistributeLeds, mergeState, WALL_COLORS } from '../public/protocol.js';
+import { build, frame, parsePayload, autoDistributeLeds, mergeState, WALL_COLORS, normalizeBtAddr } from '../public/protocol.js';
 
 test('frame = AmbiVision prefix + payload', () => {
   assert.equal(frame(build.setMode(1)), 'AmbiVision21');
@@ -237,4 +237,23 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(countAcks('Ok'), 1);
   assert.equal(countAcks('AmbiVision4 NETWORK_NAME= {Ok}\n'), 0);
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
+});
+
+test('MagicLink: controller address (state of "5", address entered by hand)', () => {
+  // Address known
+  assert.deepEqual(parsePayload('5 MAGIC_LINK_WIFI= {0}\n MAGIC_LINK_ADDR= {98:D3:31:F5:2A:10}\n').state.magicLink,
+    { wifi: false, addr: '98:D3:31:F5:2A:10', searching: false });
+  // No address: the device searches for its controller
+  assert.deepEqual(parsePayload('5 MAGIC_LINK_WIFI= {0}\n MAGIC_LINK_ADDR= {} s{1}\n').state.magicLink,
+    { wifi: false, addr: '', searching: true });
+  // Older firmware: no s{}, empty address = not searching
+  assert.deepEqual(parsePayload('5 MAGIC_LINK_ADDR= {}\n').state.magicLink, { addr: '', searching: false });
+  assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {1}\n').state.magicLink.wifi, true);
+  // Sending: normalised (upper case, ':' separators), '' forgets the address, anything else refused
+  assert.equal(build.magicLinkAddr(' 98-d3-31-f5-2a-10 '), '4 MAGIC_LINK_ADDR={98:D3:31:F5:2A:10} \n');
+  assert.equal(build.magicLinkAddr(''), '4 MAGIC_LINK_ADDR={} \n');
+  for (const bad of ['98:D3:31:F5:2A', '98:D3:31:F5:2A:1G', '98D331F52A10', '98:D3:31:F5:2A:10}{x']) {
+    assert.equal(normalizeBtAddr(bad), null);
+    assert.throws(() => build.magicLinkAddr(bad));
+  }
 });

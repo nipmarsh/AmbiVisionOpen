@@ -2,6 +2,7 @@
 // (capture, MagicLink, Hue, microphone, IR, front LEDs, updates, maintenance).
 #pragma once
 #include "core/loop.h"
+#include "bt_finder.h"
 #include "core/net.h"
 #include "model.h"
 #include "remote_proto.h"
@@ -52,6 +53,10 @@ private:
     void logCommand(const rp::Command &cmd) const;
     void applyConfig();
     void adoptLinkLedCount(int firmware, int hwLeds); // strip (re)connected: its LED count is authoritative
+    // Strip controller search (no Bluetooth address known, see bt_finder.h)
+    bool linkSearchWanted() const;
+    void linkSearchTick();
+    void adoptLinkAddr(const std::string &btAddr);    // a device sent a status frame: it is the controller
     void applyLogLevel();
     void setMode(int mode);
     void nextSubmode();
@@ -79,7 +84,7 @@ private:
     std::unique_ptr<Updater> updater_;
     core::UdpSocket udp_;
     core::TcpServer tcp_;
-    core::Timer saveTimer_, ledTimer_, irTimer_, moodOffTimer_;
+    core::Timer saveTimer_, ledTimer_, irTimer_, moodOffTimer_, linkSearchTimer_;
     core::Loop::TimerId photoTimeout_ = 0, irFlashTimer_ = 0;
     std::vector<Reply> photoWaiters_;
     std::string name_;                      // "<board>_V.<version>" (ping, VERSION), computed once
@@ -114,5 +119,6 @@ private:
     // Last configuration sent to the MagicLink (avoids resending the tables on every setting)
     std::vector<int> linkSig_;
     std::string linkSigText_;
+    btf::Finder linkFinder_;                // strip controller search (empty magicLinkAddr)
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true); // async callbacks after destruction
 };

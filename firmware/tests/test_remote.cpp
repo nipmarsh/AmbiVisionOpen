@@ -30,6 +30,7 @@ int main(int argc, char **argv)
         DeviceConfig c = sample();
         c.debugLog = true;
         rt.debugActive = true;
+        rt.magicLinkSearch = true; // sample(): no MagicLink address
         std::fputs(settingsFrame(c, rt).c_str(), stdout);
         return 0;
     }
@@ -411,6 +412,13 @@ int main(int argc, char **argv)
         CHECK(ch.magicLink); CHECK(!ch.restartMagicLink); CHECK(z.magicLinkAddr == "00:11:22:33:44:55");
         ch = rp::apply(parse("AmbiVision4 RESTART_MAGIC_LINK_POSITION \n").settings, z);
         CHECK(ch.restartMagicLink); CHECK(!ch.magicLink);
+        // "5": the address, and s{1} while the device searches for its controller (no address known)
+        CHECK(settingsFrame(z, Runtime()).find(" MAGIC_LINK_ADDR= {00:11:22:33:44:55}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 MAGIC_LINK_ADDR={} \n").settings, z);
+        CHECK(ch.magicLink); CHECK(z.magicLinkAddr.empty());
+        Runtime rt;
+        rt.magicLinkSearch = true;
+        CHECK(settingsFrame(z, rt).find(" MAGIC_LINK_ADDR= {} s{1}\n") != std::string::npos);
     }
 
     // DEBUG_LOG: persistent detailed log (0/1), sent back by "5" with the effective state a{...}

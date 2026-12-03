@@ -183,7 +183,7 @@ void MagicLink::closePort(int retryMs)
     stFrameMs_ = stAgeMs_ = 0;
     if (connected_) {
         connected_ = false;
-        if (statusChanged_) statusChanged_(false, firmware_, 0);
+        if (statusChanged_) statusChanged_(false, firmware_, 0, openLink_.btAddr);
     }
 }
 
@@ -320,7 +320,7 @@ void MagicLink::handleStatus(const ml::Status &st)
         connected_ = true;
         logi("MagicLink: connected, firmware %d, %u LEDs known, %s, half=%u", st.firmware, st.ledCount,
              st.color24bit ? "24 bits" : "16 bits", st.halving);
-        if (statusChanged_) statusChanged_(true, st.firmware, int(st.ledCount));
+        if (statusChanged_) statusChanged_(true, st.firmware, int(st.ledCount), udp_ ? std::string() : openLink_.btAddr);
     }
     // Original pacing: DelayAnalyzer
     const int before = delay_.pause;
@@ -614,7 +614,14 @@ void MagicLink::run()
             std::lock_guard<std::mutex> l(mutex_);
             if (setupChanged_) {
                 const unsigned oldTotal = cur_.layout.total();
+                const LinkKey oldLink(cur_);
                 cur_ = setup_;
+                // Another link (address tried by the controller search, address entered by hand): opened at
+                // once, without waiting for the retry delay of the previous one
+                if (!(LinkKey(cur_) == oldLink)) {
+                    nextOpenMs_ = 0;
+                    lastOpenErrno_ = 0;
+                }
                 setupChanged_ = false;
                 ++setupGen_;
                 // LED count changed (e.g. recalibration by the strip): announce the configuration again
@@ -633,13 +640,14 @@ void MagicLink::run()
             closePort(0);
         }
         if (fd_ < 0) {
-            if (now >= nextOpenMs_ && !openPort()) nextOpenMs_ = now + 5000;
+            if (!cur_.hold && now >= nextOpenMs_ && !openPort()) nextOpenMs_ = now + 5000;
             if (fd_ < 0) {
                 {
                     std::lock_guard<std::mutex> l(mutex_);
                     hasPending_ = false;
                 }
-                pollIo(int(std::min<int64_t>(200, std::max<int64_t>(1, nextOpenMs_ - monoMs()))));
+                // Held: woken up by configure() (next device to try, address found or entered)
+                pollIo(cur_.hold ? 1000 : int(std::min<int64_t>(200, std::max<int64_t>(1, nextOpenMs_ - monoMs()))));
                 continue;
             }
             now = monoMs();

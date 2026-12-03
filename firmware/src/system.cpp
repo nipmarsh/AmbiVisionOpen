@@ -61,6 +61,19 @@ void bindRfcomm(const std::string &addr)
     run("rfcomm", {"bind", "rfcomm0", addr}, nullptr, 5000, true);
 }
 
+void scanBluetooth(const std::function<void(const std::string &)> &done)
+{
+    // Adapter switched on first (harmless if it already is), then 12 s of inquiry, then the devices bluetoothd
+    // already knows (seen before the scan, not announced again). Exit codes ignored: only the output counts.
+    runAsync("bluetoothctl", {"power", "on"}, 5000, false, [done](int, const std::string &) {
+        runAsync("bluetoothctl", {"--timeout", "12", "scan", "bredr"}, 20000, false, [done](int, const std::string &scan) {
+            runAsync("bluetoothctl", {"devices"}, 5000, false, [done, scan](int, const std::string &known) {
+                done(scan + "\n" + known);
+            });
+        });
+    });
+}
+
 static bool allDigits(const std::string &s, size_t minLen, size_t maxLen)
 {
     if (s.size() < minLen || s.size() > maxLen) return false;

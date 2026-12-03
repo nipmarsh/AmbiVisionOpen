@@ -551,7 +551,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     // always sent ("idle" when nothing happens), so that the remote never keeps a former state
     o << " UPDATE_STATE= {" << (rt.updateState.empty() ? std::string("idle") : clean(rt.updateState)) << "}\n";
     o << " MAGIC_LINK_WIFI= {" << c.magicLinkStartupMode << "}\n";
-    o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}\n";
+    o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}" << (rt.magicLinkSearch ? " s{1}" : "") << "\n";
     o << " DEBUG_LOG= {" << b(c.debugLog) << "} a{" << b(rt.debugActive) << "}\n";
     if (rt.syncValid)
         o << " SYNC_STATS= m{" << std::max(0, rt.syncFps) << "}{" << std::max(0, rt.syncFrameMs) << "}{"

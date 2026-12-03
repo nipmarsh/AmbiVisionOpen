@@ -209,6 +209,11 @@
 
       <details class="card" id="syncCard">
         <summary data-i18n>LED sync (MagicLink)</summary>
+        <p class="hint" id="mlAddr"></p>
+        <p class="hint" data-i18n>Without a known address, the device looks for its strip controller by itself: it tries the nearby Bluetooth devices until one answers like a MagicLink (about every 2 minutes, until it is found). You can also enter the address by hand.</p>
+        <label class="field"><span data-i18n>Strip controller Bluetooth address</span><input id="mlAddrIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label>
+        <button class="btn primary wide" id="sendMlAddr" data-i18n>Use this address</button>
+        <button class="btn wide" id="forgetMlAddr" data-i18n>Forget the address and search again</button>
         <p class="hint" id="syncStats"></p>
       </details>
 

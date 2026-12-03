@@ -38,6 +38,7 @@ eq('thresholds', state.thresholds, { on: 0, off: 0, enviroment: 0 });
 eq('profiles.general', state.profiles?.general, { eyestrainOrDeadzone: 60, smoothing: 0.5, mixingRatio: 0.3, fps: 48 });
 eq('magicLinkPacing', state.magicLinkPacing, undefined);
 eq('syncStats', state.syncStats, { fps: 24, frameMs: 9, ageMs: 31, level: 0, packetPause: 12, camFps: 0, camProcMs: 0, camAgeMs: 0, outFps: 0 });
+eq('magicLink', state.magicLink, { wifi: false, addr: '', searching: true });
 eq('ssh', state.ssh, { enabled: true, passwordSet: true });
 // DEBUG_LOG= {persistent} a{active} (extension): checked as soon as protocol.js reads it (state.debugLog)
 if (!/ DEBUG_LOG= \{1\} a\{1\}\n/.test(text)) fails.push('DEBUG_LOG missing from the "5" answer');

@@ -59,9 +59,21 @@ const s = {
     HUE_SMOOTHING_VAL: 'HUE_SMOOTHING_VAL= {4}',
     FIRMWARE_AUTO_UPDATE: 'FIRMWARE_AUTO_UPDATE={1}',
     LINK_QUALITY: 'LINK_QUALITY={3}',
+    MAGIC_LINK_WIFI: 'MAGIC_LINK_WIFI= {0}',
+    MAGIC_LINK_ADDR: 'MAGIC_LINK_ADDR= {} s{1}', // no address yet: the box searches (found by mockLinkSearch)
     HUE_LIGHTS: 'HUE_LIGHTS=h{Living room left}{3}{0}{0}\nh{Living room right}{4}{0}{0}\nh{Hue Play}{7}{0}{0}',
   },
 };
+
+// Strip controller search (firmware: bt_finder.h): with no address, "found" after 25 s
+let linkSearchTimer = null;
+function mockLinkSearch() {
+  clearTimeout(linkSearchTimer);
+  if (!/MAGIC_LINK_ADDR= \{\}/.test(s.lines.MAGIC_LINK_ADDR)) return;
+  s.lines.MAGIC_LINK_ADDR = 'MAGIC_LINK_ADDR= {} s{1}';
+  linkSearchTimer = setTimeout(() => { s.lines.MAGIC_LINK_ADDR = 'MAGIC_LINK_ADDR= {98:D3:31:F5:2A:10}'; }, 25000);
+}
+mockLinkSearch();
 
 // Live motion detector (MOTION_LIVE): camera noise drifting slowly between "day" (~1.5) and "dusk" (~3.9),
 // a film burst of ~15 s every 45 s; same threshold rule as the firmware (activity.h)
@@ -215,6 +227,12 @@ function handle(text, reply) {
           continue; // hold / release: no standby hold, nothing to simulate
         }
         const key = line.match(/^([A-Z_]+)=/)?.[1];
+        if (key === 'MAGIC_LINK_ADDR') {
+          const a = (line.match(/\{([0-9A-Fa-f:]{17})?\}/) || [])[1];
+          if (a !== undefined) s.lines.MAGIC_LINK_ADDR = `MAGIC_LINK_ADDR= {${a.toUpperCase()}}`;
+          else if (/\{\}/.test(line)) { s.lines.MAGIC_LINK_ADDR = 'MAGIC_LINK_ADDR= {}'; mockLinkSearch(); }
+          continue;
+        }
         if (key === 'TRACKING_POINTS') {
           const j = s.lines.TRACKING_POINTS.match(/J\{\d+\}/)[0];
           s.lines.TRACKING_POINTS = line.includes('J{') ? s.lines.TRACKING_POINTS.replace(/J\{\d+\}/, line.match(/J\{\d+\}/)[0]) : `TRACKING_POINTS=${j} ${line.split('=')[1]}`;

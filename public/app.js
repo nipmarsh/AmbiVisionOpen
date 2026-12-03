@@ -1,6 +1,6 @@
 import {
   MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
-  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword,
+  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
 import { t, LANG, setLang, applyI18n } from './i18n.js';
@@ -1422,6 +1422,41 @@ $('#sendSshPw').addEventListener('click', async () => {
     renderSsh();
   } catch (e) { toast(e.message); }
 });
+// --- Strip controller (MagicLink) address -------------------------------------------------------------------
+// Shown from the state the device reports (never from what was sent). While it searches for its controller,
+// the state is read again every 10 s as long as the card is open.
+function renderMagicLink() {
+  const el = $('#mlAddr'); const ml = S.magicLink;
+  el.classList.toggle('spin', !!ml && !ml.wifi && !ml.addr && !!ml.searching);
+  el.textContent = !ml ? ''
+    : ml.wifi ? t('Strip controller over Wi-Fi (MagicLink Wi-Fi)')
+    : ml.addr ? t('Strip controller: {a}', { a: ml.addr })
+    : ml.searching ? t('Searching for the strip controller…')
+    : t('No strip controller address');
+  $('#forgetMlAddr').hidden = !ml?.addr || !!ml.wifi;
+}
+setInterval(() => {
+  if (S.magicLink?.searching && !S.magicLink.addr && status.online && $('#syncCard').open && !document.hidden) api('/api/refresh', {}).catch(() => {});
+}, 10000);
+async function setMagicLinkAddr(a) {
+  const j = job(a ? t('Sending the address {a}…', { a }) : t('Forgetting the address…'));
+  const r = await cmd('magicLinkAddr', a);
+  if (!confirmed(r)) return j.end(); // send() already reported it
+  // The device answered "Ok": wait for the state that carries the new address
+  const seen = await readState() && (S.magicLink?.addr ?? '') === a;
+  if (!seen) return j.end(t('The device did not report the new address: check it in a moment'));
+  if (a) $('#mlAddrIn').value = '';
+  j.end(a ? t('Address {a} set: the device connects to it', { a }) : t('Address forgotten: the device searches for its strip controller'));
+}
+$('#sendMlAddr').addEventListener('click', () => {
+  const a = normalizeBtAddr($('#mlAddrIn').value);
+  if (!a) return toast(t('Invalid Bluetooth address (expected: AA:BB:CC:DD:EE:FF)'));
+  setMagicLinkAddr(a);
+});
+$('#forgetMlAddr').addEventListener('click', () => {
+  if (confirm(t('Forget the strip controller address? The LEDs stop until the device finds it again (it tries the nearby Bluetooth devices).'))) setMagicLinkAddr('');
+});
+
 function renderSync() {
   const st = S.syncStats;
   $('#syncStats').textContent = st
@@ -1539,6 +1574,7 @@ function renderSettings() {
   renderHue();
   renderSsh();
   renderSync();
+  renderMagicLink();
   pingLocal.set(S.networkOptions.pingLocally);
   pingNet.set(S.networkOptions.pingInternet);
   autoUpd.set(S.updateAutomatically);

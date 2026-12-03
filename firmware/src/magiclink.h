@@ -43,6 +43,8 @@ public:
         std::string device = "/dev/rfcomm0";
         std::string btAddr;          // magicLinkAddr; empty = port already set up (e.g. /dev/ttyS0)
         bool wifi = false;           // MagicLink Wi-Fi (UDP 45450) instead of Bluetooth
+        // Port kept closed: search for the controller (btf::Finder) between two tries, scan in progress
+        bool hold = false;
         Setup()
         {
             for (auto &side : zoneGain)
@@ -79,8 +81,10 @@ public:
     int linkQuality() const { return linkQuality_; }
     Stats stats() const;
 
-    // Link state change (called in the MagicLink thread; set before start())
-    void onStatusChanged(std::function<void(bool connected, int firmware, int hwLeds)> f) { statusChanged_ = std::move(f); }
+    // Link state change (called in the MagicLink thread; set before start()). btAddr: Bluetooth address of
+    // the open link ("" over Wi-Fi or a serial port), the one that sent the status frame
+    using StatusFn = std::function<void(bool connected, int firmware, int hwLeds, const std::string &btAddr)>;
+    void onStatusChanged(StatusFn f) { statusChanged_ = std::move(f); }
 
 protected:
     void run() override;
@@ -132,11 +136,14 @@ private:
     Setup cur_;
     // Parameters of the open link (compared with setup_ to decide on a reopen)
     struct LinkKey {
-        bool wifi = false;
+        bool wifi = false, hold = false;
         std::string btAddr, device;
         LinkKey() = default;
-        explicit LinkKey(const Setup &s) : wifi(s.wifi), btAddr(s.btAddr), device(s.device) {}
-        bool operator==(const LinkKey &o) const { return wifi == o.wifi && btAddr == o.btAddr && device == o.device; }
+        explicit LinkKey(const Setup &s) : wifi(s.wifi), hold(s.hold), btAddr(s.btAddr), device(s.device) {}
+        bool operator==(const LinkKey &o) const
+        {
+            return wifi == o.wifi && hold == o.hold && btAddr == o.btAddr && device == o.device;
+        }
     } openLink_;
     uint64_t setupGen_ = 0;
     int fd_ = -1;
@@ -174,5 +181,5 @@ private:
     bool havePeer_ = false;
     sockaddr_in peer_;
     int64_t lastSearchMs_ = 0;
-    std::function<void(bool, int, int)> statusChanged_;
+    StatusFn statusChanged_;
 };

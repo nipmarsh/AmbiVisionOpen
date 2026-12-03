@@ -113,7 +113,7 @@ calibration keys):
 | `CONNECTION_SEALED={pub}{iv}{data}` | Wi-Fi credentials sealed for `WIFI_SEAL` (hex: remote X25519 key, 12-byte IV, AES-256-GCM ciphertext + tag of `ssid \0 password`) |
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
-| `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address |
+| `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
@@ -121,9 +121,21 @@ The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the sec
 `SSH_PASSWORD_RESULT= {seq}{code}` (requests handled, result of the last one: 0 changed, 3 format, 5 old
 password wrong, 7 too many failures, 8 old password required, 9 busy), `BUILD`, `WIFI_SEAL` (X25519
 public key for `CONNECTION_SEALED`), `UPDATE_URL`,
-`UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `DEBUG_LOG= {saved} a{active}`,
+`UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR= {address}` (` s{1}` appended while the device searches for its
+controller), `DEBUG_LOG= {saved} a{active}`,
 `SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
 `IR_PROGRAMMING`, `VERSION`.
+
+## Finding the strip controller
+
+With no `MAGIC_LINK_ADDR` (new box, erased settings file) and Bluetooth mode, the device searches for its
+MagicLink by itself (`bt_finder.*`, host-tested): `bluetoothctl --timeout 12 scan bredr` then
+`bluetoothctl devices` (no sudo: bluez's D-Bus policy lets any user talk to `bluetoothd`), then each device
+found, strongest signal first, at most 6 per round, is bound with `rfcomm` for 20 s. The first one that sends
+a valid `04 CA` status frame is the controller: its address is saved and logged. Nothing is written to a
+device before that frame, so trying a phone or a speaker is harmless. A device tried without success is
+skipped for the next 2 rounds; a new round starts at most every 2 minutes. The controller's Bluetooth name
+is not used.
 
 ## Accepted without effect
 

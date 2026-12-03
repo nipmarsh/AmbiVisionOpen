@@ -33,3 +33,4 @@ dist/
 CLAUDE.local.md
 .local/
 firmware/tests/test_seal
+firmware/tests/test_bt_finder

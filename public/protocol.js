@@ -197,6 +197,13 @@ export const build = {
   updateFirmware: () => settings(' UPDATE_FIRMWARE\n'),
   // Update URL (latest.json + signed binary)
   updateUrl: (url) => settings(` UPDATE_URL={${String(url).replace(/[{}\n]/g, '')}}\n`),
+  // Bluetooth address of the strip controller (MagicLink). '' forgets it: the device then searches for the
+  // controller by itself (it tries the nearby devices until one sends a MagicLink status frame).
+  magicLinkAddr: (addr) => {
+    const a = normalizeBtAddr(addr);
+    if (a == null) throw new Error('Invalid Bluetooth address (expected: AA:BB:CC:DD:EE:FF)');
+    return settings(` MAGIC_LINK_ADDR={${a}} \n`);
+  },
   factoryReset: () => settings(' SET_DEFAULT\n'),
   sendDumpFiles: () => settings(' SEND_DUMP_FILES={}\n'),
   debugOutputsOn: () => settings(' DEBUG_OUTPUTS_ON_NOW\n'),
@@ -251,6 +258,13 @@ export function hueRangeFromPosition(px, py, cx, cy, startsFromMiddle = false) {
 /** SSH password accepted by the box: 8 to 64 printable ASCII characters, no braces. */
 export function isValidSshPassword(pw) {
   return typeof pw === 'string' && /^[\x21-\x7a\x7c\x7e]{8,64}$/.test(pw);
+}
+
+/** "aa:bb:cc:dd:ee:ff" or "aa-bb-…" (spaces ignored) -> "AA:BB:CC:DD:EE:FF"; '' stays ''; null if invalid. */
+export function normalizeBtAddr(s) {
+  const t = String(s ?? '').trim().replace(/-/g, ':').toUpperCase();
+  if (t === '') return '';
+  return /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(t) ? t : null;
 }
 
 export function cleanNetText(s) {
@@ -431,6 +445,10 @@ export function parsePayload(text) {
 
   // Box time: "DEVICE_TIME= {epoch UTC} {time zone} {1 if synced over the Internet}"
   { const l = lineOf(text, 'DEVICE_TIME='); if (l != null) { const g = [...l.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]); if (g.length >= 3) state.deviceTime = { epoch: +g[0], tz: g[1], ntp: g[2] === '1', at: Date.now() }; } }
+  // Strip controller: "MAGIC_LINK_WIFI= {0|1}", "MAGIC_LINK_ADDR= {address} s{1}" (s{1}: no address known,
+  // the device searches for its controller)
+  get('MAGIC_LINK_WIFI=', (n) => { (state.magicLink ??= {}).wifi = n[0] === 1; });
+  { const l = lineOf(text, 'MAGIC_LINK_ADDR='); if (l != null) Object.assign(state.magicLink ??= {}, { addr: (l.match(/\{([^}]*)\}/) || [])[1] || '', searching: /\bs\{1\}/.test(l) }); }
   { const l = lineOf(text, 'UPDATE_STATE='); if (l != null) state.updateState = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   const net = lineOf(text, 'NETWORK_NAME');
   if (net) {
