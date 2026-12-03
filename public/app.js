@@ -1087,6 +1087,15 @@ async function factoryReset() {
     : t('The device restarted: join the "ambivisionpro" Wi-Fi network to set it up again'));
 }
 
+// State of the strip controller (MagicLink), from the ping answer every 5 s
+function linkLine(d) {
+  const ml = d.magicLink;
+  if (!ml) return null;
+  return h('small', { class: `link ${ml.connected ? 'ok' : 'ko'}` }, ml.connected
+    ? t('LED strip: MagicLink connected (firmware {fw})', { fw: ml.firmware }) + (ml.id ? ` · n° ${ml.id}` : '')
+    : t('LED strip: MagicLink not connected'));
+}
+
 function renderDevices() {
   const box = $('#devices');
   box.replaceChildren();
@@ -1097,7 +1106,7 @@ function renderDevices() {
     box.append(h('div', {
       class: `device${d.ip === status.ip ? ' active' : ''}`,
       onclick: () => api('/api/select', { ip: d.ip, transport }).catch((e) => toast(e.message)),
-    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip)),
+    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip), linkLine(d)),
     h('span', {}, d.ip === status.ip ? (status.online ? t('Connected') : t('Offline')) : t('Select'))));
   }
   setTransport(status.transport || 'udp');

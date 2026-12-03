@@ -31,6 +31,8 @@ const FR = {
   "The device restarts on build {b}…": "Le boîtier redémarre sur la build {b}…",
   "No answer from the device for 6 min: check its state in Settings": "Pas de réponse du boîtier depuis 6 min : vérifie son état dans Réglages",
   "Fast": "Rapide",
+  "LED strip: MagicLink connected (firmware {fw})": "Bande LED : MagicLink connecté (firmware {fw})",
+  "LED strip: MagicLink not connected": "Bande LED : MagicLink non connecté",
   "LED sync (MagicLink)": "Synchronisation des LED (MagicLink)",
   "No sync statistics yet (the device reports them every 30 s; original firmware: never).": "Pas encore de statistiques de synchro (le boîtier les envoie toutes les 30 s ; jamais avec le firmware d'origine).",
   "Very sensitive": "Très sensible",

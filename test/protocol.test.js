@@ -89,6 +89,11 @@ test('parsing: presence answer', () => {
   const p = parsePayload('AmbiVision(PRO_2.4.1)');
   assert.equal(p.type, 'PING');
   assert.equal(p.name, 'PRO_2.4.1');
+  assert.equal(p.magicLink, null);
+  const on = parsePayload('AmbiVision(ambivision) MagicLink(1234v18)\n');
+  assert.equal(on.name, 'ambivision');
+  assert.deepEqual(on.magicLink, { connected: true, id: 1234, firmware: 18 });
+  assert.deepEqual(parsePayload('AmbiVision(ambivision) MagicLink not found\n').magicLink, { connected: false });
 });
 
 test('parsing: settings sent back by the device', () => {

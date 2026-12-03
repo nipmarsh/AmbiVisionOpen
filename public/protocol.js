@@ -295,7 +295,12 @@ export function parsePayload(text) {
   const state = {};
   const pingMatch = text.match(/AmbiVision\(([\w.]+)\)/);
   if (pingMatch) {
-    return { type: 'PING', name: pingMatch[1], state, raw: text };
+    // The ping answer also tells whether the strip controller is joined: "MagicLink(<id>v<firmware>)"
+    // or "MagicLink not found" (original firmware and ours)
+    const ml = text.match(/MagicLink\((\d+)v(\d+)\)/);
+    const magicLink = ml ? { connected: true, id: +ml[1], firmware: +ml[2] }
+      : /MagicLink not found/.test(text) ? { connected: false } : null;
+    return { type: 'PING', name: pingMatch[1], magicLink, state, raw: text };
   }
 
   const modes = text.match(/CURRENT_MODES=(\d)(\d)(\d)(\d)/);

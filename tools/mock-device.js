@@ -174,7 +174,7 @@ function undoCameraCalib() {
 }
 
 function handle(text, reply) {
-  if (text.startsWith(PING)) return reply(`AmbiVision(${NAME})`);
+  if (text.startsWith(PING)) return reply(`AmbiVision(${NAME}) MagicLink(1234v18)\n`);
   if (!text.startsWith(PREFIX)) return;
   const body = text.slice(PREFIX.length);
   const cmd = Number(body[0]);

@@ -180,6 +180,9 @@ body.off .power svg { stroke: var(--muted); }
 .device { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-radius: 12px; background: #10131d; border: 1px solid var(--line); cursor: pointer; }
 .device.active { border-color: rgb(var(--live)); }
 .device small { color: var(--muted); display: block; }
+.device small.link::before { content: '● '; }
+.device small.link.ok::before { color: #3ecf8e; }
+.device small.link.ko::before { color: #ff6b6b; }
 .empty { color: var(--muted); font-size: 14px; }
 .steps { color: var(--muted); padding-left: 20px; margin: 0 0 6px; }
 .steps li { margin: 4px 0; }

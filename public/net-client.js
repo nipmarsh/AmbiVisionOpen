@@ -338,7 +338,7 @@ export class NetClient extends Emitter {
       // The same device at another address (it left its access point for the home Wi-Fi, or got a new
       // DHCP lease): the old entry is dropped, so the list does not show it twice
       for (const [ip, d] of this.devices) if (ip !== from && d.name === parsed.name) this.devices.delete(ip);
-      this.devices.set(from, { ip: from, name: parsed.name, lastSeen: Date.now() });
+      this.devices.set(from, { ip: from, name: parsed.name, magicLink: parsed.magicLink, lastSeen: Date.now() });
       if (!known) {
         this.log('info', `Device found: ${parsed.name} @ ${from}`);
         this.autoSelect();
