@@ -4,7 +4,7 @@
 // /api/... calls and event stream as server/index.js, so app.js runs unchanged.
 // Loaded before app.js (mobile/prepare.js inserts it in index.html).
 import { registerPlugin } from './capacitor-core.js';
-import { build, frame } from './protocol.js';
+import { build, AP_ADDRESS } from './protocol.js';
 import { NetClient } from './net-client.js';
 
 const AmbiNet = registerPlugin('AmbiNet');
@@ -34,12 +34,13 @@ class MobileClient extends NetClient {
     });
   }
   async sendWifi(ssid, password) {
-    const r = await super.sendWifi(ssid, password); // UDP
-    const text = frame(build.connectionProp(ssid, password));
+    const { text, sealed } = await this.wifiFrame(ssid, password);
+    this.udpSend(text, AP_ADDRESS);
+    const how = sealed ? 'Sent encrypted' : 'Sent';
     try {
-      await AmbiNet.tcpSend({ host: '10.42.0.1', port: this.port, data: toB64(text), timeout: 4000 });
-      return { ok: true, msg: 'Sent' };
-    } catch (e) { return { ...r, msg: `TCP: ${e.message} (UDP sent anyway)` }; }
+      await AmbiNet.tcpSend({ host: AP_ADDRESS, port: this.port, data: toB64(text), timeout: 4000 });
+      return { ok: true, sealed, msg: how };
+    } catch (e) { return { ok: true, sealed, msg: `${how} over UDP (TCP: ${e.message})` }; }
   }
 }
 

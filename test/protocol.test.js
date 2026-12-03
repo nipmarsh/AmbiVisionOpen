@@ -167,3 +167,31 @@ test('Firmware calibration: CALIBRATE= sent, CALIBRATION= read back', () => {
   const { state } = parsePayload('4 CALIBRATION= a{1} s{camera} {40} c{0}\n');
   assert.deepEqual(state.calibration, { active: true, step: 'camera', pct: 40, code: 0, waiting: false });
 });
+
+test('sealed Wi-Fi credentials: WIFI_SEAL parsed, CONNECTION_SEALED built, firmware vector reproduced', async () => {
+  const { sealWifi } = await import('../public/seal.js');
+  const key = '59c3c610fb7bfa60ec863811d1035b4633f9f1a3492a87272371ee6fd4d28c39';
+  assert.equal(parsePayload(`4 SSH_PASSWORD_SET= {0}\n WIFI_SEAL= {${key.toUpperCase()}}\n`).state.wifiSeal, key);
+  assert.equal(parsePayload('4 WIFI_SEAL= {abc}\n').state.wifiSeal, undefined);
+  // same vector as firmware/tests/test_seal.cpp (fixed remote key and IV)
+  const priv = Buffer.from('302e020100300506032b656e04220420' + '20f1e2d3c4b5a6978877665544332211ffeeddccbbaa99887766554433221140', 'hex');
+  const r = await sealWifi(key, 'Livebox-é', 'mot de passe très secret', { priv, iv: new Uint8Array(12).fill(9) });
+  assert.equal(r.pub, '3394c52a3cacca832d9f6daee3e186f7a196ac1049b3e75daeffa8f99bd8550b');
+  assert.equal(r.data, '3e9a88916c1a236cf189286b1b2c1cba95ab42978759c9473bc906bd51666ac926cbc586650ee0a58118912545b7176826e7a7be');
+  assert.equal(build.connectionSealed(r), `4 CONNECTION_SEALED={${r.pub}}{${r.iv}}{${r.data}} \n`);
+  // random keys: two seals of the same credentials differ
+  const a = await sealWifi(key, 'x', 'y'), b = await sealWifi(key, 'x', 'y');
+  assert.notEqual(a.data, b.data);
+  await assert.rejects(sealWifi('nope', 'x', 'y'));
+  await assert.rejects(sealWifi(key, 'S'.repeat(33), 'y'));
+});
+
+test('NetClient: a device that moves to another address is listed once', async () => {
+  const { NetClient } = await import('../public/net-client.js');
+  class C extends NetClient { udpSend() {} interfaces() { return []; } }
+  const c = new C({ ip: '10.42.0.1' });
+  c.onMessage('AmbiVision(eec995_V.36L)', '10.42.0.1', 'udp');
+  c.onMessage('AmbiVision(other_V.36L)', '192.168.1.7', 'udp');
+  c.onMessage('AmbiVision(eec995_V.36L)', '192.168.1.2', 'udp');
+  assert.deepEqual([...c.devices.keys()].sort(), ['192.168.1.2', '192.168.1.7']);
+});

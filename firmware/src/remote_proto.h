@@ -81,6 +81,10 @@ struct Changes {
                                            // is enough: the MagicLink decides about reopening itself)
     bool misc = false;                     // other saved settings (MOOD_SPEED, SCREEN_TYPE, NETWORK_PING...)
     std::string ssid, password;            // CONNECTION_PROP
+    // CONNECTION_SEALED={remotePub}{iv}{data} (hex): Wi-Fi credentials sealed for the device key (seal.h),
+    // opened by App
+    bool sealedNetwork = false;
+    std::string sealedPub, sealedIv, sealedData;
     std::string timezone;                  // SET_TIMEZONE (nom IANA)
     std::string date, clock;               // SET_CURRENT_TIME / SET_CLOCK
     // SSH_PASSWORD={new} or SSH_PASSWORD={new}{old}: password of lufa (format already validated). Never
@@ -146,6 +150,7 @@ struct Runtime {
     std::string updateState;   // "up to date", "downloading 101", error...
     int irProgramming = 0;     // presses left during IR learning (6..1), 0 otherwise
     bool sshPasswordSet = false; // an SSH password was set through SSH_PASSWORD (marker, not the secret)
+    std::string wifiSeal;        // device public key for CONNECTION_SEALED (64 hex): "WIFI_SEAL= {…}"
     // MagicLink sync diagnostics (MagicLink::stats(), last ~30 s period), rounded integers:
     // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{packetPause}" if syncValid (the 4th field, the former auto
     // pacing level, stays 0: original pacing only, format unchanged)

@@ -72,7 +72,16 @@ and debug (D: every received command key, never values) appear with `DEBUG_LOG={
 `DEBUG_OUTPUTS_ON_NOW` (until reboot) or `AMBI_DEBUG=1`.
 
 **Setup access point**: with no saved Wi-Fi, or no connection 90 s after boot, the box opens the
-open network `ambivisionpro` (10.42.0.1) for 10 minutes, then goes back to normal reconnection.
+open network `ambivisionpro` (10.42.0.1). With no saved network it stays open; otherwise it closes
+after 10 minutes, NetworkManager retries the saved networks, and it reopens 90 s later if still not
+connected. The radio cannot be access point and client at once: on new credentials the box closes the
+access point, rescans, connects, and reopens the access point if that fails. Wi-Fi requests are handled
+one at a time (the remote sends each over UDP and TCP: the twin is ignored).
+
+**Sealed credentials**: the access point is open, so the remote seals the Wi-Fi name and password for
+the box (`src/seal.*`, `public/seal.js`): X25519 with a key pair renewed at each start, HKDF-SHA256,
+AES-256-GCM. This protects against listening on the open network, not against an active impostor.
+Plain `CONNECTION_PROP` stays accepted (original app).
 
 **Factory reset** (`SET_DEFAULT`) erases all settings (LEDs, corners, calibration, MagicLink, IR
 codes, Hue pairing), saved Wi-Fi connections and the SSH password, then opens the setup access point.
@@ -99,13 +108,15 @@ calibration keys):
 | `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in % |
 | `SSH_ENABLED={0/1}` | sshd running or stopped |
 | `SSH_PASSWORD={new}` / `SSH_PASSWORD={new}{old}` | first password for `lufa` (only if none was set this way), then changes, checked against `/etc/shadow` by `ambi-ssh-password` (root). 8–64 printable ASCII characters, no spaces or braces; never stored, logged or echoed. After 3 failures, refused for 5 min |
+| `CONNECTION_SEALED={pub}{iv}{data}` | Wi-Fi credentials sealed for `WIFI_SEAL` (hex: remote X25519 key, 12-byte IV, AES-256-GCM ciphertext + tag of `ssid \0 password`) |
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
-The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret), `UPDATE_URL`,
+The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret), `WIFI_SEAL` (X25519
+public key for `CONNECTION_SEALED`), `UPDATE_URL`,
 `UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `DEBUG_LOG= {saved} a{active}`,
 `SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
 `IR_PROGRAMMING`, `VERSION`.

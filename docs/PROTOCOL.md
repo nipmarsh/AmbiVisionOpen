@@ -64,6 +64,7 @@ The client binds a random local port; the box replies to the source port.
 | ` PROGRAM_REMOTE_START\n` | learn an IR remote |
 | ` NETWORK_PING= n{0/1} i{0/1} \n` | |
 | ` CONNECTION_PROP={ssid}{password} \n` | sent over UDP **and** TCP to 10.42.0.1 |
+| ` CONNECTION_SEALED={pub}{iv}{data} \n` | AmbiVision Open: the same, encrypted for the box key `WIFI_SEAL` (see `firmware/README.md`) |
 | ` SET_CURRENT_TIME={YYYY-M-D} \n SET_CLOCK={H:M} \n` | reply to `NEED_SYSTEM_TIME` |
 | ` HUE_ENABLED={0/1}\n`, ` HUE_BRIGHT_VAL= {x*100}`, ` HUE_DEAD_VAL= {x*145}`, ` HUE_SMOOTHING_VAL= {x*20}` | enabling starts pairing: press the bridge button |
 | `HUE_LIGHTS=h{name}{id}{start}{end}{x×1000}{y×1000}\n…` (**no space** after the `4`) | one line per light; start/end = 5 % segment of the perimeter, from the angle around the screen centre |

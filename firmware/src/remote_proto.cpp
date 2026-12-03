@@ -383,6 +383,11 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         else if (k == "CONNECTION_PROP") {
             if (e.groups.size() >= 2 && !e.groups[0].value.empty()) { ch.ssid = e.groups[0].value; ch.password = e.groups[1].value; ch.network = true; }
             else ch.ignored.push_back(k + " (SSID manquant)");
+        } else if (k == "CONNECTION_SEALED") {
+            if (e.groups.size() >= 3) {
+                ch.sealedPub = e.groups[0].value; ch.sealedIv = e.groups[1].value; ch.sealedData = e.groups[2].value;
+                ch.sealedNetwork = true;
+            } else ch.ignored.push_back(k + " (3 groups expected)");
         } else if (k == "SET_CURRENT_TIME") { if (!e.groups.empty()) ch.date = e.groups[0].value; }
         else if (k == "SET_CLOCK") { if (!e.groups.empty()) ch.clock = e.groups[0].value; }
         else if (k == "SET_TIMEZONE") { if (!e.groups.empty()) ch.timezone = e.groups[0].value; }
@@ -539,6 +544,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (!rt.version.empty()) o << " VERSION= {" << clean(rt.version) << "}\n";
     o << " SSH_ENABLED= {" << b(c.sshEnabled) << "}\n";
     o << " SSH_PASSWORD_SET= {" << b(rt.sshPasswordSet) << "}\n";
+    if (!rt.wifiSeal.empty()) o << " WIFI_SEAL= {" << clean(rt.wifiSeal) << "}\n";
     o << " UPDATE_URL= {" << clean(c.updateUrl) << "}\n";
     if (!rt.updateState.empty()) o << " UPDATE_STATE= {" << clean(rt.updateState) << "}\n";
     o << " MAGIC_LINK_WIFI= {" << c.magicLinkStartupMode << "}\n";

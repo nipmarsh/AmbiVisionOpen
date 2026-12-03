@@ -176,6 +176,8 @@ export const build = {
     return settings(` SSH_PASSWORD={${pw}}${old ? `{${old}}` : ''} \n`);
   },
   connectionProp: (ssid, password) => settings(` CONNECTION_PROP={${cleanNetText(ssid)}}{${cleanNetText(password)}} \n`),
+  // Credentials sealed for the device key WIFI_SEAL (public/seal.js): three hex groups
+  connectionSealed: ({ pub, iv, data }) => settings(` CONNECTION_SEALED={${pub}}{${iv}}{${data}} \n`),
   setDate: (d = new Date()) => settings(` SET_CURRENT_TIME={${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}} \n`),
   // d: Date, or text/number (the date arrives JSON-serialised when it goes through the server)
   setDateAndClock: (d0 = new Date(), tz = '', d = new Date(d0)) =>
@@ -388,6 +390,7 @@ export function parsePayload(text) {
   get('DEBUG_LOG=', (n) => { state.debugLog = { enabled: !!n[0], active: !!(n[1] ?? n[0]) }; });
   get('SSH_ENABLED=', (n) => { (state.ssh ??= {}).enabled = !!n[0]; });
   get('SSH_PASSWORD_SET=', (n) => { (state.ssh ??= {}).passwordSet = !!n[0]; });
+  { const l = lineOf(text, 'WIFI_SEAL='); const m = l && l.match(/\{([0-9a-f]{64})\}/i); if (m) state.wifiSeal = m[1].toLowerCase(); }
   get('FIRMWARE_AUTO_UPDATE=', (n) => { state.updateAutomatically = !!n[0]; });
   get('SCREEN_TYPE=', (n) => { state.screenType = SCREEN_TYPES[n[0]] ?? 'not_specified'; });
   get('HUE_ENABLED=', (n) => { (state.hue ??= {}).enabled = !!n[0]; });

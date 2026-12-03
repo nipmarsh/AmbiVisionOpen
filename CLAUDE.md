@@ -92,8 +92,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 (core, imgproc, imgcodecs) and uses NEON.
 
 **Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
-`remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit` and
-`hue_state`. Keep new algorithms in this form whenever possible.
+`remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit`,
+`hue_state` and `seal`. Keep new algorithms in this form whenever possible.
 
 **Threads and ownership**:
 - `App` (`app.cpp`): main `core::Loop`, the 45457 server, and the glue between the modules (MagicLink,
@@ -189,7 +189,11 @@ The image is the official Armbian image plus:
 
 Images contain **no secrets**. Wi-Fi credentials and SSH keys only come from environment variables at
 build time, and SSH passwords are set from the remote (`SSH_PASSWORD`). With no known Wi-Fi, the box
-opens the open setup access point `ambivisionpro` (10.42.0.1).
+opens the open setup access point `ambivisionpro` (10.42.0.1). The radio cannot be access point and client at once, so a Wi-Fi
+request closes the access point, rescans, connects, and reopens it on failure (`App::joinWifi`, one
+attempt at a time: the remote sends every request over both UDP and TCP). Credentials travel sealed
+(`CONNECTION_SEALED`, X25519 + HKDF + AES-256-GCM: `src/seal.*` and `public/seal.js` must stay in step;
+`tests/test_seal.cpp` and `test/protocol.test.js` share one vector).
 
 ## Rules and pitfalls
 

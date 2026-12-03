@@ -3,7 +3,7 @@ CXX ?= c++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
 SRC := ../src
 
-all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal
 	./test_effects
 	./test_magiclink
 	./test_remote
@@ -14,6 +14,7 @@ all: test_effects test_magiclink test_remote test_audio test_calib test_activity
 	./test_lens
 	./test_calib_auto
 	./test_lens_fit
+	./test_seal
 
 test_magiclink: test_magiclink.cpp $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/curves_tables.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_magiclink.cpp $(SRC)/magiclink_proto.cpp
@@ -45,8 +46,11 @@ test_calib_auto: test_calib_auto.cpp $(SRC)/calib_auto.cpp $(SRC)/calib_auto.h c
 test_lens_fit: test_lens_fit.cpp $(SRC)/lens_fit.cpp $(SRC)/lens_fit.h $(SRC)/lens.h check.h
 	$(CXX) $(CXXFLAGS) -O2 -o $@ test_lens_fit.cpp $(SRC)/lens_fit.cpp
 
+test_seal: test_seal.cpp $(SRC)/seal.cpp $(SRC)/seal.h $(SRC)/core/sha256.cpp check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_seal.cpp $(SRC)/seal.cpp $(SRC)/core/sha256.cpp
+
 clean:
-	rm -f test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+	rm -f test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_effects
 
 .PHONY: all clean
 

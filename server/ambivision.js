@@ -79,16 +79,16 @@ export class AmbiVisionClient extends NetClient {
   tcpWrite(text) { this.ensureTcp().write(text, 'latin1'); }
 
   /** Wi-Fi setup: sent over UDP AND TCP to 10.42.0.1 (the device's access point). */
-  sendWifi(ssid, password) {
-    const text = frame(build.connectionProp(ssid, password));
-    this.log('tx', text.replace(/\}\{.*\}/, '}{••••••}'));
+  async sendWifi(ssid, password) {
+    const { text, sealed } = await this.wifiFrame(ssid, password);
     this.udpSend(text, AP_ADDRESS);
+    const how = sealed ? 'Sent encrypted' : 'Sent';
     return new Promise((resolve) => {
       const s = net.createConnection({ host: AP_ADDRESS, port: this.port });
-      const done = (ok, msg) => { s.destroy(); resolve({ ok, msg }); };
-      s.setTimeout(4000, () => done(false, 'TCP timeout (UDP sent anyway)'));
-      s.on('connect', () => { s.write(text, 'latin1'); setTimeout(() => done(true, 'Sent'), 300); });
-      s.on('error', (e) => done(false, `TCP: ${e.message} (UDP sent anyway)`));
+      const done = (ok, msg) => { s.destroy(); resolve({ ok, sealed, msg }); };
+      s.setTimeout(4000, () => done(false, `${how} over UDP (TCP timeout)`));
+      s.on('connect', () => { s.write(text, 'latin1'); setTimeout(() => done(true, how), 300); });
+      s.on('error', (e) => done(false, `${how} over UDP (TCP: ${e.message})`));
     });
   }
 }

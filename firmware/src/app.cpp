@@ -5,6 +5,8 @@
 #include "ir.h"
 #include "log.h"
 #include "magiclink.h"
+#include "seal.h"
+#include "core/sha256.h"
 #include "settings_store.h"
 #include "system.h"
 #include "updater.h"
@@ -13,6 +15,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <sys/random.h>
 #include <sys/socket.h>
 
 static constexpr char VERSION[] = "36L"; // reported version (L = open firmware, build Updater::BUILD)
@@ -36,6 +39,7 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     const std::string envDebug = sys::env("AMBI_DEBUG"); // same rule as ambilog::init
     envDebug_ = !envDebug.empty() && envDebug[0] != '0';
     sshPasswordSet_ = sys::fileExists(sshPasswordMarker());
+    renewSealKey();
     audio_.reset(new AudioInput([this](const afx::Frame &f) { engine_->setAudio(f); }, loop));
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(2000); // grouped settings: one slider move = a single write
@@ -196,6 +200,60 @@ void App::setupHotspotIfNeeded(bool force)
     });
 }
 
+void App::joinWifi(const std::string &ssid, const std::string &pw)
+{
+    // The remote sends the same request over UDP and TCP: a second identical one within 30 s is ignored
+    core::Sha256 h;
+    h.update(ssid);
+    h.update("\0", 1);
+    h.update(pw);
+    const std::string id = h.digest();
+    const int64_t now = nowMs();
+    if (id == lastJoinId_ && now - lastJoinMs_ < 30000) return;
+    lastJoinId_ = id;
+    lastJoinMs_ = now;
+    // One attempt at a time: two nmcli sequences in parallel cancelled each other (seen on the device: codes 4
+    // and 1). A request arriving during an attempt replaces any waiting one and runs right after.
+    if (joinBusy_) {
+        pendingJoin_ = {ssid, pw};
+        hasPendingJoin_ = true;
+        return;
+    }
+    joinBusy_ = true;
+    std::weak_ptr<bool> alive = alive_;
+    const unsigned gen = ++hotspotGen_; // the access point's 10 min timer no longer applies
+    // After the "Ok" answer. The access point closes first (the radio cannot do both); if the network is not
+    // joined (wrong password, out of range), it reopens so the remote can try again.
+    loop_->after(200, [this, alive, gen, ssid, pw]() {
+        sys::connectWifi(ssid, pw, [this, alive, gen](bool ok) {
+            const auto a = alive.lock();
+            if (!a || !*a) return;
+            joinBusy_ = false;
+            if (hasPendingJoin_) {
+                hasPendingJoin_ = false;
+                auto next = std::move(pendingJoin_);
+                lastJoinId_.clear(); // the waiting request is not a duplicate of the one that just ended
+                joinWifi(next.first, next.second);
+                std::fill(next.second.begin(), next.second.end(), '\0');
+                return;
+            }
+            if (ok || gen != hotspotGen_) return;
+            setupHotspotIfNeeded(true);
+        });
+    });
+}
+
+void App::renewSealKey()
+{
+    size_t got = 0;
+    while (got < sizeof sealPriv_) {
+        const ssize_t n = getrandom(sealPriv_ + got, sizeof sealPriv_ - got, 0);
+        if (n <= 0) { loge("Wi-Fi: no random source, sealed credentials unavailable"); std::fill(std::begin(sealPub_), std::end(sealPub_), 0); return; }
+        got += size_t(n);
+    }
+    seal::x25519Base(sealPub_, sealPriv_);
+}
+
 rp::Runtime App::runtime() const
 {
     rp::Runtime rt;
@@ -214,6 +272,7 @@ rp::Runtime App::runtime() const
     rt.updateState = updater_->state();
     rt.irProgramming = irProgramming_;
     rt.sshPasswordSet = sshPasswordSet_;
+    if (std::any_of(std::begin(sealPub_), std::end(sealPub_), [](uint8_t v) { return v != 0; })) rt.wifiSeal = seal::toHex(sealPub_, 32);
     // MagicLink sync (last ~30 s period; zeros before the first period)
     const MagicLink::Stats st = link_->stats();
     rt.syncValid = true;
@@ -754,19 +813,16 @@ void App::handle(const std::string &command, const Reply &reply)
             loop_->after(3000, [this]() { setupHotspotIfNeeded(true); });
             logi("factory reset: everything back to defaults");
         }
-        if (ch.network) {
-            const std::string ssid = ch.ssid, pw = ch.password;
-            std::weak_ptr<bool> alive = alive_;
-            const unsigned gen = ++hotspotGen_; // the access point's 10 min timer no longer applies
-            // After the "Ok" answer. The access point closes first (the radio cannot do both); if the network
-            // is not joined (wrong password, out of range), it reopens so the remote can try again.
-            loop_->after(200, [this, alive, gen, ssid, pw]() {
-                sys::connectWifi(ssid, pw, [this, alive, gen](bool ok) {
-                    const auto a = alive.lock();
-                    if (!a || !*a || ok || gen != hotspotGen_) return;
-                    setupHotspotIfNeeded(true);
-                });
-            });
+        if (ch.network) joinWifi(ch.ssid, ch.password);
+        if (ch.sealedNetwork) {
+            std::string ssid, pw;
+            if (seal::open(sealPriv_, sealPub_, ch.sealedPub, ch.sealedIv, ch.sealedData, ssid, pw)) {
+                logi("Wi-Fi: sealed credentials received for \"%s\"", ssid.c_str());
+                joinWifi(ssid, pw);
+            } else {
+                logw("Wi-Fi: sealed credentials refused (other device key, or damaged)");
+            }
+            std::fill(pw.begin(), pw.end(), '\0');
         }
         if (!ch.timezone.empty()) { sys::setTimezone(ch.timezone); timezone_ = ch.timezone; }
         if (!ch.date.empty()) sys::setDateTime(ch.date, ch.clock);

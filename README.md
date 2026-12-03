@@ -31,7 +31,7 @@ that still runs the original firmware (with fewer features).
 | Standby | brightness thresholds | moving-picture detection whose threshold adapts to the camera noise of the room (no wake-ups from sun, clouds, dawn or dusk); live gauge in the remote |
 | Dark scenes | | adjustable brightening over the camera's real gain range, residual white, no red drift from the LEDs' own reflection on the screen |
 | Philips Hue | broken pairing | guided pairing, light placement, light state restored after sync |
-| Setup | | runs from a microSD or installs on the eMMC (with a backup of the original system); Wi-Fi access point for 10 min when unconfigured; full factory reset |
+| Setup | | runs from a microSD or installs on the eMMC (with a backup of the original system); Wi-Fi access point when unconfigured, Wi-Fi password sent encrypted; full factory reset |
 | Maintenance | | SSH (password chosen in the remote), signed updates with automatic rollback |
 
 ## Contents
@@ -199,15 +199,19 @@ The microSD slot is inside the camera unit:
 2. The green front LED means the firmware is running; red means a problem (see §9).
 3. **If you pre-configured Wi-Fi**, the box joins your network: go to §5.
 4. **Otherwise**, about 90 s after boot the box opens an open Wi-Fi network named
-   **`ambivisionpro`** for **10 minutes**:
+   **`ambivisionpro`**:
    - connect the computer that will run the web remote to `ambivisionpro`;
    - start the remote (§5) with `AMBI_IP=10.42.0.1 npm start`;
    - in *Settings → Connection → Set up the device Wi-Fi*, enter your 2.4 GHz network name and
      password, then *Send to the device*;
-   - reconnect your computer to your home network; the box joins it within a minute.
+   - reconnect your computer to your home network; the box joins it within a minute or two.
 
-   The same access point comes back after a factory reset, or whenever the box cannot reach a known
-   network 90 s after boot. Power-cycle the box to get another 10 minutes.
+   The network name and password are **encrypted** before they are sent (`ambivisionpro` itself is
+   open, so anyone nearby could otherwise read them); the result line says *Sent encrypted*.
+   If the box cannot join your network (wrong password, 5 GHz-only network), `ambivisionpro` comes
+   back so you can try again. With no saved network it stays open; otherwise it closes after 10
+   minutes and the box retries your network. It also comes back after a factory reset, or whenever
+   the box cannot reach a known network 90 s after boot.
 
 ## 5. Get the remote
 
@@ -384,7 +388,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | Symptom | What to check |
 |---|---|
 | The remote does not find the box | same network? Try `AMBI_IP=<IP>`; find the IP in your router's client list (host name `ambivision`) |
-| No `ambivisionpro` network | wait 90 s after boot; it stays 10 min only, then power-cycle the box |
+| No `ambivisionpro` network | wait 90 s after boot; if a network is saved, it closes after 10 min: power-cycle the box |
 | Red front LED | something is missing (camera, MagicLink…): look at *Console & log*, or SSH + `sudo ambi-hwcheck.sh` |
 | LEDs stay off | Bluetooth link to the MagicLink (MagicLink powered? in range?); mode not *Off*; brightness above 0; standby after a still picture is normal |
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |

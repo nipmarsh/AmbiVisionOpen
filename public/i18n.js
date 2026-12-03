@@ -267,6 +267,8 @@ const FR = {
   "Send to the device": "Envoyer au boîtier",
   "Send to the device (10.42.0.1)": "Envoyer au boîtier (10.42.0.1)",
   "Sent": "Envoyé",
+  "Sent encrypted": "Envoyé chiffré",
+  "Sent unencrypted (the device or this app does not support encryption)": "Envoyé en clair (le boîtier ou cette appli ne gère pas le chiffrement)",
   "Server unreachable": "Serveur injoignable",
   "Set the password": "Définir le mot de passe",
   "Set the time": "Régler l'heure",

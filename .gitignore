@@ -32,3 +32,4 @@ dist/
 # Private working notes (personal context, never published)
 CLAUDE.local.md
 .local/
+firmware/tests/test_seal

@@ -12,6 +12,6 @@ docker run --rm --platform linux/arm/v7 -v "$T:/t:ro" -v "$ROOT/firmware/build:/
     set -e
     grep PRETTY_NAME /etc/os-release
     /t/test_magiclink && /t/test_remote && /t/test_audio
-    /t/test_core_portable && /t/test_core_linux && /t/test_hue
+    /t/test_core_portable && /t/test_core_linux && /t/test_hue && /t/test_seal
     /t/test_ledmapper && /t/test_screen
     '"$([ "${1:-}" = bench ] && echo '/t/bench_capture 50')"

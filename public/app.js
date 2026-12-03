@@ -1003,7 +1003,8 @@ $('#sendWifi').addEventListener('click', async () => {
   if (password.length < 4) return toast(t('Password too short'));
   try {
     const r = await api('/api/wifi', { ssid, password });
-    $('#wifiResult').textContent = t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg: r.msg });
+    const msg = r.sealed ? t('Sent encrypted') : t('Sent unencrypted (the device or this app does not support encryption)');
+    $('#wifiResult').textContent = t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg });
   } catch (e) { toast(e.message); }
 });
 

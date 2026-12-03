@@ -21,7 +21,7 @@ LDLIBS  := -L$(SYSROOT)/lib $(OPENCV_LIBS) -L$(SYSROOT)/lib -ljpeg -lasound -lpt
 B := build
 SRC := main.cpp app.cpp engine.cpp camera.cpp ledmapper.cpp effects.cpp magiclink.cpp magiclink_proto.cpp \
        remote_proto.cpp settings_store.cpp hue.cpp system.cpp log.cpp screenfinder.cpp audio_fx.cpp audio_input.cpp \
-       ir.cpp updater.cpp calib.cpp calib_auto.cpp lens_fit.cpp activity.cpp hue_state.cpp \
+       ir.cpp updater.cpp calib.cpp calib_auto.cpp lens_fit.cpp activity.cpp hue_state.cpp seal.cpp \
        core/loop.cpp core/net.cpp core/http.cpp core/process.cpp core/ini.cpp core/json.cpp core/sha256.cpp core/audio.cpp
 OBJ := $(addprefix $(B)/obj/,$(SRC:.cpp=.o))
 
@@ -43,7 +43,7 @@ $(B)/ambivision: $(B)/ambivision.debug
 # Target tests (OpenCV and core); run in armhf containers by tools/test-firmware.sh
 T := $(B)/tests
 TESTS := $(T)/test_ledmapper $(T)/test_screen $(T)/bench_capture $(T)/test_core_linux $(T)/test_core_portable \
-         $(T)/test_magiclink $(T)/test_remote $(T)/test_audio $(T)/test_hue
+         $(T)/test_magiclink $(T)/test_remote $(T)/test_audio $(T)/test_hue $(T)/test_seal
 tests-cross: $(TESTS)
 
 $(T)/test_ledmapper: tests/test_ledmapper.cpp $(B)/obj/ledmapper.o $(B)/obj/effects.o $(B)/obj/log.o
@@ -64,6 +64,9 @@ $(T)/test_core_portable: tests/core/test_portable.cpp $(addprefix $(B)/obj/core/
 $(T)/test_magiclink: tests/test_magiclink.cpp $(B)/obj/magiclink_proto.o
 	@mkdir -p $(T)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^
+$(T)/test_seal: tests/test_seal.cpp $(B)/obj/seal.o $(B)/obj/core/sha256.o
+	@mkdir -p $(T)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 $(T)/test_remote: tests/test_remote.cpp $(B)/obj/remote_proto.o
 	@mkdir -p $(T)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^

@@ -7,9 +7,11 @@
 //   interfaces()         [{ address, netmask }] of the local IPv4 interfaces (non-internal)
 // and may override tcpWrite(text) (TCP transport) and sendWifi(ssid, password).
 import { PORT, PING, AP_ADDRESS, frame, parsePayload, mergeState, build } from './protocol.js';
+import { canSeal, sealWifi } from './seal.js';
 
 const PING_INTERVAL_MS = 5000;
 const OFFLINE_AFTER_MS = 16000;
+const STALE_AFTER_MS = 120000;
 
 export const ipToInt = (s) => s.split('.').reduce((a, o) => ((a << 8) | (Number(o) & 255)) >>> 0, 0) >>> 0;
 export const intToIp = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
@@ -62,6 +64,7 @@ export class NetClient extends Emitter {
     this.transport = opts.transport === 'tcp' ? 'tcp' : 'udp';
     this.extraTargets = opts.extraTargets || [];
     this.devices = new Map(); // ip -> { ip, name, lastSeen }
+    this.sealKeys = new Map(); // ip -> WIFI_SEAL key of the device (sealed Wi-Fi credentials)
     this.ip = opts.ip || null;
     this.state = {};
     this.stateVersion = 0;
@@ -152,6 +155,10 @@ export class NetClient extends Emitter {
   }
 
   keepAlive() {
+    // Devices silent for 2 min leave the list (unplugged, access point closed); the selected one stays
+    const before = this.devices.size;
+    for (const [ip, d] of this.devices) if (ip !== this.ip && Date.now() - d.lastSeen > STALE_AFTER_MS) this.devices.delete(ip);
+    if (this.devices.size !== before) this.emit('status', this.snapshot());
     if (this.online) {
       this.udpSend(PING, this.ip);
       this.onKeepAlive?.();
@@ -204,11 +211,37 @@ export class NetClient extends Emitter {
    * Initial Wi-Fi setup: the phone/PC must be connected to the device's "ambivisionpro" access point.
    * Sent over UDP (TCP as well where the platform supports it: subclasses).
    */
-  async sendWifi(ssid, password) {
+  /**
+   * Wi-Fi setup frame for the device's access point. The access point is open: the credentials are sealed
+   * for the device key (WIFI_SEAL, asked for if not known yet) when the device and this platform support it;
+   * otherwise (original firmware, old WebView) they go in clear, as the original app did.
+   * Returns { text, sealed }.
+   */
+  async wifiFrame(ssid, password) {
+    let key = this.sealKeys.get(AP_ADDRESS) || (this.ip === AP_ADDRESS && this.state.wifiSeal);
+    if (!key) {
+      this.udpSend(frame(build.getAllSettings()), AP_ADDRESS);
+      for (let i = 0; i < 25 && !key; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        key = this.sealKeys.get(AP_ADDRESS);
+      }
+    }
+    if (key && await canSeal()) {
+      const text = frame(build.connectionSealed(await sealWifi(key, ssid, password)));
+      this.log('tx', 'CONNECTION_SEALED (Wi-Fi credentials, encrypted)');
+      return { text, sealed: true };
+    }
+    this.log('info', key ? 'This platform cannot encrypt: Wi-Fi credentials sent in clear'
+      : 'Device without encryption support: Wi-Fi credentials sent in clear');
     const text = frame(build.connectionProp(ssid, password));
     this.log('tx', text.replace(/\}\{.*\}/, '}{••••••}'));
+    return { text, sealed: false };
+  }
+
+  async sendWifi(ssid, password) {
+    const { text, sealed } = await this.wifiFrame(ssid, password);
     this.udpSend(text, AP_ADDRESS);
-    return { ok: true, msg: 'Sent (UDP)' };
+    return { ok: true, sealed, msg: sealed ? 'Sent encrypted (UDP)' : 'Sent (UDP)' };
   }
 
   // --- Reception ----------------------------------------------------------------------------------
@@ -256,8 +289,12 @@ export class NetClient extends Emitter {
     const text = from === this.ip ? this.extractImage(raw) : raw;
     if (!text.trim()) { this.lastSeen = Date.now(); return; }
     const parsed = parsePayload(text);
+    if (parsed.state.wifiSeal) this.sealKeys.set(from, parsed.state.wifiSeal);
     if (parsed.type === 'PING') {
       const known = this.devices.get(from);
+      // The same device at another address (it left its access point for the home Wi-Fi, or got a new
+      // DHCP lease): the old entry is dropped, so the list does not show it twice
+      for (const [ip, d] of this.devices) if (ip !== from && d.name === parsed.name) this.devices.delete(ip);
       this.devices.set(from, { ip: from, name: parsed.name, lastSeen: Date.now() });
       if (!known) {
         this.log('info', `Device found: ${parsed.name} @ ${from}`);
