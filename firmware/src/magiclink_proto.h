@@ -111,11 +111,6 @@ struct LutParams {
     int limit[3] = {255, 255, 255};    // SCALE r g b (ceiling per channel)
 };
 // color24bit && firmware >= 5: 8-bit values; otherwise 5-bit values (shifted by 3).
-// Low-level colour balance of the RGB strip (8-bit controllers, RGB only), applied in buildLuts: channel 0..2,
-// value 0..255 actually driven. See magiclink_proto.cpp.
-constexpr int kLowLevelTop = 24, kLowLevelBottom = 8;
-constexpr float kLowLevelMin = 0.75f;
-int lowLevelBalance(int channel, int v);
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw);
 // Extension: gain per side and per channel (%) applied to the tables; rounded, clamped to [0, maxv]
 // (maxv = 255 for 8-bit tables, 31 for 5-bit tables).

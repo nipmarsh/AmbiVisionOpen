@@ -255,16 +255,6 @@ void SideLuts::identity()
             for (int i = 0; i < 256; ++i) lut[s][c][i] = uint8_t(i);
 }
 
-int lowLevelBalance(int channel, int v)
-{
-    // RGB strip at very low drive levels: green and blue stay brighter than red (grey test on a wall,
-    // 2026-12-03: neutral down to ~24, green/blue clearly ahead at 8-12) -> a dim grey looked violet. Green and
-    // blue are faded linearly from 100 % at level 24 to 75 % at level 8 and below; red and higher levels untouched.
-    if (channel == 0 || v >= kLowLevelTop) return v;
-    const float t = std::max(0.f, float(v - kLowLevelBottom) / float(kLowLevelTop - kLowLevelBottom));
-    return int(float(v) * (kLowLevelMin + (1.f - kLowLevelMin) * t) + 0.5f);
-}
-
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw)
 {
     int lim[3] = {p.limit[0], p.limit[1], p.limit[2]};
@@ -281,7 +271,6 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
                 const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0) * 255.0);
                 int v = std::min(255, int(float(g) * k));
                 v = std::min(v, std::max(0, std::min(255, lim[c])));
-                if (eightBits && !rgbw) v = lowLevelBalance(c, v);
                 out.lut[s][c][i] = uint8_t(eightBits ? v : v >> 3);
             }
     }
