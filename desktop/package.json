@@ -1,6 +1,6 @@
 {
   "name": "ambivision-remote",
-  "productName": "AmbiVision Remote",
+  "productName": "AmbiVision Pro",
   "version": "1.1.0",
   "description": "Desktop app of the AmbiVision Open web remote",
   "author": "Nicolas Maréchal",
@@ -22,8 +22,8 @@
   },
   "build": {
     "appId": "io.github.ambivision-open.remote",
-    "productName": "AmbiVision Remote",
-    "artifactName": "AmbiVision-Remote-${version}-${os}-${arch}.${ext}",
+    "productName": "AmbiVision Pro",
+    "artifactName": "AmbiVision-Pro-${version}-${os}-${arch}.${ext}",
     "files": [
       "main.js",
       "app/**/*",

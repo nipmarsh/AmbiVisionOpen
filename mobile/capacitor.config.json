@@ -1,6 +1,6 @@
 {
   "appId": "io.github.ambivisionopen.remote",
-  "appName": "AmbiVision Remote",
+  "appName": "AmbiVision Pro",
   "webDir": "www",
   "backgroundColor": "#0b0d14",
   "android": { "allowMixedContent": true },

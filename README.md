@@ -196,7 +196,7 @@ The script refuses system disks and non-removable devices.
 
 ### Desktop app (macOS, Windows, Linux)
 
-The easiest way: download **AmbiVision Remote** from the [Releases](../../releases) page and install it
+The easiest way: download **AmbiVision Pro** from the [Releases](../../releases) page and install it
 (`.dmg` for macOS, `.exe` for Windows, `.AppImage` or `.deb` for Linux). It contains the remote and its
 bridge server: open it, it finds the box on its own. While it runs, a phone on the same Wi-Fi can also
 use the remote: *File → Phone address…* shows the address to open.
@@ -210,7 +210,7 @@ each system builds its own: macOS for `.dmg`, Windows for `.exe`). The GitHub wo
 
 ### Phone app (Android, iOS)
 
-**AmbiVision Remote** also exists as a phone app that talks to the box directly over Wi-Fi: no computer
+**AmbiVision Pro** also exists as a phone app that talks to the box directly over Wi-Fi: no computer
 needed. Android: install the `.apk` from the [Releases](../../releases) page (allow installing apps
 from your browser or file manager when asked). iOS: build it with Xcode (below); Apple only allows
 installing apps through the App Store, TestFlight or Xcode.

@@ -43,7 +43,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: AmbiVision-Remote-${{ runner.os }}
+          name: AmbiVision-Pro-${{ runner.os }}
           path: |
             desktop/dist/*.dmg
             desktop/dist/*.exe

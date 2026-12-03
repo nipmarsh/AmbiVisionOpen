@@ -1,4 +1,4 @@
-// AmbiVision Remote — mobile bridge (Android / iOS, Capacitor).
+// AmbiVision Pro — mobile bridge (Android / iOS, Capacitor).
 // On a phone there is no Node server: this module runs the network client (net-client.js) directly in the
 // app, on the native AmbiNet plugin (UDP socket, local interfaces, one-shot TCP), and answers the same
 // /api/... calls and event stream as server/index.js, so app.js runs unchanged.

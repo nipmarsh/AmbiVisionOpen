@@ -1,4 +1,4 @@
-// AmbiVision Remote — desktop app (Electron).
+// AmbiVision Pro — desktop app (Electron).
 // Runs the same bridge server as "npm start" (app/server/index.js: discovery, UDP/TCP 45457, REST + SSE) inside
 // the Electron main process, then shows the web remote in a window. The server also listens on the network,
 // so a phone on the same Wi-Fi can still open http://<this-computer>:<port>.
@@ -34,7 +34,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 480, height: 900, minWidth: 360, minHeight: 600,
     backgroundColor: '#0b0d14',
-    title: 'AmbiVision Remote',
+    title: 'AmbiVision Pro',
     icon: path.join(here, 'build', 'icon.png'),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -72,7 +72,7 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(async () => {
     try { await startServer(); } catch (e) {
-      dialog.showErrorBox('AmbiVision Remote', `The bridge server could not start: ${e.message}`);
+      dialog.showErrorBox('AmbiVision Pro', `The bridge server could not start: ${e.message}`);
       app.quit(); return;
     }
     menu();
