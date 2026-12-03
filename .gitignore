@@ -8,6 +8,7 @@ node_modules/
 
 # Compiled host test binaries (sources stay versioned)
 firmware/tests/test_magiclink
+firmware/tests/test_effects
 firmware/tests/test_remote
 firmware/tests/test_audio
 firmware/tests/test_calib
@@ -27,3 +28,7 @@ backup/
 
 .DS_Store
 dist/
+
+# Private working notes (personal context, never published)
+CLAUDE.local.md
+.local/
