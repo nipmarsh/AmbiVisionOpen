@@ -1,0 +1,13 @@
+# Installs the system on the internal eMMC (installer microSD only, see ambi-emmc-install.sh)
+[Unit]
+Description=AmbiVision - install the system on the eMMC
+After=local-fs.target armbian-resize-filesystem.service systemd-udev-settle.service
+ConditionPathExists=/opt/ambi-emmc/install.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ambi-emmc-install.sh
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

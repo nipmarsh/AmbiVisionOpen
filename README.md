@@ -34,7 +34,7 @@ that still runs the original firmware (with fewer features).
 ## Contents
 
 1. [Requirements](#1-requirements)
-2. [Build the SD card image](#2-build-the-sd-card-image)
+2. [Get the image](#2-get-the-image)
 3. [Write the image to the card](#3-write-the-image-to-the-card)
 4. [First boot and Wi-Fi setup](#4-first-boot-and-wi-fi-setup)
 5. [Run the web remote](#5-run-the-web-remote)
@@ -51,83 +51,98 @@ that still runs the original firmware (with fewer features).
 **Hardware**
 
 - An AmbiVision Pro box (camera unit + MagicLink LED controller + LED strip).
-- A **microSD card**, 4 GB or more (class 10 / A1 recommended) and a card reader.
+- A **microSD card** and a card reader: 4 GB or more to run from the card, **16 GB or more** for the
+  eMMC installer (it keeps a backup of the original system). Class 10 / A1 recommended.
 - A 2.4 GHz Wi-Fi network (the box does not support 5 GHz).
+
+**Two ways to install** — pick one:
+
+| | Run from the microSD | Install on the internal memory (eMMC) |
+|---|---|---|
+| Image | `ambivision-<version>-sd.img.xz` | `ambivision-<version>-emmc-installer.img.xz` |
+| What happens | the box boots the new system from the card | the card backs up the eMMC, copies the new system to it, checks it and powers off |
+| The card | stays in the box | is removed afterwards (keep it: it holds the backup) |
+| Original system | untouched: remove the card to get it back | replaced (backup on the card, see §8) |
+| Best for | trying it out | permanent use |
 
 **Software on your computer**
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Build the image | [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [colima](https://github.com/abiosoft/colima) | [WSL 2](https://learn.microsoft.com/windows/wsl/install) (Ubuntu) + [Docker Desktop](https://www.docker.com/products/docker-desktop/) with WSL integration | Docker Engine |
 | Write the card | `tools/write-sd.sh`, [balenaEtcher](https://etcher.balena.io/) or [Raspberry Pi Imager](https://www.raspberrypi.com/software/) | balenaEtcher or Raspberry Pi Imager | `tools/write-sd.sh`, balenaEtcher or Raspberry Pi Imager |
 | Web remote | [Node.js](https://nodejs.org/) 18+ | Node.js 18+ | Node.js 18+ |
+| Build the image yourself (optional) | [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [colima](https://github.com/abiosoft/colima) | [WSL 2](https://learn.microsoft.com/windows/wsl/install) (Ubuntu) + Docker Desktop with WSL integration | Docker Engine |
 
-You also need `git`, `curl` and `openssl`. They are already installed on macOS and in WSL/Ubuntu.
-On Windows, run every `sh …` command below **inside the WSL terminal**, in a clone of the
-repository that lives in the WSL file system (`~/…`, not `/mnt/c/…`).
+## 2. Get the image
 
-On Apple Silicon with colima, give it some room: `colima start --cpu 4 --memory 6`.
+### 2.1 Download a release (easiest)
+
+From the [Releases](../../releases) page, download the image you chose (`…-sd.img.xz` or
+`…-emmc-installer.img.xz`) and its `.sha256` file. Release images contain **no Wi-Fi and no SSH
+key**: the box opens its setup access point on first boot (§4), and SSH is enabled from the remote.
+
+To use the web remote, also get the source code: `git clone https://github.com/<you>/ambivision-open.git`
+(or *Code → Download ZIP*).
+
+### 2.2 Or build it yourself
+
+The image is built from the **official Armbian image** for the Orange Pi Zero Plus 2 H3 (the board
+inside the camera unit). The script downloads it, checks its SHA-256 and GPG signature, then adds
+the device tree overlays (camera, LEDs, IR, microphone, Bluetooth), the packages the firmware needs
+and the firmware itself. Everything runs in Docker; nothing is installed on your computer.
+
+You also need `git`, `curl`, `openssl` and `xz` (already there on Linux and WSL; on macOS:
+`brew install xz`). On Windows, run every `sh …` command **inside the WSL terminal**, in a clone
+that lives in the WSL file system (`~/…`, not `/mnt/c/…`). On Apple Silicon with colima:
+`colima start --cpu 4 --memory 6`.
 
 ```bash
 git clone https://github.com/<you>/ambivision-open.git
 cd ambivision-open
+sh tools/build-toolchain.sh   # first time only: cross compiler + libraries (~30-60 min, ~/.ambi-toolchain)
 ```
 
-## 2. Build the SD card image
-
-The image is built from the **official Armbian image** for the Orange Pi Zero Plus 2 H3 (the board
-inside the camera unit). The script downloads it, checks its SHA-256 and GPG signature, then adds
-the device tree overlays (camera, LEDs, IR, microphone, Bluetooth), the packages the firmware
-needs and the firmware itself. Everything runs in Docker; nothing is installed on your computer.
-
-### 2.1 Build the firmware (once, then after each change)
+Then build the image you want:
 
 ```bash
-sh tools/build-toolchain.sh   # first time only: cross compiler + libraries (~30-60 min)
-sh tools/build-firmware.sh    # -> firmware/build/ambivision (static ARM binary)
+sh tools/make-armbian-sd.sh sd      # run from the card  -> ~/.ambi-armbian/armbian-ambi.img
 ```
-
-The toolchain goes to `~/.ambi-toolchain` and is reused afterwards.
-
-### 2.2 Build the image
 
 ```bash
-sh tools/make-armbian-sd.sh
+sh tools/make-armbian-sd.sh emmc    # eMMC installer     -> ~/.ambi-armbian/armbian-ambi-emmc-installer.img
 ```
 
-Optional variables, set in front of the command:
+The script builds the firmware first. Optional variables, set in front of the command:
 
 | Variable | Effect |
 |---|---|
-| `AMBI_WIFI_SSID=… AMBI_WIFI_PSK=…` | pre-configures your Wi-Fi (never printed, stored mode 600). Without it, the box opens its setup access point (see §4) |
-| `AMBI_SSH_KEY=~/.ssh/id_ed25519.pub` | authorises your SSH key for user `lufa` (with full sudo). Without it, SSH only works once you have chosen a password in the remote |
-| `AMBI_SETTINGS=path/to/ambivision.ini` | restores a settings backup taken from the box before reflashing (it contains your Hue key: keep it private) |
-| `AMBI_NO_FIRMWARE=1` | image without the firmware (OS only) |
+| `AMBI_WIFI_SSID=… AMBI_WIFI_PSK=…` | pre-configures your Wi-Fi (never printed, stored mode 600). Without it, the box opens its setup access point (§4) |
+| `AMBI_SSH_KEY=~/.ssh/id_ed25519.pub` | authorises your SSH key for user `lufa` (with full sudo). Without it, SSH works once you have chosen a password in the remote |
+| `AMBI_SETTINGS=path/to/settings` | restores a settings file saved from a box (it contains your Hue key: keep it private) |
+| `AMBI_EMMC_NO_BACKUP=1` | (`emmc` only) do not back up the eMMC before replacing it |
+| `AMBI_NO_FIRMWARE=1` | OS only, without the firmware |
 
-Example:
+Example: `AMBI_WIFI_SSID="MyHome" AMBI_WIFI_PSK="secret" sh tools/make-armbian-sd.sh emmc`
 
-```bash
-AMBI_WIFI_SSID="MyHome" AMBI_WIFI_PSK="secret" AMBI_SSH_KEY=~/.ssh/id_ed25519.pub sh tools/make-armbian-sd.sh
-```
+Images built with your Wi-Fi or SSH key are personal: do not share them. `tools/package-release.sh`
+builds both clean images, the signed firmware update and the license notices for a public release
+in `dist/release-<version>/`.
 
-Result: `~/.ambi-armbian/armbian-ambi.img` (about 2 GB). The first run downloads ~300 MB and
-builds a tools container; later runs take a few minutes.
-
-> The first build also creates an update signing key in `~/.ambi-keys/` (see §8). Back it up:
-> boxes flashed with this image only accept updates signed with it.
+> The first build creates an update signing key in `~/.ambi-keys/` (see §8). Back it up: boxes
+> flashed with your images only accept updates signed with it.
 
 ## 3. Write the image to the card
 
-**Everything on the card is erased.**
+**Everything on the card is erased.** `.img.xz` files can be written as they are, no need to unzip.
 
 ### balenaEtcher or Raspberry Pi Imager (macOS, Windows, Linux)
 
-- **balenaEtcher**: *Flash from file* → choose `armbian-ambi.img` → choose the card → *Flash*.
-- **Raspberry Pi Imager**: *Choose OS* → *Use custom* → choose `armbian-ambi.img` → choose the card
-  → *Next* → **No** to OS customisation → *Yes*.
+- **balenaEtcher**: *Flash from file* → choose the image → choose the card → *Flash*.
+- **Raspberry Pi Imager**: *Choose OS* → *Use custom* → choose the image → choose the card →
+  *Next* → **No** to OS customisation → *Yes*.
 
-On Windows, the image is in the WSL file system: open `\\wsl$\Ubuntu\home\<user>\.ambi-armbian\`
-in Explorer, or copy it first: `cp ~/.ambi-armbian/armbian-ambi.img /mnt/c/Users/<user>/Downloads/`.
+On Windows, a self-built image is in the WSL file system: open `\\wsl$\Ubuntu\home\<user>\.ambi-armbian\`
+in Explorer.
 
 ### Command line (macOS and Linux)
 
@@ -137,19 +152,33 @@ lsblk                # Linux: find the card, e.g. /dev/sdb
 ```
 
 ```bash
-sudo sh tools/write-sd.sh disk4       # macOS
+sudo sh tools/write-sd.sh disk4 ~/Downloads/ambivision-1.0-sd.img.xz   # a downloaded release (checks its .sha256)
 ```
 
 ```bash
-sudo sh tools/write-sd.sh /dev/sdb    # Linux
+sudo sh tools/write-sd.sh /dev/sdb emmc   # the eMMC installer you built (or "sd" for the card image)
 ```
 
 The script refuses system disks and non-removable devices.
 
+### Installing on the eMMC
+
+1. Write the **installer** image to a 16 GB+ card, insert it in the unplugged box, power it on.
+2. Both front LEDs blink while it works: first boot (~2 min), backup of the original eMMC, then the
+   copy and its verification — **15 to 30 minutes in all. Do not unplug the box.**
+3. **Green steady, then the box powers off**: done. Remove the card and power the box on again: it
+   now boots from the eMMC, then goes on with §4.
+   **Red steady**: nothing was installed (or the copy failed its check); the log is on the card in
+   `/boot/ambi-emmc-install.log` (readable from any computer only on Linux; otherwise boot the card
+   again and look at it over SSH). The box still boots its previous system without the card.
+4. Keep the card: it holds the backup of the original system (§8). Booted again, an installer card
+   that already did its job does nothing.
+
 ## 4. First boot and Wi-Fi setup
 
-1. Unplug the camera unit, insert the card, plug it back in. The H3 boots from the microSD before
-   the eMMC. The first boot takes about 2 minutes (the card is expanded, SSH host keys are created).
+1. Unplug the camera unit, insert the card (or, after an eMMC install, no card), plug it back in.
+   The H3 boots from the microSD when there is one, else from the eMMC. The first boot takes about
+   2 minutes (the file system is expanded, SSH host keys are created).
 2. The green front LED means the firmware is running; red means a problem (see §9).
 3. **If you pre-configured Wi-Fi**, the box joins your network: go to §5.
 4. **Otherwise**, about 90 s after boot the box opens an open Wi-Fi network named
@@ -278,7 +307,16 @@ sh tools/deploy-firmware.sh <box-IP>
 saved Wi-Fi networks and the SSH password. The box then opens its setup access point (§4), as when
 new. Use it before giving the box away.
 
-**Back to the original system**: power off and remove the card.
+**Back to the original system**: running from the card, power off and remove it. After an eMMC
+install, the original system is in `/home/lufa/emmc-backup/emmc-<date>.img.gz` on the installer card
+(with its `.sha256`). To put it back, boot that card again (it does not reinstall) and, over SSH:
+
+```bash
+sudo sh -c 'gzip -dc ~lufa/emmc-backup/emmc-*.img.gz | dd of=/dev/mmcblk2 bs=4M conv=fsync'
+```
+
+Check the eMMC name first with `lsblk` (the eMMC is the disk with `boot0`/`boot1` partitions, not
+the card). On a Linux computer, the backup file can also be copied from the card directly.
 
 ## 9. Troubleshooting
 

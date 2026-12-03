@@ -23,12 +23,23 @@
 #   AMBI_ARMBIAN_URL=...                  another Armbian image (default: trixie minimal current)
 #   AMBI_SETTINGS=path                    firmware settings file to restore (backup taken on the device
 #                                         before reflashing; contains the Hue key: keep it private)
-# Usage: sh tools/make-armbian-sd.sh   then flash ~/.ambi-armbian/armbian-ambi.img (see README)
+#   AMBI_EMMC_NO_BACKUP=1                 (emmc target) do not back up the current eMMC before installing
+#
+# Usage: sh tools/make-armbian-sd.sh [sd|emmc]
+#   sd   (default)  bootable card: ~/.ambi-armbian/armbian-ambi.img. The box runs from the card; the eMMC is
+#                   never touched (remove the card = original system).
+#   emmc            installer card: ~/.ambi-armbian/armbian-ambi-emmc-installer.img. At boot it backs up the
+#                   eMMC to the card, writes the same system to the eMMC, checks it and powers off; remove
+#                   the card and the box runs from the eMMC. Needs a 16 GB+ card for the backup.
+# Then write the image with balenaEtcher / Raspberry Pi Imager or tools/write-sd.sh (see README).
 set -eu
+TARGET="${1:-sd}"
+case "$TARGET" in sd|emmc) ;; *) echo "usage: sh tools/make-armbian-sd.sh [sd|emmc]"; exit 1;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$HOME/.ambi-armbian"
 DL="$WORK/dl"
 OUT="$WORK/armbian-ambi.img"
+[ "$TARGET" = emmc ] && OUT="$WORK/armbian-ambi-emmc-installer.img"
 # Pinned image: Armbian community 26.11.0-trunk.137, trixie, kernel 6.18.64, minimal
 REL="26.11.0-trunk.137"
 NAME="Armbian_community_${REL}_Orangepizeroplus2-h3_trixie_current_6.18.64_minimal.img.xz"
@@ -95,6 +106,7 @@ if [ "${AMBI_NO_FIRMWARE:-0}" != 1 ]; then
     cp "$HOME/.ambi-keys/update_pub.pem" "$STAGE/runtime/"
 fi
 cp "$ROOT/firmware/scripts/ambi-ssh-password" "$STAGE/"
+[ "$TARGET" = sd ] || cp -R "$ROOT/os/installer" "$STAGE/installer"
 if [ -n "$SETTINGS" ]; then
     (umask 077; cp "$SETTINGS" "$STAGE/settings")
 fi
@@ -110,6 +122,7 @@ fi
 docker run --rm --privileged --platform linux/arm64 \
     -v "$DL:/dl:ro" -v "$STAGE:/stage" -v "$WORK:/w" \
     -e NAME="$NAME" -e GROW_MB="$GROW_MB" -e FPR="$ARMBIAN_KEY_FPR" \
+    -e TARGET="$TARGET" -e NO_BACKUP="${AMBI_EMMC_NO_BACKUP:-0}" \
     "$TOOLS_IMG" sh -eu -c '
 log() { echo "[image] $*"; }
 # GPG signature of the image (Armbian key, enforced fingerprint)
@@ -281,8 +294,52 @@ for d in serial-getty getty; do Q "cat /etc/systemd/system/$d@.service.d/overrid
 log "root autologin on the consoles: removed"
 Q "cat /etc/passwd" | grep "^lufa:" | cut -d: -f1,3,4,6,7 | sed "s/^/    /"
 Q "ls -l /etc/ssh" | grep -q "ssh_host_.*key$" && { log "SSH host keys present in the image?!"; exit 1; } || log "SSH host keys: absent (generated at first boot)"
-cp $IMG /w/armbian-ambi.img
+if [ "$TARGET" = sd ]; then
+    cp $IMG /w/armbian-ambi.img
+    exit 0
+fi
+
+# ---- eMMC installer: the image above becomes the payload written to the eMMC, carried by a second copy
+#      of the same system that runs the installer instead of the firmware
+log "eMMC installer: preparing the payload"
+P=/tmp/payload.img
+cp $IMG $P
+PL=$(losetup -f --show -o $((START * 512)) $P)
+OLD=$(tune2fs -l $PL | sed -n "s/^Filesystem UUID: *//p")
+NEW=$(uuidgen)
+tune2fs -U $NEW $PL >/dev/null   # distinct from the card: both can be present at boot
+mkdir -p /mnt/p; mount $PL /mnt/p
+grep -q "$OLD" /mnt/p/boot/armbianEnv.txt || { log "root UUID not found in armbianEnv.txt"; exit 1; }
+sed -i "s/$OLD/$NEW/g" /mnt/p/etc/fstab /mnt/p/boot/armbianEnv.txt
+date -u +%FT%TZ > /mnt/p/etc/ambivision-emmc
+echo "AmbiVision — Armbian mainline (eMMC). Diagnostic: sudo ambi-hwcheck.sh" > /mnt/p/etc/motd
+umount /mnt/p; e2fsck -fn $PL >/dev/null 2>&1 || { log "payload fsck failed"; exit 1; }; losetup -d $PL
+PSIZE=$(stat -c %s $P); PSUM=$(sha256sum $P | cut -d" " -f1)
+log "payload: $PSIZE bytes, root UUID $NEW, compressing (xz)..."
+xz -T0 -6 -c $P > /tmp/payload.img.xz; rm -f $P
+PX=$(stat -c %s /tmp/payload.img.xz)
+truncate -s +$((PX / 1048576 + 128))M $IMG
+echo ", +" | sfdisk -q -N 1 --no-reread $IMG >/dev/null 2>&1
+LOOP=$(losetup -f --show -o $((START * 512)) $IMG)
+e2fsck -fy $LOOP >/dev/null 2>&1 || true
+resize2fs $LOOP >/dev/null 2>&1
+mount $LOOP $R
+mkdir -p $R/opt/ambi-emmc
+cp /tmp/payload.img.xz $R/opt/ambi-emmc/
+BK=1; [ "$NO_BACKUP" = 1 ] && BK=0
+printf "SIZE=%s\nSHA256=%s\nBACKUP=%s\n" $PSIZE $PSUM $BK > $R/opt/ambi-emmc/install.conf
+install -o 0 -g 0 -m 0755 /stage/installer/ambi-emmc-install.sh $R/usr/local/sbin/ambi-emmc-install.sh
+install -o 0 -g 0 -m 0644 /stage/installer/ambi-emmc-install.service $R/etc/systemd/system/
+chroot $R systemctl -q disable ambivision.service
+chroot $R systemctl -q enable ambi-emmc-install.service
+echo "AmbiVision — eMMC INSTALLER card. Log: /var/log/ambi-emmc-install.log, backup: ~lufa/emmc-backup" > $R/etc/motd
+sync; umount $R
+e2fsck -fn $LOOP >/dev/null 2>&1 && log "installer fsck: OK" || { log "installer fsck failed"; exit 1; }
+losetup -d $LOOP
+log "eMMC installer ready (backup of the eMMC first: $BK)"
+cp $IMG /w/armbian-ambi-emmc-installer.img
 '
 sha256 "$OUT" | tee "$OUT.sha256"
 echo "Image ready: $OUT"
+[ "$TARGET" = emmc ] && echo "INSTALLER card: at boot it backs up then REPLACES the content of the box's internal eMMC."
 echo "Flash it with balenaEtcher or Raspberry Pi Imager (\"Use custom\"), or see README for the command line."

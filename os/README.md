@@ -12,3 +12,7 @@ H3, Debian trixie, kernel 6.18). Details: [docs/ARMBIAN.md](../docs/ARMBIAN.md).
   pipeline, starts the newest firmware), sudoers, udev rules, NetworkManager and netplan config, IR
   key map, `ambi-hwcheck.sh` (hardware check). **No secrets here**: Wi-Fi and SSH keys only come
   from the script's environment variables.
+- `installer/` — eMMC installer (`sh tools/make-armbian-sd.sh emmc`): `ambi-emmc-install.sh` + its
+  service, run at boot from the installer card. It backs up the eMMC to the card, writes the system
+  image (`/opt/ambi-emmc/payload.img.xz`, root file system with its own UUID) to the eMMC, verifies
+  its SHA-256 and powers off. Tested against a fake eMMC: `sh tools/test-emmc-installer.sh`.
