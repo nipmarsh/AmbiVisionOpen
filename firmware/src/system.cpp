@@ -129,23 +129,35 @@ void timeInfo(const std::function<void(const std::string &tz, bool ntp)> &done)
     });
 }
 
-void connectWifi(const std::string &ssid, const std::string &password)
+static const char *AP_CON = "ambi-setup"; // NetworkManager connection of the setup access point
+
+// The radio does either access point or client, not both: while the setup access point is up, NetworkManager
+// has no scan results and "dev wifi connect" fails ("No network with SSID ... found"), so the device stayed
+// on the access point. Order: close the access point, rescan (blocks until the scan is done), connect.
+// "dev wifi connect" picks the security from the scan (WPA2, WPA3, open) and saves an autoconnect profile.
+void connectWifi(const std::string &ssid, const std::string &password, const std::function<void(bool)> &done)
 {
-    if (ssid.empty()) return;
-    Args args{"dev", "wifi", "connect", ssid};
-    if (!password.empty()) {
-        args.push_back("password");
-        args.push_back(password);
-    }
-    // lufa has no NetworkManager rights (polkit) -> sudo (sudoers.d/ambivision: nmcli)
-    runAsync("nmcli", args, 45000, true, [ssid](int code, const std::string &) {
-        if (code == 0) logi("Wi-Fi: connected to \"%s\"", ssid.c_str());
-        else logw("Wi-Fi: connection to \"%s\" failed (nmcli: code %d)", ssid.c_str(), code);
+    if (ssid.empty()) { if (done) done(false); return; }
+    auto finish = [done](bool ok) { if (done) done(ok); };
+    runAsync("nmcli", {"connection", "delete", AP_CON}, 10000, true, [ssid, password, finish](int, const std::string &) {
+        runAsync("nmcli", {"-t", "-f", "SSID", "dev", "wifi", "list", "--rescan", "yes"}, 30000, true,
+                 [ssid, password, finish](int, const std::string &) {
+            // lufa has no NetworkManager rights (polkit) -> sudo (sudoers.d/ambivision: nmcli)
+            Args args{"dev", "wifi", "connect", ssid};
+            if (!password.empty()) {
+                args.push_back("password");
+                args.push_back(password);
+            }
+            runAsync("nmcli", args, 45000, true, [ssid, finish](int code, const std::string &) {
+                if (code == 0) logi("Wi-Fi: connected to \"%s\"", ssid.c_str());
+                else logw("Wi-Fi: connection to \"%s\" failed (nmcli: code %d)", ssid.c_str(), code);
+                finish(code == 0);
+            });
+        });
     });
 }
 
 // --- Setup access point ("ambivisionpro", 10.42.0.1, open) ------------------------------------------
-static const char *AP_CON = "ambi-setup";
 
 void savedWifi(const std::function<void(std::vector<std::string>)> &done)
 {

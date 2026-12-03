@@ -168,7 +168,24 @@ void App::setupHotspotIfNeeded(bool force)
         const auto a = alive.lock();
         if (!a || !*a) return;
         sys::startHotspot();
-        loop_->after(10 * 60 * 1000, []() { sys::stopHotspot(); });
+        const unsigned gen = ++hotspotGen_;
+        // After 10 min: with saved networks, close it and let NetworkManager reconnect, then check again in
+        // 90 s (reopens if still not connected); with no saved network, keep it open (nothing else to try).
+        loop_->after(10 * 60 * 1000, [this, alive, gen]() {
+            const auto a2 = alive.lock();
+            if (!a2 || !*a2 || gen != hotspotGen_) return;
+            sys::savedWifi([this, alive, gen](std::vector<std::string> names) {
+                const auto a3 = alive.lock();
+                if (!a3 || !*a3 || gen != hotspotGen_) return;
+                if (names.empty()) { ++hotspotGen_; setupHotspotIfNeeded(true); return; }
+                ++hotspotGen_;
+                sys::stopHotspot();
+                loop_->after(90000, [this, alive]() {
+                    const auto a4 = alive.lock();
+                    if (a4 && *a4) setupHotspotIfNeeded();
+                });
+            });
+        });
     };
     if (force) { open(); return; }
     sys::savedWifi([this, alive, open](std::vector<std::string> names) {
@@ -739,7 +756,17 @@ void App::handle(const std::string &command, const Reply &reply)
         }
         if (ch.network) {
             const std::string ssid = ch.ssid, pw = ch.password;
-            loop_->after(200, [ssid, pw]() { sys::connectWifi(ssid, pw); }); // after the "Ok" answer
+            std::weak_ptr<bool> alive = alive_;
+            const unsigned gen = ++hotspotGen_; // the access point's 10 min timer no longer applies
+            // After the "Ok" answer. The access point closes first (the radio cannot do both); if the network
+            // is not joined (wrong password, out of range), it reopens so the remote can try again.
+            loop_->after(200, [this, alive, gen, ssid, pw]() {
+                sys::connectWifi(ssid, pw, [this, alive, gen](bool ok) {
+                    const auto a = alive.lock();
+                    if (!a || !*a || ok || gen != hotspotGen_) return;
+                    setupHotspotIfNeeded(true);
+                });
+            });
         }
         if (!ch.timezone.empty()) { sys::setTimezone(ch.timezone); timezone_ = ch.timezone; }
         if (!ch.date.empty()) sys::setDateTime(ch.date, ch.clock);

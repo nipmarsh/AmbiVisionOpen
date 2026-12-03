@@ -84,6 +84,7 @@ private:
     std::string timezone_;   // device time zone (timedatectl), refreshed with the Wi-Fi name
     bool ntpSynced_ = false;
     int64_t wifiChecked_ = -1;   // monotonic clock (nowMs); -1 = never
+    unsigned hotspotGen_ = 0;    // bumped at each access point opening / Wi-Fi attempt: stale timers do nothing
     int irProgramming_ = 0;   // apprentissage IR : appuis restants (6..1)
     int64_t irFlashUntil_ = 0;
     bool ledPhase_ = false;                 // red LED blinking (IR learning)

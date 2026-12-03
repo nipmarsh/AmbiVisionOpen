@@ -22,7 +22,8 @@ void bindRfcomm(const std::string &btAddr);       // rfcomm release all + rfcomm
 void setDateTime(const std::string &date, const std::string &clock); // timedatectl (async); ignored when NTP-synced
 void setTimezone(const std::string &tz);                             // timedatectl set-timezone (async)
 void timeInfo(const std::function<void(const std::string &tz, bool ntp)> &done); // time zone, NTP-synced
-void connectWifi(const std::string &ssid, const std::string &password); // nmcli (async)
+// nmcli (async): closes the setup access point, rescans, connects; done(true) once connected
+void connectWifi(const std::string &ssid, const std::string &password, const std::function<void(bool)> &done = {});
 void wifiName(const std::function<void(const std::string &)> &done); // current SSID (nmcli, async)
 void savedWifi(const std::function<void(std::vector<std::string>)> &done); // saved Wi-Fi networks (except the hotspot)
 void startHotspot();                          // open access point "ambivisionpro" (10.42.0.1)
