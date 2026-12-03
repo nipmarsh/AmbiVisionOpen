@@ -232,6 +232,11 @@ int main()
     SideLuts l;
     buildLuts(l, lp, true, 5, false);
     CHECK_EQ(l.lut[0][0][200], 200);
+    // low-level balance (RGB, 8 bits): red untouched, green/blue faded below 24, 75 % at 8 and below
+    CHECK_EQ(lowLevelBalance(0, 8), 8); CHECK_EQ(lowLevelBalance(1, 30), 30); CHECK_EQ(lowLevelBalance(2, 24), 24);
+    CHECK_EQ(lowLevelBalance(1, 8), 6); CHECK_EQ(lowLevelBalance(2, 4), 3); CHECK_EQ(lowLevelBalance(1, 16), 14);
+    CHECK_EQ(lowLevelBalance(2, 0), 0);
+    CHECK_EQ(l.lut[0][1][8], 6); CHECK_EQ(l.lut[0][0][8], 8); CHECK_EQ(l.lut[0][1][100], 100);
     buildLuts(l, lp, false, 5, false);
     CHECK_EQ(l.lut[2][1][255], 31);
     lp.limit[2] = 100;
