@@ -1,0 +1,137 @@
+// Reference: straightforward LedMapper implementation (before optimisation), kept for the equivalence
+// tests and the bench: full-frame BGR picture -> warpPerspective 320×180 -> resize(INTER_AREA) per band;
+// statistics on the straightened picture and on the full-frame grey.
+#pragma once
+#include "../src/model.h"
+#include <algorithm>
+#include <cmath>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
+#include <vector>
+
+struct OldStats {
+    float screenMean = 0, ambientMean = 0, peak = 0;
+    cv::Vec3f average;
+};
+
+class ReferenceLedMapper {
+public:
+    static const int W = 320, H = 180;
+    static std::vector<cv::Point2f> screenCorners(const DeviceConfig &c)
+    {
+        const cv::Point2f img[4] = {cv::Point2f(c.screenTrackA.x, c.screenTrackA.y), cv::Point2f(c.screenTrackB.x, c.screenTrackB.y),
+                                    cv::Point2f(c.screenTrackC.x, c.screenTrackC.y), cv::Point2f(c.screenTrackD.x, c.screenTrackD.y)};
+        const int rot = std::max(0, std::min(3, c.tvOrientation - 1));
+        std::vector<cv::Point2f> real(4);
+        for (int i = 0; i < 4; ++i) real[i] = img[(i + rot) % 4];
+        return real;
+    }
+    void configure(const DeviceConfig &c, int camWidth = 640, int camHeight = 480)
+    {
+        left_ = std::max(0, c.cLeftLED);
+        top_ = std::max(0, c.cTopLED);
+        right_ = std::max(0, c.cRightLED);
+        bottom_ = std::max(0, c.cBottomLED);
+        blackBars_ = c.blackBars;
+        const float so = c.aSidesOffset / 100.f, sw = c.aSidesWidth / 100.f;
+        const float to = c.aTopBottomOffset / 100.f, tw = c.aTopBottomWidth / 100.f;
+        if (sw >= 0.05f && tw >= 0.05f && so + sw <= 0.6f && to + tw <= 0.6f) {
+            sOff_ = so; sW_ = sw; tOff_ = to; tW_ = tw;
+        } else {
+            sOff_ = tOff_ = 0.02f;
+            sW_ = tW_ = 0.23f;
+        }
+        std::vector<cv::Point2f> src = screenCorners(c);
+        const double area = std::fabs(cv::contourArea(src));
+        if (area < 400)
+            src = {cv::Point2f(0, float(camHeight)), cv::Point2f(0, 0), cv::Point2f(float(camWidth), 0),
+                   cv::Point2f(float(camWidth), float(camHeight))};
+        const std::vector<cv::Point2f> dst = {cv::Point2f(0, H), cv::Point2f(0, 0), cv::Point2f(W, 0), cv::Point2f(W, H)};
+        homography_ = cv::getPerspectiveTransform(src, dst);
+        ambientMask_ = cv::Mat(camHeight, camWidth, CV_8UC1, cv::Scalar(255));
+        std::vector<cv::Point> quad;
+        for (const cv::Point2f &p : src) quad.push_back(cv::Point(int(p.x), int(p.y)));
+        cv::fillConvexPoly(ambientMask_, quad, cv::Scalar(0));
+        barTop_ = barBottom_ = barLeft_ = barRight_ = 0;
+    }
+    unsigned total() const { return unsigned(left_ + top_ + right_ + bottom_); }
+    cv::Vec4f blackBars() const { return cv::Vec4f(barTop_, barBottom_, barLeft_, barRight_); }
+
+    bool map(const cv::Mat &bgr, std::vector<uint8_t> &rgb, OldStats &st)
+    {
+        rgb.clear();
+        if (bgr.empty() || homography_.empty()) return false;
+        cv::warpPerspective(bgr, warped_, homography_, cv::Size(W, H), cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+        cv::cvtColor(warped_, gray_, cv::COLOR_BGR2GRAY);
+        const cv::Scalar avg = cv::mean(warped_);
+        st.average = cv::Vec3f(float(avg[2]), float(avg[1]), float(avg[0]));
+        st.screenMean = float(cv::mean(gray_)[0]);
+        if (ambientMask_.size() == bgr.size()) {
+            cv::Mat g;
+            cv::cvtColor(bgr, g, cv::COLOR_BGR2GRAY);
+            st.ambientMean = float(cv::mean(g, ambientMask_)[0]);
+        }
+        if (blackBars_) updateBlackBars();
+        if (total() == 0) return false;
+        const float x0 = barLeft_, y0 = barTop_, w = W - barLeft_ - barRight_, h = H - barTop_ - barBottom_;
+        auto R = [](float x, float y, float ww, float hh) { return cv::Rect(int(x), int(y), std::max(1, int(ww + 0.5f)), std::max(1, int(hh + 0.5f))); };
+        const cv::Rect leftR = R(x0 + sOff_ * w, y0 + tOff_ * h, sW_ * w, (1 - 2 * tOff_) * h);
+        const cv::Rect topR = R(x0 + sOff_ * w, y0 + tOff_ * h, (1 - 2 * sOff_) * w, tW_ * h);
+        const cv::Rect rightR = R(x0 + (1 - sOff_ - sW_) * w, y0 + tOff_ * h, sW_ * w, (1 - 2 * tOff_) * h);
+        const cv::Rect bottomR = R(x0 + sOff_ * w, y0 + (1 - tOff_ - tW_) * h, (1 - 2 * sOff_) * w, tW_ * h);
+        rgb.reserve(total() * 3);
+        st.peak = 0;
+        sampleBand(leftR, left_, true, true, rgb, st.peak);
+        sampleBand(topR, top_, false, false, rgb, st.peak);
+        sampleBand(rightR, right_, true, false, rgb, st.peak);
+        sampleBand(bottomR, bottom_, false, true, rgb, st.peak);
+        return true;
+    }
+
+private:
+    cv::Mat homography_, ambientMask_, warped_, gray_;
+    int left_ = 0, top_ = 0, right_ = 0, bottom_ = 0;
+    float sOff_ = 0.02f, sW_ = 0.23f, tOff_ = 0.02f, tW_ = 0.23f;
+    bool blackBars_ = true;
+    float barTop_ = 0, barBottom_ = 0, barLeft_ = 0, barRight_ = 0;
+
+    void updateBlackBars()
+    {
+        cv::Mat rows, cols;
+        cv::reduce(gray_, rows, 1, cv::REDUCE_AVG, CV_32F);
+        cv::reduce(gray_, cols, 0, cv::REDUCE_AVG, CV_32F);
+        const float black = 12.f;
+        auto scan = [&](const cv::Mat &v, int n, bool fromEnd) {
+            const int lim = n / 4;
+            for (int i = 0; i < lim; ++i) {
+                const float m = v.at<float>(fromEnd ? n - 1 - i : i);
+                if (m > black) return float(i);
+            }
+            return float(lim);
+        };
+        const float t = scan(rows, H, false), b = scan(rows, H, true);
+        const float l = scan(cols, W, false), r = scan(cols, W, true);
+        if (t >= H / 4 && b >= H / 4) return;
+        const float k = 0.05f;
+        barTop_ += (t - barTop_) * k;
+        barBottom_ += (b - barBottom_) * k;
+        barLeft_ += (l - barLeft_) * k;
+        barRight_ += (r - barRight_) * k;
+    }
+    void sampleBand(const cv::Rect &rr, int count, bool vertical, bool reverse, std::vector<uint8_t> &out, float &peak)
+    {
+        if (count <= 0) return;
+        cv::Rect r = rr & cv::Rect(0, 0, W, H);
+        if (r.width < 1 || r.height < 1) r = cv::Rect(0, 0, 1, 1);
+        cv::Mat s;
+        cv::resize(warped_(r), s, vertical ? cv::Size(1, count) : cv::Size(count, 1), 0, 0, cv::INTER_AREA);
+        for (int i = 0; i < count; ++i) {
+            const int k = reverse ? count - 1 - i : i;
+            const cv::Vec3b px = vertical ? s.at<cv::Vec3b>(k, 0) : s.at<cv::Vec3b>(0, k);
+            out.push_back(px[2]);
+            out.push_back(px[1]);
+            out.push_back(px[0]);
+            peak = std::max(peak, float(std::max(px[0], std::max(px[1], px[2]))));
+        }
+    }
+};

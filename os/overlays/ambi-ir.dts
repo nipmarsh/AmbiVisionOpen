@@ -1,0 +1,20 @@
+// AmbiVision Pro overlay: infrared receiver (mainline sunxi-cir driver, input device named "sunxi-ir").
+// Original board config [s_cir0]: ir_used = 1, ir_rx = PL11 function 2 (s_cir_rx) -> &ir + r_ir_rx_pin of the dtb.
+// Original remote codes: NEC, address 0x3B (ir_addr_code = 0xC43B);
+// the key table is loaded from user space (ir-keytable, /etc/rc_keymaps/ambivision.toml).
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target = <&ir>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&r_ir_rx_pin>;
+			linux,rc-map-name = "rc-empty";
+			status = "okay";
+		};
+	};
+};

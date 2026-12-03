@@ -1,0 +1,133 @@
+// AmbiVision Pro overlay: OV5640 sensor on the H3 parallel CSI (mainline 6.x kernel).
+// Drivers: sun6i-csi (compatible "allwinner,sun8i-h3-csi", already in the dtb) + ov5640.
+// Values taken from the original board config ([csi0] section):
+//   vip_csi_pck/hsync/vsync/d0..d7 = PE0, PE2, PE3, PE4..PE11 (function 2) -> csi_pins of the dtb (identical)
+//   vip_csi_mck   = PE1  (function 2)              -> csi_mclk_pin below, 24 MHz MCLK on osc24M
+//   vip_csi_sck/sda = PE12/PE13, vip_dev0_twi_id = 2 -> &i2c2 (i2c2_pins of the dtb = PE12/PE13)
+//   vip_dev0_twi_addr = 120 (8-bit address 0x78)   -> reg = <0x3c> (7 bits)
+//   vip_dev0_power_en = PD14 (output)              -> GPIO-controlled fixed regulator
+//   vip_dev0_reset = PE14, vip_dev0_pwdn = PE15    -> reset-gpios (active low), powerdown-gpios (active high)
+//   vip_dev0_iovdd/avdd/dvdd = "" (no PMU) with 2.8 / 2.8 / 1.8 V -> fixed rails behind PD14
+//   vip_dev0_vflip = 1, vip_dev0_hflip = 1         -> rotation = <180> (the picture is flipped at start-up)
+//   vip_dev0_lane = 1 / vip_mode 0: 8-bit parallel (D0..D7) -> bus-width 8, data-shift 2 (sensor D9..D2)
+// Polarities: the mainline ones for OV5640 + sun6i-csi (BananaPi M3 / sun8i-a83t overlay);
+// if the picture is black, shifted or scrolling: try vsync-active = <0> ON BOTH SIDES.
+// Numeric constants (no preprocessor): CLK_CSI_MCLK = 107 (sun8i-h3-ccu.h),
+// GPIO_ACTIVE_HIGH = 0, GPIO_ACTIVE_LOW = 1; pio banks: A=0, D=3, E=4.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			// PD14 (vip_dev0_power_en): camera module power
+			reg_cam_pwr: cam-pwr-en {
+				compatible = "regulator-fixed";
+				regulator-name = "cam-pwr-en";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				gpio = <&pio 3 14 0>;	/* PD14 */
+				enable-active-high;
+				startup-delay-us = <20000>;
+			};
+			reg_cam_dovdd: cam-dovdd {
+				compatible = "regulator-fixed";
+				regulator-name = "cam-dovdd";	/* vip_dev0_iovdd_vol = 2800000 */
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				vin-supply = <&reg_cam_pwr>;
+			};
+			reg_cam_avdd: cam-avdd {
+				compatible = "regulator-fixed";
+				regulator-name = "cam-avdd";	/* vip_dev0_avdd_vol = 2800000 */
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				vin-supply = <&reg_cam_pwr>;
+			};
+			reg_cam_dvdd: cam-dvdd {
+				compatible = "regulator-fixed";
+				regulator-name = "cam-dvdd";	/* vip_dev0_dvdd_vol = 1800000 */
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				vin-supply = <&reg_cam_pwr>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target = <&pio>;
+		__overlay__ {
+			csi_mclk_pin: csi-mclk-pin {
+				pins = "PE1";
+				function = "csi";
+			};
+		};
+	};
+
+	fragment@2 {
+		target = <&i2c2>;
+		__overlay__ {
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <100000>;
+
+			ov5640: camera@3c {
+				compatible = "ovti,ov5640";
+				reg = <0x3c>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&csi_mclk_pin>;
+				clocks = <&ccu 107>;			/* CLK_CSI_MCLK */
+				clock-names = "xclk";
+				assigned-clocks = <&ccu 107>;
+				assigned-clock-parents = <&osc24M>;
+				assigned-clock-rates = <24000000>;
+				DOVDD-supply = <&reg_cam_dovdd>;
+				AVDD-supply = <&reg_cam_avdd>;
+				DVDD-supply = <&reg_cam_dvdd>;
+				reset-gpios = <&pio 4 14 1>;		/* PE14, active low */
+				powerdown-gpios = <&pio 4 15 0>;	/* PE15, active high */
+				rotation = <180>;			/* vflip = hflip = 1 in the original config */
+
+				port {
+					ov5640_ep: endpoint {
+						remote-endpoint = <&csi_ep>;
+						bus-width = <8>;
+						data-shift = <2>;
+						hsync-active = <1>;
+						vsync-active = <1>;
+						pclk-sample = <1>;
+					};
+				};
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&csi>;
+		__overlay__ {
+			status = "okay";
+
+			// Modern binding (sun6i-a31-csi binding since 6.2): port@0 = parallel input
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					csi_ep: endpoint {
+						remote-endpoint = <&ov5640_ep>;
+						bus-width = <8>;
+						hsync-active = <1>;
+						vsync-active = <1>;
+						pclk-sample = <1>;
+					};
+				};
+			};
+		};
+	};
+};

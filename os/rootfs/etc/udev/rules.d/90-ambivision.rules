@@ -1,0 +1,4 @@
+# Front LEDs writable by lufa without sudo (the firmware keeps "sudo tee" as a fallback)
+SUBSYSTEM=="leds", KERNEL=="red_led|green_led", RUN+="/bin/chgrp lufa /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"
+# Raw I2C access to the sensor (OV5640 register diagnostics) for the video group
+SUBSYSTEM=="i2c-dev", GROUP="video", MODE="0660"

@@ -1,0 +1,38 @@
+// AmbiVision Pro overlay: Bluetooth of the AMPAK AP6212 module (BCM43430A1) on UART1.
+// Required: the MagicLink (LED strip controller) is connected over Bluetooth Classic (rfcomm).
+// The Wi-Fi of the same module is already described by the Orange Pi Zero Plus 2 dtb (mmc1,
+// pwrseq PA9, host-wake PL7).
+// Original board config [bt_para] / [uart1]:
+//   bt_uart_id = 1; uart1 TX/RX/RTS/CTS = PG6/PG7/PG8/PG9 -> uart1_pins + uart1_rts_cts_pins
+//   bt_rst_n = PA10 (output)     -> shutdown-gpios (active high: 1 = BT on)
+//   bt_wake = PA20 (output, 1)   -> device-wakeup-gpios
+//   bt_host_wake = PL2 (input)   -> host-wakeup-gpios (r_pio, bank L = 0)
+//   [module_para] lpo_use_apclk = "losc_out" -> 32 kHz LPO clock = osc32k-out output of the RTC (<&rtc 1>)
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target = <&uart1>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&uart1_pins>, <&uart1_rts_cts_pins>;
+			uart-has-rtscts;
+			status = "okay";
+
+			bluetooth {
+				compatible = "brcm,bcm43438-bt";
+				max-speed = <1500000>;
+				clocks = <&rtc 1>;
+				clock-names = "lpo";
+				vbat-supply = <&reg_vcc3v3>;
+				vddio-supply = <&reg_vcc3v3>;
+				shutdown-gpios = <&pio 0 10 0>;		/* PA10 */
+				device-wakeup-gpios = <&pio 0 20 0>;	/* PA20 */
+				host-wakeup-gpios = <&r_pio 0 2 0>;	/* PL2 */
+			};
+		};
+	};
+};

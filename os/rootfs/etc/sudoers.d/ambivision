@@ -1,0 +1,11 @@
+# Commands the firmware runs with "sudo -n" (no password: lufa's password is locked).
+# Debian trixie paths (merged /usr).
+lufa ALL=(root) NOPASSWD: /usr/bin/rfcomm
+lufa ALL=(root) NOPASSWD: /usr/bin/evtest
+lufa ALL=(root) NOPASSWD: /usr/bin/timedatectl
+lufa ALL=(root) NOPASSWD: /usr/sbin/reboot, /usr/sbin/shutdown
+lufa ALL=(root) NOPASSWD: /usr/bin/systemctl start ssh, /usr/bin/systemctl stop ssh, /usr/bin/systemctl start serial-getty@ttyS0.service
+lufa ALL=(root) NOPASSWD: /usr/bin/tee /sys/class/leds/red_led/brightness, /usr/bin/tee /sys/class/leds/green_led/brightness
+lufa ALL=(root) NOPASSWD: /usr/local/sbin/ambi-hwcheck.sh, /usr/local/sbin/ambi-hwcheck.sh --no-ir
+# Wi-Fi from the remote (CONNECTION_PROP), setup access point, factory reset: lufa has no NetworkManager rights
+lufa ALL=(root) NOPASSWD: /usr/bin/nmcli

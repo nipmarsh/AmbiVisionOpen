@@ -1,0 +1,1384 @@
+import {
+  MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
+  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword,
+} from './protocol.js';
+import { curvedEdge, screenMapper, captureBands } from './lens.js';
+import { t, LANG, setLang, applyI18n } from './i18n.js';
+
+applyI18n(document);
+
+// ------------------------------------------------------------------------------------------------
+// Utilities
+// ------------------------------------------------------------------------------------------------
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) el.append(k.nodeType ? k : document.createTextNode(k));
+  return el;
+};
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+const cmd = (name, ...args) => api('/api/cmd', { name, args }).catch((e) => toast(e.message));
+const batch = (...list) => api('/api/cmd', { batch: list.map(([name, ...args]) => ({ name, args })) }).catch((e) => toast(e.message));
+
+const timers = {};
+function debounce(key, fn, ms = 160) {
+  clearTimeout(timers[key]);
+  timers[key] = setTimeout(fn, ms);
+}
+
+// Fields being edited are not overwritten by the state received from the device
+const editing = new Map();
+const touch = (key) => editing.set(key, Date.now());
+const isEditing = (key) => Date.now() - (editing.get(key) || 0) < 2500;
+
+function paintSlider(input) {
+  const p = ((input.value - input.min) / (input.max - input.min)) * 100;
+  input.style.setProperty('--p', `${p}%`);
+}
+
+/**
+ * Reusable slider. `ends`: what each side does (left / right); `hint`: explanation.
+ * Fine adjustment: − / + buttons, and with the keyboard on the slider as on the value: ← → ↑ ↓ (one step),
+ * Shift + arrow (10 steps), Page up/down (10 steps), Home / End (bounds).
+ */
+function slider({ key, label, min, max, step = 1, fmt = (v) => v, onChange, onInput, ends, hint }) {
+  const out = h('output', { tabindex: 0, title: t('Arrow keys to adjust (Shift: ×10)') });
+  const input = h('input', { type: 'range', class: 'slider', min, max, step, 'aria-label': label });
+  const apply = () => {
+    touch(key);
+    out.textContent = fmt(+input.value);
+    paintSlider(input);
+    onInput?.(+input.value);
+    debounce(key, () => onChange(+input.value));
+  };
+  input.addEventListener('input', apply);
+  const nudge = (n) => {
+    const v = Math.min(max, Math.max(min, +(+input.value + n * step).toFixed(6)));
+    if (v === +input.value) return;
+    input.value = v;
+    apply();
+  };
+  const STEPS = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 };
+  const onKey = (e) => {
+    if (input.disabled) return;
+    let n = null;
+    if (e.key in STEPS) n = STEPS[e.key] * (e.shiftKey ? 10 : 1);
+    else if (e.key === 'PageUp') n = 10;
+    else if (e.key === 'PageDown') n = -10;
+    else if (e.key === 'Home') n = -1e9;
+    else if (e.key === 'End') n = 1e9;
+    if (n === null) return;
+    e.preventDefault();
+    nudge(n);
+  };
+  input.addEventListener('keydown', onKey);
+  out.addEventListener('keydown', onKey);
+  const btn = (n, txt, aria) => h('button', { type: 'button', class: 'nudge', 'aria-label': aria, onclick: () => nudge(n) }, txt);
+  const el = h('div', { class: 'ctl' },
+    h('div', { class: 'row-title' }, h('span', {}, label), h('span', { class: 'val' }, btn(-1, '−', t('Decrease')), out, btn(1, '+', t('Increase')))),
+    // legends ABOVE the slider: below, they were read as those of the next slider
+    ends ? h('div', { class: 'ends' }, h('span', {}, ends[0]), h('span', {}, ends[1])) : null,
+    input,
+    hint ? h('p', { class: 'hint ctl-hint' }, hint) : null);
+  return {
+    el,
+    input,
+    set(v) {
+      if (v == null || isEditing(key)) return;
+      input.value = v;
+      out.textContent = fmt(+v);
+      paintSlider(input);
+    },
+    disable(d) { input.disabled = d; el.classList.toggle('disabled', d); },
+  };
+}
+
+/** Reusable switch. */
+function toggle({ key, label, hint, onChange }) {
+  const input = h('input', { type: 'checkbox' });
+  input.addEventListener('change', () => { touch(key); onChange(input.checked); });
+  const el = h('label', { class: 'toggle' },
+    h('span', {}, label, hint ? h('small', {}, hint) : null),
+    h('span', { class: 'switch' }, input, h('i')));
+  return { el, set(v) { if (v != null && !isEditing(key)) input.checked = !!v; } };
+}
+
+function segmented(root, onPick) {
+  $$('button', root).forEach((b) => b.addEventListener('click', () => {
+    $$('button', root).forEach((x) => x.classList.toggle('active', x === b));
+    onPick(b.dataset.v ?? b.dataset.mode, b);
+  }));
+  return (v) => $$('button', root).forEach((x) => x.classList.toggle('active', String(x.dataset.v ?? x.dataset.mode) === String(v)));
+}
+
+const pct = (v) => `${Math.round(v * 100)} %`;
+const signed = (v) => (v > 0 ? `+${v}` : `${v}`);
+
+// ------------------------------------------------------------------------------------------------
+// Local model (defaults, overwritten by the device state)
+// ------------------------------------------------------------------------------------------------
+const S = {
+  currentMode: MODE.CAPTURE, captureMode: 1, moodMode: 2, audioMode: 1, lastOnMode: MODE.CAPTURE,
+  overallBrightness: 100,
+  moodColor: { r: 255, g: 255, b: 255 },
+  ledsType: null, // unknown until read back from the device (a wrong type breaks the WHOLE strip)
+  ledsCount: { userDefined: false, left: 10, top: 20, right: 10, bottom: 20, offset: 0 },
+  sidesBrightness: { left: 0, right: 0, top: 0, bottom: 0 },
+  wallColor: 0,
+  screenType: 'not_specified',
+  screenOrientation: '0 deg',
+  trackingPoints: [{ x: 10, y: 460 }, { x: 10, y: 10 }, { x: 620, y: 10 }, { x: 620, y: 460 }],
+  captureAreas: { sidesOffset: 0, sidesWidth: 0.1, topBottomOffset: 0, topBottomWidth: 0.1 },
+  cameraSettings: { gainMin: 5, gainMax: 250, gainR: 1, gainG: 1, gainB: 1 },
+  gainSmooth: 0,
+  profiles: {
+    general: { eyestrainOrDeadzone: 125, mixingRatio: 0.5, smoothing: 0.2, fps: 30 },
+    user: { eyestrainOrDeadzone: 110, mixingRatio: 0.5, smoothing: 0.3, fps: 50 },
+  },
+  thresholds: { on: 0, off: 0, enviroment: 0 },
+  motionStandby: { threshold: 6, idleSeconds: 60 },
+  lens: { k: 0, cx: 320, cy: 240 }, // objectif (lens.js) : k = 0 -> aucune correction ; centre optique
+  cameraHd: true,
+  misc: { moodSpeed: 0, nightLight: true, workOnlyInNight: true, applyAutomationToAll: false, switchToMood: false },
+  networkOptions: { pingLocally: true, pingInternet: true },
+  hue: { enabled: false, brightness: 0.1, smoothing: 0.2, deadzone: 0.5 },
+  updateAutomatically: false,
+};
+let status = { online: false, devices: [], ip: null };
+let stateVersion = -1;
+const MODE_KEYS = ['currentMode', 'captureMode', 'moodMode', 'audioMode', 'moodColor'];
+let profileSel = 'general';
+
+function merge(t, p) {
+  for (const [k, v] of Object.entries(p)) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) t[k] = merge(t[k] && typeof t[k] === 'object' ? t[k] : {}, v);
+    else t[k] = v;
+  }
+  return t;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Navigation
+// ------------------------------------------------------------------------------------------------
+function go(view) {
+  $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
+  $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.go === view));
+  window.scrollTo({ top: 0 });
+  history.replaceState(null, '', `#${view}`);
+}
+$$('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+if (location.hash) go(location.hash.slice(1));
+
+// ------------------------------------------------------------------------------------------------
+// Home: power, modes, sub-modes, colour, brightness
+// ------------------------------------------------------------------------------------------------
+const SUBMODES = {
+  [MODE.CAPTURE]: [
+    [SC.INTELLIGENT, t('Smart')], [SC.SMOOTH, t('Soft')], [SC.FAST, t('Fast')], [SC.AVERAGE, t('Average')],
+  ],
+  [MODE.MOOD]: [
+    [SM.MANUAL, t('Manual')], [SM.DISCO, 'Disco'], [SM.RAINBOW, t('Rainbow')], [SM.NATURE, 'Nature'], [SM.RELAX, 'Relax'],
+  ],
+  [MODE.AUDIO]: [
+    [SA.LEVEL_BINS, t('Levels')], [SA.MIXED_BINS, t('Mixed')], [SA.LAMP, t('Lamp')], [SA.STROBO, t('Strobe')], [SA.FREQ_BINS, t('Frequencies')],
+  ],
+};
+const MODE_NAMES = { 1: t('Screen'), 2: t('Ambience'), 3: t('Music'), 4: t('Off') };
+const subKey = { 1: 'captureMode', 2: 'moodMode', 3: 'audioMode' };
+
+for (const m of [1, 2, 3]) {
+  const box = $(`#sub-${m}`);
+  for (const [val, label] of SUBMODES[m]) {
+    box.append(h('button', {
+      'data-v': val,
+      onclick: () => {
+        touch('mode');
+        S[subKey[m]] = val;
+        if (S.currentMode !== m) { S.currentMode = m; batch(['setMode', m], ['setSubmode', val]); } else cmd('setSubmode', val);
+        renderHome();
+      },
+    }, label));
+  }
+}
+
+$$('#modeTabs button').forEach((b) => b.addEventListener('click', () => {
+  const m = +b.dataset.mode;
+  touch('mode');
+  S.currentMode = m;
+  S.lastOnMode = m;
+  batch(['setMode', m], ['setSubmode', S[subKey[m]]]);
+  renderHome();
+}));
+
+$('#powerBtn').addEventListener('click', () => {
+  touch('mode');
+  if (S.currentMode === MODE.TURN_OFF) {
+    const m = S.lastOnMode || MODE.CAPTURE;
+    S.currentMode = m;
+    batch(['setMode', m], ['setSubmode', S[subKey[m]]]);
+  } else {
+    S.lastOnMode = S.currentMode;
+    S.currentMode = MODE.TURN_OFF;
+    cmd('turnOff');
+  }
+  renderHome();
+});
+
+const bright = $('#bright');
+bright.addEventListener('input', () => {
+  touch('bright');
+  $('#brightOut').textContent = `${bright.value} %`;
+  paintSlider(bright);
+  debounce('bright', () => { userSnap.brightness = +bright.value || userSnap.brightness; cmd('overallBrightness', +bright.value); });
+});
+
+const moodSpeed = $('#moodSpeed');
+moodSpeed.max = 200;
+moodSpeed.addEventListener('input', () => {
+  touch('moodSpeed');
+  $('#moodSpeedOut').textContent = moodSpeed.value;
+  paintSlider(moodSpeed);
+  debounce('moodSpeed', () => cmd('moodSpeed', +moodSpeed.value));
+});
+
+// Colour wheel (hue/saturation, brightness handled by the main slider)
+const wheel = $('#wheel');
+(function drawWheel() {
+  const ctx = wheel.getContext('2d');
+  const { width: W } = wheel;
+  const R = W / 2;
+  const img = ctx.createImageData(W, W);
+  for (let y = 0; y < W; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x - R; const dy = y - R; const d = Math.hypot(dx, dy);
+      const i = (y * W + x) * 4;
+      if (d > R) { img.data[i + 3] = 0; continue; }
+      const [r, g, b] = hsv2rgb(((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360, d / R, 1);
+      img.data.set([r, g, b, d > R - 1.5 ? 140 : 255], i);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}());
+function hsv2rgb(hh, s, v) {
+  const f = (n) => { const k = (n + hh / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map((x) => Math.round(x * 255));
+}
+function pickColor(ev) {
+  const rect = wheel.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) / rect.width - 0.5;
+  const y = (ev.clientY - rect.top) / rect.height - 0.5;
+  const d = Math.min(1, Math.hypot(x, y) * 2);
+  const [r, g, b] = hsv2rgb(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, d, 1);
+  setManualColor({ r, g, b });
+}
+function setManualColor(c) {
+  S.moodColor = c;
+  touch('color');
+  touch('mode');
+  renderColor();
+  debounce('color', () => cmd('setColor', c), 90);
+}
+wheel.addEventListener('pointerdown', (e) => { wheel.setPointerCapture(e.pointerId); pickColor(e); });
+wheel.addEventListener('pointermove', (e) => { if (e.buttons) pickColor(e); });
+const PRESETS = ['#ffffff', '#ffd9a0', '#ff9a3c', '#ff3b30', '#ff2d95', '#af52de', '#5e5ce6', '#0a84ff', '#30d5c8', '#34c759', '#d4ff3a', '#ffcc00'];
+for (const hex of PRESETS) {
+  $('#colorSwatches').append(h('button', {
+    style: `background:${hex}`, 'aria-label': hex,
+    onclick: () => setManualColor({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) }),
+  }));
+}
+
+function renderColor() {
+  const { r, g, b } = S.moodColor;
+  $('#colorOut').textContent = `${t('RGB')} ${r} · ${g} · ${b}`;
+}
+
+function liveColor() {
+  if (S.currentMode === MODE.MOOD && S.moodMode === SM.MANUAL) return S.moodColor;
+  return { 1: { r: 46, g: 181, b: 205 }, 2: { r: 255, g: 120, b: 60 }, 3: { r: 160, g: 90, b: 255 } }[S.currentMode] || { r: 46, g: 181, b: 205 };
+}
+
+function renderHome() {
+  const off = S.currentMode === MODE.TURN_OFF;
+  document.body.classList.toggle('off', off);
+  const c = liveColor();
+  document.documentElement.style.setProperty('--live', `${c.r}, ${c.g}, ${c.b}`);
+  $('#modeLabel').textContent = MODE_NAMES[S.currentMode] || '—';
+  const sub = SUBMODES[S.currentMode]?.find(([v]) => v === S[subKey[S.currentMode]]);
+  $('#subLabel').textContent = off ? t('Tap to switch on again') : (sub ? sub[1] : '');
+  $$('#modeTabs button').forEach((b) => b.classList.toggle('active', +b.dataset.mode === S.currentMode));
+  const shown = off ? S.lastOnMode : S.currentMode;
+  $$('.submodes').forEach((el) => el.classList.toggle('show', +el.dataset.for === shown));
+  for (const m of [1, 2, 3]) $$(`#sub-${m} button`).forEach((b) => b.classList.toggle('active', +b.dataset.v === S[subKey[m]]));
+  $('#manualColor').classList.toggle('show', S.moodMode === SM.MANUAL);
+  if (!isEditing('bright')) {
+    bright.value = S.overallBrightness;
+    $('#brightOut').textContent = `${S.overallBrightness} %`;
+    paintSlider(bright);
+  }
+  if (!isEditing('moodSpeed')) {
+    moodSpeed.value = S.misc.moodSpeed ?? 0;
+    $('#moodSpeedOut').textContent = moodSpeed.value;
+    paintSlider(moodSpeed);
+  }
+  renderColor();
+}
+
+// ------------------------------------------------------------------------------------------------
+// LED
+// ------------------------------------------------------------------------------------------------
+const setLedsType = segmented($('#ledsType'), (v) => { S.ledsType = v; touch('ledsType'); });
+let ledStartMiddle = false;
+const setLedStart = segmented($('#ledStart'), (v) => { ledStartMiddle = v === 'middle'; });
+setLedStart('left');
+const ledInputs = ['left', 'top', 'right', 'bottom', 'offset'].map((k) => $(`#led-${k}`));
+ledInputs.forEach((i) => i.addEventListener('input', () => { touch('leds'); renderLedTotal(); }));
+function readLeds() {
+  const [left, top, right, bottom, offset] = ledInputs.map((i) => Math.max(0, +i.value || 0));
+  return { userDefined: true, left, top, right, bottom, offset };
+}
+function renderLedTotal() {
+  const l = readLeds();
+  $('#ledTotalOut').textContent = `${l.left + l.top + l.right + l.bottom} LED`;
+}
+$('#ledAuto').addEventListener('click', () => {
+  const total = +$('#led-total').value;
+  if (!total) return toast(t('Enter the total number of LEDs'));
+  const d = autoDistributeLeds(total, ledStartMiddle);
+  ['left', 'top', 'right', 'bottom', 'offset'].forEach((k, i) => { ledInputs[i].value = d[k]; });
+  touch('leds');
+  renderLedTotal();
+});
+$('#ledApply').addEventListener('click', async () => {
+  // LED type: the only setting that, when wrong, breaks the whole strip (RGBW on an RGB strip = 4 bytes
+  // per LED instead of 3: colours and positions shifted everywhere). Always confirm a change against the
+  // value read back from the device.
+  if (!boxLedsType || !S.ledsType) { toast(t('Device settings not read yet: wait for the connection, then try again.')); return; }
+  if (S.ledsType !== boxLedsType && !confirm(t('The device is set to {from}. Switch to {to}?\n\nIf this is not the real type of your strip, every colour and position will be wrong.', { from: boxLedsType, to: S.ledsType }))) {
+    S.ledsType = boxLedsType; setLedsType(boxLedsType);
+    return;
+  }
+  const l = readLeds();
+  S.ledsCount = l;
+  touch('mode');
+  S.currentMode = MODE.TURN_OFF;
+  await batch(['turnOff'], ['ledsType', S.ledsType], ['ledsCount', l]);
+  toast(t('LED configuration sent'));
+  renderHome();
+});
+
+const sideSliders = {};
+for (const [k, label] of [['top', t('Top')], ['left', t('Left')], ['right', t('Right')], ['bottom', t('Bottom')]]) {
+  sideSliders[k] = slider({
+    key: `side-${k}`, label, min: -10, max: 10, fmt: signed, ends: [t('− darker'), t('brighter +')],
+    onChange: (v) => { S.sidesBrightness[k] = v; cmd('sidesBrightness', S.sidesBrightness); },
+  });
+  $('#sides').append(sideSliders[k].el);
+}
+
+for (const w of WALL_COLORS) {
+  $('#walls').append(h('button', {
+    style: `background:${w.css}`, title: t(w.name), 'data-v': w.id,
+    onclick: () => {
+      S.wallColor = w.id;
+      touch('wall');
+      batch(['wallColor', w.id], ['gammas', w.gammas], ['scale', w.scale]);
+      renderLeds();
+    },
+  }));
+}
+
+function renderLeds() {
+  if (!isEditing('ledsType')) setLedsType(S.ledsType);
+  if (!isEditing('leds')) {
+    const l = S.ledsCount;
+    ['left', 'top', 'right', 'bottom', 'offset'].forEach((k, i) => { ledInputs[i].value = l[k] ?? 0; });
+    renderLedTotal();
+  }
+  for (const k of Object.keys(sideSliders)) sideSliders[k].set(S.sidesBrightness[k]);
+  $$('#walls button').forEach((b) => b.classList.toggle('active', +b.dataset.v === S.wallColor));
+  $('#wallOut').textContent = WALL_COLORS[S.wallColor] ? t(WALL_COLORS[S.wallColor].name) : '';
+}
+
+// ------------------------------------------------------------------------------------------------
+// Capture
+// ------------------------------------------------------------------------------------------------
+// Screen type (LCD / OLED / projector): removed from the UI. The original app mostly used it to send
+// predefined camera gains per technology; the automatic calibration replaces them with values measured
+// on the real screen. (Command kept in protocol.js.)
+
+const track = $('#track');
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+let dragIdx = -1;
+let photoUrl = null;     // last camera photo (object URL)
+let areasView = null; // preview of the capture zones (created with the sliders)
+let photoDims = { w: 640, h: 480 }; // size of that photo (1280×720: 16:9 band of the 640×480 frame)
+/**
+ * Corner marker: translucent white circle (finger grab area) + thin cross whose centre is the exact point;
+ * the cross has a dark outline to stay readable on the white screen as on the wall.
+ */
+function marker(p, cls, i) {
+  const g = sv('g', { class: cls, transform: `translate(${p.x} ${p.y})` });
+  if (i !== undefined) g.setAttribute('data-i', i);
+  const arm = 13; const gap = 3;
+  const cross = `M${-arm} 0H${-gap}M${gap} 0H${arm}M0 ${-arm}V${-gap}M0 ${gap}V${arm}`;
+  g.append(
+    sv('circle', { r: 18, class: 'ring' }),
+    sv('path', { d: cross, class: 'halo' }),
+    sv('path', { d: cross, class: 'cross' }),
+  );
+  return g;
+}
+// FISHEYE: the screen edges are curved on the photo; the quadrilateral is drawn the way the device follows it
+// (straight edges in reality, distorted again by the lens)
+const quadPath = (q, k) => `M${q.map((p, i) => curvedEdge(p, q[(i + 1) % 4], k).map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L')).join(' L')}Z`;
+/** Real screen corners [bottom-left, top-left, top-right, bottom-right], orientation applied (like the firmware). */
+function realCorners() {
+  const img = sortTrackingPoints(S.trackingPoints);
+  const rot = Math.max(0, ORIENTATIONS.indexOf(S.screenOrientation));
+  return [0, 1, 2, 3].map((i) => img[(i + rot) % 4]);
+}
+/** Capture zones as the device reads them: curved by the lens, on the photo. */
+function drawBands(svg, cls) {
+  const m = screenMapper(realCorners(), S.lens);
+  const bands = captureBands(S.captureAreas || {});
+  for (const [side, [u0, v0, u1, v1]] of Object.entries(bands)) {
+    const pts = []; const N = 12;
+    for (let i = 0; i < N; i++) pts.push(m(u0 + ((u1 - u0) * i) / N, v0));
+    for (let i = 0; i < N; i++) pts.push(m(u1, v0 + ((v1 - v0) * i) / N));
+    for (let i = 0; i < N; i++) pts.push(m(u1 - ((u1 - u0) * i) / N, v1));
+    for (let i = 0; i < N; i++) pts.push(m(u0, v1 - ((v1 - v0) * i) / N));
+    svg.append(sv('path', { d: `M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L')}Z`, class: `${cls} ${side}` }));
+  }
+}
+// the photo takes its real place in the 640×480 frame (1280×720: rows 60 to 420)
+function photoImage() {
+  const ph = (640 * photoDims.h) / photoDims.w;
+  return sv('image', { href: photoUrl, x: 0, y: (480 - ph) / 2, width: 640, height: ph, preserveAspectRatio: 'none', class: 'photo' });
+}
+function renderTrack() {
+  renderAreasView();
+  track.replaceChildren();
+  if (photoUrl) track.append(photoImage());
+  for (let x = 80; x < 640; x += 80) track.append(sv('line', { x1: x, y1: 0, x2: x, y2: 480, class: 'grid' }));
+  for (let y = 80; y < 480; y += 80) track.append(sv('line', { x1: 0, y1: y, x2: 640, y2: y, class: 'grid' }));
+  const pts = S.trackingPoints;
+  track.append(sv('path', { d: quadPath(pts, S.lens), class: 'quad' }));
+  drawBands(track, 'band faint');
+  pts.forEach((p, i) => {
+    track.append(marker(p, 'marker', i));
+    const t = sv('text', { x: p.x + (p.x > 320 ? -40 : 24), y: p.y + (p.y > 240 ? -22 : 36) });
+    t.textContent = 'ABCD'[i];
+    track.append(t);
+  });
+  $('#orientOut').textContent = S.screenOrientation;
+}
+function svgPoint(e) {
+  const r = track.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(639, ((e.clientX - r.left) / r.width) * 640)),
+    y: Math.max(0, Math.min(479, ((e.clientY - r.top) / r.height) * 480)),
+  };
+}
+track.addEventListener('pointerdown', (e) => {
+  const p = svgPoint(e);
+  let best = -1; let bd = 1e9;
+  S.trackingPoints.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } });
+  if (bd < 90) { dragIdx = best; track.setPointerCapture(e.pointerId); touch('track'); }
+});
+track.addEventListener('pointermove', (e) => {
+  if (dragIdx < 0) return;
+  const p = svgPoint(e);
+  S.trackingPoints[dragIdx] = { x: Math.round(p.x), y: Math.round(p.y) };
+  touch('track');
+  renderTrack();
+});
+track.addEventListener('pointerup', () => { dragIdx = -1; });
+// Lens distortion, adjustable by hand (the curved quadrilateral must follow the edges of the photo)
+const lensSlider = slider({
+  key: 'lens', label: t('Curvature correction'), min: -100, max: 30, fmt: (v) => (v ? (v / 100).toFixed(2) : t('none')),
+  ends: [t('− bulging edges (barrel)'), t('pincushion +')],
+  onInput: (v) => { S.lens = { ...S.lens, k: v / 100 }; renderTrack(); },
+  onChange: (v) => { S.lens = { ...S.lens, k: v / 100 }; cmd('lensDistortion', S.lens); },
+});
+$('#lensCard .btns').before(lensSlider.el);
+
+$('#sendPoints').addEventListener('click', () => { cmd('trackingPoints', S.trackingPoints); toast(t('Corners sent')); });
+$('#rotate').addEventListener('click', () => {
+  const i = (ORIENTATIONS.indexOf(S.screenOrientation) + 1) % 4;
+  S.screenOrientation = ORIENTATIONS[i];
+  touch('track');
+  cmd('screenOrientation', i);
+  renderTrack();
+});
+// --- Device camera photo ----------------------------------------------------------------------------
+// The device sends a JPEG back after "4UPDATE_CAMERA_VIEW\n" + "9\n".
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let imageVersion = 0;
+const imageWaiters = [];
+function onImage(v) {
+  imageVersion = v;
+  imageWaiters.splice(0).forEach((f) => f(v));
+}
+function nextImage(timeout = 9000) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(t('The device did not send a photo back (timeout).'))), timeout);
+    imageWaiters.push((v) => { clearTimeout(t); resolve(v); });
+  });
+}
+async function decodePhoto(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas');
+  c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+/** Asks the device for a fresh photo and returns it decoded (ImageData). */
+async function takePhoto({ capture = true, settle = 0 } = {}) {
+  if (settle) await sleep(settle);
+  // Observed on the real device (LEDs on/off as a witness):
+  //  - "4UPDATE_CAMERA_VIEW" takes a picture in the background; "9" returns the picture IN MEMORY.
+  //    Sent together, "9" answers before the end of the capture: the photo of the previous request was
+  //    received ("you have to click twice"). ≥ 300 ms between them is enough; margin: 500 ms.
+  //  - outside capture mode (off, ambience, auto standby), UPDATE takes no photo: switch to capture mode
+  //    first.
+  if (capture) {
+    await api('/api/cmd', { batch: [{ name: 'setMode', args: [MODE.CAPTURE] }] });
+    await sleep(300);
+  }
+  await api('/api/cmd', { batch: [{ name: 'updateCameraView', args: [] }] });
+  await sleep(500);
+  // The photo arrives in ONE UDP datagram of 10–30 KB (~20 IP fragments): on Wi-Fi, a lost fragment = a
+  // lost photo (observed: ~1 request out of 20-30 without answer). "9" only sends the picture in memory
+  // again: it can be requested again safely.
+  for (let attempt = 1; ; attempt++) {
+    const wait = nextImage(2500);
+    await api('/api/cmd', { batch: [{ name: 'calibResult', args: [] }] });
+    try { await wait; break; } catch (e) { if (attempt >= 3) throw e; }
+  }
+  const res = await fetch(`/api/camera.jpg?v=${imageVersion}`);
+  if (!res.ok) throw new Error(t('Photo unavailable'));
+  const blob = await res.blob();
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(blob);
+  const img = await decodePhoto(blob);
+  photoDims = { w: img.width, h: img.height };
+  renderTrack();
+  return img;
+}
+/** Tells the demo mode what the screen is supposed to show (no effect with a real device). */
+const screenShows = (what) => document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
+
+$('#takePhoto').addEventListener('click', async () => {
+  try {
+    toast(t('Photo requested…'));
+    const img = await takePhoto();
+    // almost black photo: it is nearly always the SCREEN that is black (source in standby, screen saver,
+    // fade...), not the camera
+    let sum = 0; const d = img.data;
+    for (let i = 0; i < d.length; i += 16) sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const mean = sum / (d.length / 16);
+    toast(mean < 6 ? t('Photo received, but almost black: is the screen really showing a picture?') : t('Photo received'));
+  } catch (e) { toast(e.message); }
+});
+
+// Small step-by-step wizard shown in a card
+function wizard(el) {
+  return {
+    show(...nodes) { el.replaceChildren(...nodes.filter((n) => n != null)); el.classList.add('show'); },
+    hide() { el.replaceChildren(); el.classList.remove('show'); },
+    /** Shows an instruction and waits for a click on "Continue". */
+    ask(title, text, okLabel = t('Continue')) {
+      return new Promise((resolve) => {
+        this.show(h('b', {}, title), h('p', {}, text), h('div', { class: 'btns' },
+          h('button', { class: 'btn primary', onclick: () => resolve(true) }, okLabel),
+          h('button', { class: 'btn', onclick: () => { this.hide(); resolve(false); } }, t('Cancel'))));
+      });
+    },
+    busy(title, text = '') { this.show(h('b', {}, title), h('p', { class: 'spin' }, text)); },
+  };
+}
+
+// --- User settings to restore after a calibration ----------------------------------------------------
+// Each step used to remember "your" brightness by reading S, which could hold the TRANSIENT value of a
+// measurement (0) -> "restored" to 0, LEDs off. A snapshot is therefore kept, updated only OUTSIDE
+// calibration (and not in the 5 s after), never with a zero brightness.
+let calibrating = 0; let calibEndAt = 0;
+const userSnap = { brightness: 80, thresholds: null, profiles: null };
+function noteUserState(st) {
+  if (calibrating || Date.now() - calibEndAt < 5000) return;
+  if (st.overallBrightness > 0) userSnap.brightness = st.overallBrightness;
+  if (st.thresholds) userSnap.thresholds = { ...st.thresholds };
+  if (st.profiles?.general && st.profiles?.user) userSnap.profiles = { general: { ...st.profiles.general }, user: { ...st.profiles.user } };
+}
+async function calibrationRun(fn) {
+  calibrating++;
+  // Calibration hold on the device: no moving-picture standby while a frozen pattern is shown (otherwise
+  // the LEDs go off after ~1 min in the middle of a measurement). The device expires it by itself (3 min)
+  // if the page disappears: it is renewed every minute.
+  cmd('calibrate', 'hold');
+  const keep = setInterval(() => cmd('calibrate', 'hold'), 60000);
+  try { return await fn(); } finally {
+    clearInterval(keep);
+    calibrating--; calibEndAt = Date.now();
+    if (!calibrating) cmd('calibrate', 'release');
+  }
+}
+const onCalib = (sel, fn) => $(sel).addEventListener('click', () => calibrationRun(fn));
+
+const detW = wizard($('#detectWizard'));
+// Screen and lens: run by the DEVICE (CALIBRATE={screen}: search then fisheye; CALIBRATE={lens}: fisheye
+// only on the saved corners). The remote starts, shows, reads back.
+const detLog = h('div', { class: 'cal-log' });
+async function boxGeometry(name, title, W, intro) {
+  if (!await W.ask(title, intro, t('Start'))) return;
+  detLog.replaceChildren();
+  await cmd('setMode', MODE.CAPTURE);
+  const st = await runBoxCalibration(name, title, W, detLog);
+  await api('/api/refresh', {}).catch(() => {});
+  await sleep(400);
+  try { await takePhoto({ capture: true }); } catch { /* no photo: the frame is enough */ }
+  lensSlider.set(Math.round((S.lens?.k || 0) * 100));
+  renderTrack();
+  const ok = st && st.code === 0;
+  W.show(h('b', { class: ok ? 'good' : st ? 'bad' : '' }, ok ? t('Done') : st ? t('Failed') : t('Cancelled')), detLog,
+    ok ? h('p', { class: 'hint' }, t('The orange frame follows the edges of the screen as the lens curves them: check it on the photo, fix it by hand if needed.')) : null,
+    h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => W.hide() }, t('Close'))));
+}
+const lensW = wizard($('#lensWizard'));
+onCalib('#estimateLens', () => boxGeometry('lens', t('2. Lens distortion'), lensW,
+  t('Leave a bright full-screen picture, without moving the camera. The device switches the LEDs off and measures the curvature of the screen edges.')));
+onCalib('#detectApp', () => boxGeometry('screen', t('1. Locate the screen'), detW,
+  t('Leave a bright picture (white test pattern) or a full-screen video, without moving the camera. The device switches the LEDs off, looks for the screen (10 s at most) then measures the lens distortion.')));
+
+// --- Colour calibration ----------------------------------------------------------------------------
+// (The original "colour wizard" displayed "Not supported yet...": it was never implemented on the device.)
+const calW = wizard($('#calibWizard'));
+const calLog = h('div', { class: 'cal-log' });
+const swatch = (c) => h('i', { class: 'sw', style: `background:rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})` });
+function calProgress(title) {
+  calW.show(h('b', {}, title), calLog);
+}
+const logCal = (msg) => { calLog.append(h('div', {}, msg)); };
+
+// Enforced order: 0. Exposure -> 1. Camera. When the device does not keep the step state (CALIB_DONE),
+// the browser remembers the measured values; if the device settings no longer match them (manual
+// setting, reset...), the next step is locked again.
+const EXP_KEY = 'ambi.exposureCalibrated';
+const CAM_KEY = 'ambi.cameraCalibrated';
+const intKey = (vals) => JSON.stringify(vals.map((v) => Math.round(v ?? 0))); // the device reads integers back
+const rangeKey = (c) => intKey([c.gainMin, c.gainMax]);
+const gainsKey = (c) => intKey([c.gainR, c.gainG, c.gainB]);
+const store = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+// Step state: kept by the DEVICE (CALIB_DONE) -> survives a reload, another device or another address.
+// Device that does not know it: fallback to the browser and the values.
+const BIT = { exp: 1, cam: 2 };
+const boxHasState = () => typeof S.calibDone === 'number';
+const setBit = (b, on) => {
+  if (!boxHasState()) return;
+  S.calibDone = on ? S.calibDone | b : S.calibDone & ~b;
+  if (on === false && b === BIT.exp) S.calibDone &= ~BIT.cam; // a step redone locks the next ones again
+  cmd('calibDone', S.calibDone);
+};
+const markExposureCalibrated = (on) => { setBit(BIT.exp, on); store(EXP_KEY, on ? rangeKey(S.cameraSettings) : null); renderCalibState(); };
+const markCameraCalibrated = (on) => { setBit(BIT.cam, on); store(CAM_KEY, on ? gainsKey(S.cameraSettings) : null); renderCalibState(); };
+const exposureCalibrated = () => (boxHasState() ? !!(S.calibDone & BIT.exp) : stored(EXP_KEY) === rangeKey(S.cameraSettings));
+const cameraCalibrated = () => exposureCalibrated() && (boxHasState() ? !!(S.calibDone & BIT.cam) : stored(CAM_KEY) === gainsKey(S.cameraSettings));
+function renderCalibState() {
+  const e = exposureCalibrated();
+  $('#calibCamera').disabled = !e;
+  $('#calibHint').textContent = !e ? t('Step 1 locked: do "0. Exposure" first.') : '';
+}
+
+// Calibration run by the DEVICE: the remote sends CALIBRATE={name}, shows the progress and the log
+// (CALIBRATION=, CALIBRATION_LOG=), relays the instruction when the device waits for the user
+// (CALIBRATION_ASK= -> CALIBRATE={continue}). No computation here. Returns the final state (or null: cancelled).
+async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
+  S.calibration = null;
+  S.calibrationLog = [];
+  await cmd('calibrate', name);
+  const t0 = Date.now();
+  for (;;) {
+    await sleep(700);
+    await api('/api/refresh', {}).catch(() => {});
+    const st = S.calibration;
+    logEl.replaceChildren(...(S.calibrationLog || []).map((l) => h('div', {}, l)));
+    if (st?.waiting) {
+      const go = await W.ask(title, S.calibrationAsk || t('Continue when ready.'), 'Continuer');
+      if (!go) { await cmd('calibrate', 'cancel'); return null; }
+      S.calibration = { ...st, waiting: false };
+      await cmd('calibrate', 'continue');
+      continue;
+    }
+    if (st) W.show(h('b', {}, `${title}… ${st.pct || 0} %`), logEl);
+    if (st && !st.active) return st;
+    if (Date.now() - t0 > 600000) return { code: 4 }; // garde-fou : 10 min
+  }
+}
+
+// --- Step 0: exposure, run by the device (exposure locked to the projector, reference gain)
+onCalib('#calibExposure', async () => {
+  calLog.replaceChildren();
+  screenShows('white');
+  if (!await calW.ask(t('0. Camera exposure'), t('Show the WHITE test pattern full screen, room light off, then continue. The device switches the LEDs off, locks its exposure to the projector and measures the white level. About 1 min.'))) return;
+  calProgress(t('0. Exposure…'));
+  const st = await runBoxCalibration('exposure', t('0. Exposure'));
+  await api('/api/refresh', {}).catch(() => {});
+  if (!st) { calW.show(h('b', {}, t('Cancelled')), calLog, h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => calW.hide() }, t('Close')))); return; }
+  const ok = st.code === 0;
+  if (ok) markExposureCalibrated(true);
+  renderCapture();
+  calW.show(
+    h('b', { class: ok ? 'good' : 'bad' }, ok ? t('Exposure set') : st.code === 6 ? t('Screen corners not set') : t('Exposure not set')),
+    calLog,
+    ok ? h('p', { class: 'hint' }, t('Exposure locked to the projector (no colour bands); white level = normal LED brightness. The gain then follows the picture in real time; "Brighten dark scenes" (Profile) sets the rest.')) : null,
+    h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => calW.hide() }, t('Close'))),
+  );
+});
+
+// Step 1 run by the FIRMWARE: the device switches the LEDs off, sets and saves the camera gains; the remote
+// shows the pattern, sends CALIBRATE={camera}, polls CALIBRATION= and shows the result. No calibration
+// algorithm in the browser.
+onCalib('#calibCamera', async () => {
+  calLog.replaceChildren();
+  if (!exposureCalibrated()) { renderCalibState(); toast(t('Do step 0 first: exposure')); return; }
+  screenShows('white');
+  if (!await calW.ask(t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself and saves them. About 30 s.'))) return;
+  calProgress(t('The device is setting the camera gains…'));
+  // Messages according to the code returned by the firmware.
+  const texts = {
+    0: ['good', t('Camera calibrated'), t('Neutral white: the colour cast is corrected.')],
+    1: ['bad', t('Screen saturated'), t('The pattern saturates even at the minimum gain. Lower the brightness of the pattern or of the projector, then try again.')],
+    2: ['bad', t('Gains without effect'), t('The gains have no measurable effect on the picture. Check that the pattern is really white and visible to the camera.')],
+    3: ['warnc', t('Partial calibration'), t('Neutrality can only be reached beyond the ±60 limit. The best possible setting is kept.')],
+    4: ['bad', t('No convergence'), t('The device did not converge (or did not answer). Try again with a clearly visible white pattern.')],
+  };
+  try {
+    S.calibration = null; // ignore the state of a previous calibration
+    await cmd('calibrate', 'camera');
+    // Poll CALIBRATION= through /api/refresh until the end (active -> false), with a duration safety net.
+    // A missing answer does not block: the loop waits and tries again, and stops at the safety net (90 s)
+    // with a "no convergence" code.
+    const t0 = Date.now();
+    let st = null;
+    for (;;) {
+      await sleep(700);
+      await api('/api/refresh', {}).catch(() => {});
+      st = S.calibration;
+      if (st) calProgress(t('The device is setting the camera gains… {p} %', { p: st.pct || 0 }));
+      if (st && !st.active) break;                 // finished: S.calibration holds the final code
+      if (Date.now() - t0 > 90000) { st = { code: 4 }; break; } // safety net
+    }
+    // Final read: fetch the gains saved by the device (CAMERA_EXPERIMENTAL), which may arrive right after
+    // the "finished" state.
+    await sleep(400);
+    await api('/api/refresh', {}).catch(() => {});
+    await sleep(300);
+    const code = st?.code ?? 4;
+    const [cls, title, msg] = texts[code] || texts[4];
+    const ok = code === 0 || code === 3;
+    if (ok) markCameraCalibrated(true);
+    // the device chains the per-side tint (ZONE_GAINS): its log gives the correction
+    calLog.replaceChildren(...(S.calibrationLog || []).map((l) => h('div', {}, l)));
+    renderCapture();
+    calW.show(
+      h('b', { class: cls }, title),
+      calLog,
+      h('p', {}, msg),
+      h('p', { class: 'hint' }, t('Gains kept by the device: R {r} · G {g} · B {b}.', { r: signed(S.cameraSettings.gainR), g: signed(S.cameraSettings.gainG), b: signed(S.cameraSettings.gainB) })),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn', onclick: async () => {
+          await cmd('calibrate', 'undo'); // restores the pre-calibration snapshot on the device
+          await api('/api/refresh', {}).catch(() => {});
+          markCameraCalibrated(false);
+          renderCapture();
+          toast(t('Previous settings restored'));
+          calW.hide();
+        } }, t('Undo and restore')),
+        h('button', { class: 'btn primary', onclick: () => calW.hide() }, t('Close'))),
+    );
+  } catch (e) {
+    calW.show(h('b', { class: 'bad' }, t('Error')), calLog, h('p', {}, e.message), h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => calW.hide() }, t('Close'))));
+  }
+});
+
+$('#calibReset').addEventListener('click', () => {
+  Object.assign(S.cameraSettings, { gainR: 0, gainG: 0, gainB: 0 });
+  S.scale = [255, 255, 255]; S.gammas = [100, 100, 100];
+  const n = [100, 100, 100];
+  batch(['cameraGains', S.cameraSettings], ['scale', [255, 255, 255]], ['gammas', n], ['zoneGains', { l: n, t: n, r: n, b: n }], ['clearColorWizard']);
+  markCameraCalibrated(false);
+  renderCapture();
+  calW.hide();
+  toast(t('Camera gains, per-side tint, gammas and LED scale reset'));
+});
+
+const areaSliders = {};
+// Preview: the last photo with the zones as the device reads them (live update)
+areasView = sv('svg', { viewBox: '0 0 640 480', class: 'track areas-view' });
+$('#areas').append(areasView, h('p', { class: 'hint' }, t('Zones read by the device for each side (curved the way the lens sees the screen). "Take a photo" in the card above refreshes the picture.')));
+function renderAreasView() {
+  if (!areasView) return;
+  areasView.replaceChildren();
+  if (photoUrl) areasView.append(photoImage());
+  areasView.append(sv('path', { d: quadPath(S.trackingPoints, S.lens), class: 'quad outline' }));
+  drawBands(areasView, 'band');
+}
+// Widths: from 0 (= up to the centre: the 4 zones cover the whole screen) to 50 %; thin bands (< 5 %) are
+// accepted
+const widthFmt = (v) => (v === 0 ? t('all (up to the centre)') : pct(v));
+const W_ENDS = [t('− thin band right at the edge'), t('deeper towards the centre +')];
+const O_ENDS = [t('− against the edge of the screen'), t('moved inwards +')];
+for (const [k, label, fmt, ends] of [
+  ['sidesWidth', t('Left/right zone width'), widthFmt, W_ENDS], ['sidesOffset', t('Left/right offset'), pct, O_ENDS],
+  ['topBottomWidth', t('Top/bottom zone height'), widthFmt, W_ENDS], ['topBottomOffset', t('Top/bottom offset'), pct, O_ENDS],
+]) {
+  areaSliders[k] = slider({
+    key: `area-${k}`, label, min: 0, max: 0.5, step: 0.01, fmt, ends,
+    onInput: (v) => { S.captureAreas[k] = v; renderAreasView(); renderTrack(); },
+    onChange: (v) => { S.captureAreas[k] = v; cmd('captureAreas', S.captureAreas); },
+  });
+  $('#areas').append(areaSliders[k].el);
+}
+
+const gainSliders = {};
+for (const [k, label, min, max] of [
+  ['gainR', t('Red gain'), -100, 100], ['gainG', t('Green gain'), -100, 100], ['gainB', t('Blue gain'), -100, 100],
+]) {
+  gainSliders[k] = slider({
+    key: `gain-${k}`, label, min, max, fmt: (v) => (min < 0 ? signed(v) : v),
+    ends: min < 0 ? [t('− less of this colour'), t('more of this colour +')] : [t('− darker picture'), t('brighter picture +')],
+    onChange: (v) => {
+      S.cameraSettings[k] = v; cmd('cameraGains', S.cameraSettings);
+      markCameraCalibrated(false); // manual setting
+    },
+  });
+  $('#gains').append(gainSliders[k].el);
+}
+
+function renderCapture() {
+  lensSlider.set(Math.round((S.lens?.k || 0) * 100));
+  if (!isEditing('track')) renderTrack();
+  for (const k of Object.keys(areaSliders)) areaSliders[k].set(S.captureAreas[k]);
+  for (const k of Object.keys(gainSliders)) gainSliders[k].set(S.cameraSettings[k]);
+  renderCalibState();
+}
+
+// ------------------------------------------------------------------------------------------------
+// Profile
+// ------------------------------------------------------------------------------------------------
+const prof = () => S.profiles[profileSel];
+const sendProfile = () => cmd('profile', profileSel, prof());
+// Real meaning of each setting (firmware: effects.cpp, Smoother::process), explained to the user
+const profSliders = {
+  smoothing: slider({
+    key: 'p-smooth', label: t('Smoothing (reaction speed)'), min: 0, max: 1, step: 0.01,
+    fmt: (v) => (v === 0 ? t('none') : pct(v)),
+    ends: [t('− reacts right away'), t('slow and soft transitions +')],
+    hint: t('The LEDs catch up with the colour of the picture gradually. 0: they follow instantly (lively, may flicker); high: they glide from one colour to the next (calm, but late on hard cuts). The "Soft" style doubles this value, "Fast" divides it by 3.'),
+    onChange: (v) => { prof().smoothing = v; sendProfile(); },
+  }),
+  mixingRatio: slider({
+    key: 'p-mix', label: t('Mix with the average screen colour'), min: 0, max: 1, step: 0.01, fmt: pct,
+    ends: [t('− each LED follows its edge'), t('all the same colour +')],
+    hint: t('Each LED takes the colour of its zone, mixed with the average colour of the whole screen. 0 %: contrasted, each side different; 100 %: the whole strip a single colour, more soothing.'),
+    onChange: (v) => { prof().mixingRatio = v; sendProfile(); },
+  }),
+  eyestrainOrDeadzone: slider({
+    key: 'p-eye', label: t('Anti-flash (eye strain)'), min: 0, max: 250,
+    fmt: (v) => (v === 0 ? t('none') : `${Math.round((v / 250) * 100)} %`),
+    ends: [t('− sharp changes'), t('never a harsh flash +')],
+    hint: t('Limits the colour change from one picture to the next, against the flashes of a scene going from black to white. 50 %: an LED takes ~0.07 s to go from black to white; 100 %: ~2 s.'),
+    onChange: (v) => { prof().eyestrainOrDeadzone = v; sendProfile(); },
+  }),
+};
+// In capture, a frame goes out at most at each camera picture (1280×720 at 30 fps); beyond, the rate only
+// matters for Ambience and Audio modes (engine.cpp)
+const cameraFps = () => 30; // camera at 1280×720, 30 fps
+const fpsRow = h('div', { class: 'chips' }, FPS_CHOICES.map((f) => h('button', {
+  'data-v': f,
+  onclick: () => { prof().fps = f; touch('p-fps'); sendProfile(); renderProfiles(true); },
+}, h('span', {}, `${f} Hz`, h('small', {}, t('ambience / audio'))))));
+const fpsNote = h('p', { class: 'hint' });
+// The camera gain follows the picture in real time; this setting tells how far a DARK scene keeps lit LEDs
+// (firmware: DARK_BOOST, compensation threshold = reference gain × 2^(v/25))
+const darkBoost = slider({
+  key: 'darkBoost', label: t('Brighten dark scenes'), min: 0, max: 100, fmt: (v) => (v === 0 ? t('no') : v <= 30 ? t('a little') : v <= 60 ? t('medium') : v <= 85 ? t('a lot') : t('maximum')),
+  ends: [t('− faithful to the picture'), t('LEDs present even in the dark +')],
+  hint: t('On the left, the LEDs reproduce the real brightness: a dark scene darkens them as much. On the right, dark scenes keep brighter LEDs. Bright scenes do not change.'),
+  onChange: (v) => { S.darkBoost = v; cmd('darkBoost', v); },
+});
+const darkFloor = slider({
+  key: 'darkFloor', label: t('Residual white in the dark'), min: 0, max: 40, fmt: (v) => (v === 0 ? t('off') : v <= 10 ? t('very faint') : v <= 20 ? t('faint') : v <= 30 ? t('medium') : t('strong')),
+  ends: [t('− fade to black'), t('more white +')],
+  hint: t('When the picture gets very dark, the LEDs glide softly towards this faint white instead of flickering on noisy colours. At 0, they switch off.'),
+  onChange: (v) => { S.darkFloor = v; cmd('darkFloor', v); },
+});
+$('#profileCard').append(
+  h('p', { class: 'explain' },
+    t('The profile sets how the LEDs follow the picture. The capture styles derive from it: Smart applies it as is, Soft doubles the smoothing, Fast divides it by 3 (and the anti-flash by 2), Average gives a single average colour to every LED.')),
+  ...Object.values(profSliders).map((s) => s.el),
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Maximum LED output rate'))),
+  fpsRow,
+  fpsNote,
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Dark scenes'))),
+  darkBoost.el,
+  darkFloor.el,
+);
+function renderProfiles(force = false) {
+  if (force) editing.clear();
+  if (typeof S.darkBoost === 'number') darkBoost.set(S.darkBoost);
+  if (typeof S.darkFloor === 'number') darkFloor.set(S.darkFloor);
+  for (const [k, s] of Object.entries(profSliders)) s.set(prof()[k]);
+  const cf = cameraFps();
+  $$('button', fpsRow).forEach((b) => {
+    const over = +b.dataset.v > cf;
+    b.classList.toggle('active', +b.dataset.v === prof().fps);
+    b.classList.toggle('over', over);
+    b.title = over ? t('In capture: {cf} frames/s (camera limit). Only has an effect in Ambience and Audio.', { cf }) : '';
+    b.querySelector('small').hidden = !over;
+  });
+  const f = prof().fps;
+  fpsNote.textContent = (f > cf
+    ? t('In capture: {cf} frames/s, no more — the camera only delivers {cf} pictures/s. {f} Hz only matters in Ambience and Audio (smoother effects). ', { cf, f })
+    : t('In capture: {f} frames/s (camera: {cf} pictures/s). ', { cf, f }))
+    + t('Pick the rate of your source or its double: 24 or 48 Hz for a film, 25 or 50 Hz for European TV, 30 or 60 Hz for consoles and US TV — motion stays regular. 60 Hz gives the fastest reaction.');
+}
+
+// ------------------------------------------------------------------------------------------------
+// Settings
+// ------------------------------------------------------------------------------------------------
+// Interface language (English by default, French available); reload to apply everywhere
+const setLangPick = segmented($('#langPick'), (v) => { if (v !== LANG) { setLang(v); location.reload(); } });
+setLangPick(LANG);
+let transport = 'udp';
+const setTransport = segmented($('#transport'), (v) => { transport = v; });
+$('#discover').addEventListener('click', async () => {
+  toast(t('Searching…'));
+  try {
+    const { devices } = await api('/api/discover', {});
+    toast(devices.length ? t('{n} device(s) found', { n: devices.length }) : t('No device found'));
+  } catch (e) { toast(e.message); }
+});
+$('#refresh').addEventListener('click', () => api('/api/refresh', {}).then(() => toast(t('Settings requested'))).catch((e) => toast(e.message)));
+$('#connectIp').addEventListener('click', () => {
+  const ip = $('#manualIp').value.trim();
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return toast(t('Invalid IP address'));
+  api('/api/select', { ip, transport }).then(() => toast(t('Connecting to {ip}', { ip }))).catch((e) => toast(e.message));
+});
+// Current network of the device prefilled (the password is never sent back by the device)
+$('#wifiCard').addEventListener('toggle', (e) => {
+  if (e.target.open && !$('#ssid').value && S.networkName) $('#ssid').value = S.networkName;
+});
+$('#sendWifi').addEventListener('click', async () => {
+  const ssid = $('#ssid').value; const password = $('#wifiPw').value;
+  if (ssid.trim().length < 3) return toast(t('Network name too short'));
+  if (/5\s?G$/i.test(ssid.trim()) && !confirm(t('This network looks like 5 GHz, which the device does not support. Continue?'))) return;
+  if (password.length < 4) return toast(t('Password too short'));
+  try {
+    const r = await api('/api/wifi', { ssid, password });
+    $('#wifiResult').textContent = t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg: r.msg });
+  } catch (e) { toast(e.message); }
+});
+
+function renderDevices() {
+  const box = $('#devices');
+  box.replaceChildren();
+  if (!status.devices.length && !status.ip) box.append(h('div', { class: 'empty' }, t('No device found yet.')));
+  const list = [...status.devices];
+  if (status.ip && !list.some((d) => d.ip === status.ip)) list.unshift({ ip: status.ip, name: S.deviceName || 'AmbiVision' });
+  for (const d of list) {
+    box.append(h('div', {
+      class: `device${d.ip === status.ip ? ' active' : ''}`,
+      onclick: () => api('/api/select', { ip: d.ip, transport }).catch((e) => toast(e.message)),
+    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip)),
+    h('span', {}, d.ip === status.ip ? (status.online ? t('Connected') : t('Offline')) : t('Select'))));
+  }
+  setTransport(status.transport || 'udp');
+  transport = status.transport || 'udp';
+}
+
+const miscToggles = {
+  nightLight: toggle({ key: 'm-night', label: t('Night light'), hint: t('Soft light when the TV is off at night'), onChange: (v) => { S.misc.nightLight = v; cmd('misc', S.misc); } }),
+  switchToMood: toggle({ key: 'm-mood', label: t('Switch to ambience'), hint: t('Ambience mode for 15 min after the screen goes off'), onChange: (v) => { S.misc.switchToMood = v; cmd('misc', S.misc); } }),
+};
+$('#misc').append(...Object.values(miscToggles).map((t) => t.el), h('div', { class: 'btns' },
+  h('button', { class: 'btn', onclick: () => { cmd('programRemote'); toast(t('IR remote learning: follow the manual')); } }, t('Learn an IR remote'))));
+
+// --- Allumage / extinction automatiques -----------------------------------------------------------
+// Shown as -10…+10 (0 = factory); the device receives (v+10)*5. These are adjustments around factory
+// calibrated thresholds (both 0 by default), not levels on a common scale.
+const adjFmt = (v) => (v === 0 ? t('Factory') : `${v > 0 ? '+' : ''}${v}`);
+const sendThr = (k) => (v) => { S.thresholds[k] = v; cmd('thresholds', S.thresholds); };
+
+const thrSliders = {
+  on: slider({
+    key: 'thr-on', label: t('Switch-on threshold'), min: -10, max: 10, fmt: adjFmt,
+    ends: [t('− switches on more easily'), t('needs a brighter picture +')], onChange: sendThr('on'),
+  }),
+  off: slider({
+    key: 'thr-off', label: t('Switch-off threshold'), min: -10, max: 10, fmt: adjFmt,
+    ends: [t('− holds on in the dark'), t('switches off sooner +')], onChange: sendThr('off'),
+  }),
+  enviroment: slider({
+    key: 'thr-env', label: t('Tolerated room brightness'), min: -10, max: 10, fmt: adjFmt,
+    ends: [t('− standby as soon as it gets dim'), t('tolerates a bright room +')], onChange: sendThr('enviroment'),
+  }),
+};
+
+const workInDark = toggle({
+  key: 'm-day', label: t('Only work in dim light'), hint: t('Stays in standby while the room is brighter than the threshold below'),
+  onChange: (v) => { S.misc.workOnlyInNight = v; thrSliders.enviroment.disable(!v); cmd('misc', S.misc); },
+});
+const applyAll = toggle({
+  key: 'm-all', label: t('Apply to every mode'), hint: t('Otherwise only Screen mode switches on and off by itself'),
+  onChange: (v) => { S.misc.applyAutomationToAll = v; cmd('misc', S.misc); },
+});
+
+// Standby on MOVING PICTURES: replaces the former brightness thresholds, which no longer act.
+const sendMotion = () => cmd('motionStandby', S.motionStandby);
+const motionSliders = {
+  threshold: slider({
+    key: 'mo-thr', label: t('Motion sensitivity'), min: 1, max: 20, fmt: (v) => `${v}`,
+    ends: [t('− the slightest motion wakes it'), t('needs more motion +')],
+    onChange: (v) => { S.motionStandby.threshold = v; sendMotion(); },
+  }),
+  idleSeconds: slider({
+    key: 'mo-idle', label: t('Switch-off without moving picture'), min: 10, max: 600, step: 10,
+    fmt: (v) => (v % 60 ? `${v} s` : `${v / 60} min`),
+    ends: [t('− switches off quickly'), t('waits longer +')],
+    onChange: (v) => { S.motionStandby.idleSeconds = v; sendMotion(); },
+  }),
+};
+
+$('#thresholds').append(
+  h('p', { class: 'explain' },
+    t('The device camera watches your screen. As long as the picture MOVES (film, game), the AmbiVision runs; when nothing moves any more (projector off, frozen screen) for the chosen delay, it goes to standby. '),
+    t('A uniform light change (sun, cloud) does not count as motion. No standby during a calibration.')),
+  motionSliders.threshold.el, motionSliders.idleSeconds.el,
+  h('details', { class: 'tips' }, h('summary', {}, t('Which setting to change?')),
+    h('ul', {},
+      h('li', {}, h('b', {}, t('It wakes up while the screen is off')), t(' → raise the sensitivity (need more motion).')),
+      h('li', {}, h('b', {}, t('It goes to standby during a very calm scene')), t(' → lower the sensitivity or lengthen the delay.')),
+      h('li', {}, h('b', {}, t('It stays on too long after the projector is switched off')), t(' → shorten the delay.')))),
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Scope'))),
+  applyAll.el,
+);
+
+// --- Philips Hue ---------------------------------------------------------------------------------
+// The device (not the app) talks to the bridge. Enabling Hue starts pairing: the round button of the bridge
+// must then be pressed. The device then sends the list of lights (HUE_LIGHTS) back, and each light must be
+// placed around the screen to know which zone of the picture to follow.
+let pairing = null; // { until, timer }
+const hueEnabled = toggle({
+  key: 'h-on', label: t('Sync the Hue lights'), hint: t('The device drives the bridge directly'),
+  onChange: (v) => { S.hue.enabled = v; cmd('hueEnabled', v); if (v) startPairing(); else stopPairing(); },
+});
+const hueStatus = h('div', { class: 'hue-status' });
+const pairBox = h('div', { class: 'pair-box' });
+const hueSliders = {
+  brightness: slider({ key: 'h-b', label: t('Light brightness'), min: 0, max: 1, step: 0.01, fmt: pct,
+    ends: [t('− like the LEDs'), t('up to 3× brighter +')], hint: t('Brightness of the Hue lights relative to the followed colour (0 % = the same, 100 % = three times brighter, capped at the maximum of the light).'), onChange: (v) => { S.hue.brightness = v; cmd('hueBrightness', v); } }),
+  deadzone: slider({ key: 'h-d', label: t('Change threshold'), min: 0, max: 1, step: 0.01, fmt: pct,
+    ends: [t('− follows every shade'), t('ignores small variations +')], hint: t('Colour difference below which the light is not updated: avoids saturating the bridge (10 commands/s at most) with invisible shades.'), onChange: (v) => { S.hue.deadzone = v; cmd('hueEyestrain', v); } }),
+  smoothing: slider({ key: 'h-s', label: t('Fade duration'), min: 0, max: 1, step: 0.05, fmt: (v) => `${(v * 2).toFixed(1)} s`,
+    ends: [t('− immediate change'), t('slow fade +')], hint: t('Time a light takes to reach its new colour (bridge transition).'), onChange: (v) => { S.hue.smoothing = v; cmd('hueSmoothing', v); } }),
+};
+
+function startPairing() {
+  stopPairing();
+  const until = Date.now() + 45000;
+  pairing = { until, timer: setInterval(() => {
+    if (Date.now() > until || (S.hue.lights || []).length) { stopPairing(); return; }
+    api('/api/refresh', {}).catch(() => {});
+    renderHue();
+  }, 3000) };
+  renderHue();
+}
+function stopPairing() { if (pairing) clearInterval(pairing.timer); pairing = null; renderHue(); }
+
+// Placement area: screen in the middle, lights to drop around it
+const HW = 400; const HH = 300; const TV = { x: 110, y: 70, w: 180, h: 104 };
+const TRAY_Y = 262;
+const hueSvg = sv('svg', { viewBox: `0 0 ${HW} ${HH}`, class: 'hue-place' });
+let hueDrag = -1;
+const huePos = new Map(); // id -> {x,y} in svg coordinates while editing
+const tvC = () => ({ x: TV.x + TV.w / 2, y: TV.y + TV.h / 2 });
+const isPlaced = (l) => !(l.from === 0 && l.to === 0) && l.x != null && l.y != null && l.y * HH < TRAY_Y - 10;
+
+function lightXY(l, i, n) {
+  if (huePos.has(l.id)) return huePos.get(l.id);
+  if (isPlaced(l)) return { x: l.x * HW, y: l.y * HH };
+  return { x: (HW / (n + 1)) * (i + 1), y: TRAY_Y + 18 };
+}
+function renderHuePlace() {
+  const lights = S.hue.lights || [];
+  hueSvg.replaceChildren();
+  hueSvg.append(sv('rect', { x: 0, y: TRAY_Y, width: HW, height: HH - TRAY_Y, rx: 10, class: 'tray' }));
+  const tt = sv('text', { x: 10, y: TRAY_Y - 6, class: 'cap' }); tt.textContent = t('Unplaced lights ↓'); hueSvg.append(tt);
+  hueSvg.append(sv('rect', { x: TV.x, y: TV.y, width: TV.w, height: TV.h, rx: 6, class: 'tvr' }));
+  const tv = sv('text', { x: tvC().x, y: tvC().y + 5, class: 'tvl' }); tv.textContent = t('Screen'); hueSvg.append(tv);
+  lights.forEach((l, i) => {
+    const p = lightXY(l, i, lights.length);
+    const g = sv('g', { 'data-i': i, class: isPlaced(l) || huePos.has(l.id) ? 'bulb on' : 'bulb' });
+    g.append(sv('circle', { cx: p.x, cy: p.y, r: 15 }));
+    const t = sv('text', { x: p.x, y: p.y + 31 }); t.textContent = l.name.length > 14 ? `${l.name.slice(0, 13)}…` : l.name;
+    g.append(t);
+    hueSvg.append(g);
+  });
+}
+function hueSvgPoint(e) {
+  const r = hueSvg.getBoundingClientRect();
+  return { x: Math.max(0, Math.min(HW, ((e.clientX - r.left) / r.width) * HW)), y: Math.max(0, Math.min(HH, ((e.clientY - r.top) / r.height) * HH)) };
+}
+hueSvg.addEventListener('pointerdown', (e) => {
+  const lights = S.hue.lights || [];
+  const p = hueSvgPoint(e); let best = -1; let bd = 1e9;
+  lights.forEach((l, i) => { const q = lightXY(l, i, lights.length); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } });
+  if (bd < 40) { hueDrag = best; hueSvg.setPointerCapture(e.pointerId); touch('hue-place'); }
+});
+hueSvg.addEventListener('pointermove', (e) => {
+  if (hueDrag < 0) return;
+  const l = S.hue.lights[hueDrag];
+  huePos.set(l.id, hueSvgPoint(e));
+  touch('hue-place');
+  renderHuePlace();
+});
+hueSvg.addEventListener('pointerup', () => {
+  if (hueDrag < 0) return;
+  const l = S.hue.lights[hueDrag]; hueDrag = -1;
+  const p = huePos.get(l.id); huePos.delete(l.id);
+  if (!p) return;
+  if (p.y >= TRAY_Y - 10) {
+    Object.assign(l, { from: 0, to: 0, x: 0, y: (TRAY_Y + 18) / HH });
+  } else {
+    const c = tvC();
+    Object.assign(l, hueRangeFromPosition(p.x, p.y, c.x, c.y, (S.ledsCount.offset || 0) > 0), { x: p.x / HW, y: p.y / HH });
+  }
+  cmd('hueLights', S.hue.lights);
+  toast(p.y >= TRAY_Y - 10 ? t('{name} removed', { name: l.name }) : t('{name} follows the zone {from}–{to} %', { name: l.name, from: l.from, to: l.to }));
+  renderHue();
+});
+
+const hueRetry = h('button', { class: 'btn', onclick: () => { batch(['hueEnabled', false], ['hueEnabled', true]); S.hue.enabled = true; startPairing(); } }, t('Pair again'));
+const hueReload = h('button', { class: 'btn', onclick: () => api('/api/refresh', {}).then(() => toast(t('Lights requested again'))) }, t('Read the lights again'));
+
+$('#hue').append(
+  hueEnabled.el, hueStatus, pairBox,
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Light placement'))),
+  h('p', { class: 'explain' }, t('Drag each light to where it stands relative to the screen: it will take the colour of that side of the picture. A light left at the bottom follows nothing.')),
+  hueSvg,
+  h('div', { class: 'btns' }, hueRetry, hueReload),
+  h('div', { class: 'row-title mt' }, h('span', {}, t('Settings shared by all the lights'))),
+  ...Object.values(hueSliders).map((x) => x.el),
+  h('details', { class: 'tips' }, h('summary', {}, t('Not working? Things to check')),
+    h('ul', {},
+      h('li', {}, h('b', {}, t('Bridge button')), t(': press it within ~30 s of enabling. Otherwise: "Pair again" then press it right away.')),
+      h('li', {}, h('b', {}, t('Same network')), t(': the bridge (Ethernet cable on your router) and the AmbiVision (2.4 GHz Wi-Fi) must be on the same local network. A guest network, a repeater in isolated mode or the router "Wi-Fi isolation" block discovery.')),
+      h('li', {}, h('b', {}, t('No light listed')), t(': pairing did not succeed. If the list stays empty after pressing the button, switch the AmbiVision off and on, then try again.')),
+      h('li', {}, h('b', {}, t('Lights listed but not moving')), t(': they are not placed (all in the tray) — drag them around the screen.')),
+      h('li', {}, h('b', {}, t('Compatible lights')), t(': only colour lights (White and Color Ambiance, Play, Lightstrip...) reproduce colours; White and White Ambiance only change intensity or white.')),
+      h('li', {}, h('b', {}, t('Conflict')), t(': if a Hue Sync entertainment area (app, Sync Box, TV) is active on these lights, it takes over: stop it.')),
+      h('li', {}, h('b', {}, t('Responsiveness')), t(': the bridge accepts about ten commands per second; with many lights, a slight delay and some smoothing are normal.')))),
+);
+
+function renderHue() {
+  const lights = S.hue.lights || [];
+  const placed = lights.filter(isPlaced).length;
+  hueEnabled.set(S.hue.enabled);
+  let cls = 'muted'; let txt = t('Disabled');
+  if (S.hue.enabled && !lights.length) { cls = 'warn'; txt = t('Enabled, but no light received from the bridge: pairing not finished'); }
+  else if (S.hue.enabled && !placed) { cls = 'warn'; txt = t('{n} light(s) detected, none placed: they follow nothing', { n: lights.length }); }
+  else if (S.hue.enabled) { cls = 'ok'; txt = t('Connected: {placed}/{n} light(s) placed', { placed, n: lights.length }); }
+  hueStatus.className = `hue-status ${cls}`;
+  hueStatus.textContent = txt;
+  if (pairing) {
+    const left = Math.max(0, Math.round((pairing.until - Date.now()) / 1000));
+    pairBox.className = 'pair-box show';
+    pairBox.replaceChildren(h('b', {}, t('Press the round button of the Hue bridge now')),
+      h('span', {}, t('Waiting for the lights… {left} s', { left })));
+  } else pairBox.className = 'pair-box';
+  if (!isEditing('hue-place')) renderHuePlace();
+  for (const [k, x] of Object.entries(hueSliders)) x.set(S.hue[k]);
+}
+
+const pingLocal = toggle({ key: 'n-l', label: t('Monitor the local network'), onChange: (v) => { S.networkOptions.pingLocally = v; cmd('networkPing', S.networkOptions); } });
+const pingNet = toggle({ key: 'n-i', label: t('Monitor Internet access'), onChange: (v) => { S.networkOptions.pingInternet = v; cmd('networkPing', S.networkOptions); } });
+const autoUpd = toggle({ key: 'fw', label: t('Automatic updates'), onChange: (v) => { S.updateAutomatically = v; cmd('firmwareAutoUpdate', v); } });
+const kv = h('dl', { class: 'kv' });
+$('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 'btns' },
+  h('button', { class: 'btn', onclick: () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    cmd('setDateAndClock', new Date(), tz); toast(t('Time zone {tz} sent', { tz }));
+  } }, t('Set the time')),
+  h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')),
+  h('button', { class: 'btn danger', onclick: () => {
+    if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, MagicLink, IR remote, Hue pairing, SSH access, saved Wi-Fi networks. Everything will have to be set up again.\n\nContinue?'))) cmd('factoryReset');
+  } }, t('Factory reset')),
+), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')));
+// Update by file: sent to the server, which serves it to the device (the device checks the signature)
+const updFile = h('input', { type: 'file', accept: '.ambi', hidden: true, onchange: async () => {
+  const f = updFile.files[0];
+  updFile.value = '';
+  if (!f || !confirm(t('Install {file} on the device? It restarts afterwards (~1 min).', { file: f.name }))) return;
+  try {
+    const res = await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || res.statusText);
+    toast(t('Version {v} (build {b}) sent: the device checks and installs it', { v: j.version, b: j.build }));
+  } catch (e) { toast(e.message); }
+} });
+$('#device').append(updFile);
+
+// --- SSH maintenance access ---------------------------------------------------------------------------
+const sshToggle = toggle({ key: 'ssh-on', label: t('SSH enabled'), hint: t('SSH server of the device (maintenance)'), onChange: (v) => cmd('sshEnabled', v) });
+const debugToggle = toggle({ key: 'dbg-log', label: t('Detailed log'), hint: t('Diagnostics: slows the device down a little, switch it off afterwards'), onChange: (v) => cmd('debugLog', v) });
+$('#sshToggle').append(sshToggle.el, debugToggle.el);
+$('#sendSshPw').addEventListener('click', async () => {
+  const pw = $('#sshPw').value;
+  if (pw !== $('#sshPw2').value) return toast(t('The two passwords differ'));
+  if (!isValidSshPassword(pw)) return toast(t('8 to 64 ASCII characters, no space or { }'));
+  try {
+    const current = S.ssh?.passwordSet ? $('#sshOld').value : undefined;
+    if (S.ssh?.passwordSet && !current) return toast(t('Enter the current password'));
+    await api('/api/ssh-password', { password: pw, current });
+    $('#sshPw').value = ''; $('#sshPw2').value = ''; $('#sshOld').value = '';
+    toast(t('SSH password sent'));
+  } catch (e) { toast(e.message); }
+});
+const setPacing = segmented($('#pacing'), (v) => { S.magicLinkPacing = +v; cmd('magicLinkPacing', +v); });
+function renderSync() {
+  setPacing(S.magicLinkPacing ?? '');
+  const st = S.syncStats;
+  $('#syncStats').textContent = st
+    ? t('Camera {fps} fps, processing {ms} ms', { fps: st.camFps ?? '?', ms: st.camProcMs ?? '?' })
+      + (st.camAgeMs > 0 ? t(', picture age {age} ms', { age: st.camAgeMs }) : '') + ' · '
+      + t('{fps} frames/s to the LEDs · age when sent {age} ms · write {w} ms', { fps: st.fps, age: st.ageMs, w: st.frameMs })
+      + (S.magicLinkPacing === 2 ? t(' · auto level {l}/8', { l: st.level }) : '')
+    : (S.magicLinkPacing == null ? t('The device does not report its pacing: original firmware?') : '');
+}
+
+function renderSsh() {
+  const ssh = S.ssh;
+  $('#sshCard').hidden = false;
+  if (!ssh) { $('#sshState').textContent = t('The device does not report SSH: original firmware?'); return; }
+  sshToggle.set(ssh.enabled);
+  debugToggle.set(S.debugLog?.enabled);
+  $('#sshOldField').hidden = !ssh.passwordSet;
+  $('#sshState').textContent = ssh.passwordSet ? t('A password has already been set.') : t('No password set yet.');
+}
+
+function renderSettings() {
+  renderDevices();
+  for (const [k, t] of Object.entries(miscToggles)) t.set(S.misc[k]);
+  for (const [k, s] of Object.entries(thrSliders)) s.set(S.thresholds[k]);
+  for (const [k, s] of Object.entries(motionSliders)) s.set(S.motionStandby[k]);
+  workInDark.set(S.misc.workOnlyInNight);
+  applyAll.set(S.misc.applyAutomationToAll);
+  thrSliders.enviroment.disable(!S.misc.workOnlyInNight);
+  renderHue();
+  renderSsh();
+  renderSync();
+  pingLocal.set(S.networkOptions.pingLocally);
+  pingNet.set(S.networkOptions.pingInternet);
+  autoUpd.set(S.updateAutomatically);
+  kv.replaceChildren(...[
+    [t('Model / firmware'), S.deviceName || '—'],
+    [t('Address'), status.ip || '—'],
+    ['Transport', (status.transport || 'udp').toUpperCase()],
+    [t('Wi-Fi network'), S.networkName || '—'],
+    [t('Device time'), S.deviceTime ? `${new Date((S.deviceTime.epoch * 1000) + (Date.now() - S.deviceTime.at)).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: S.deviceTime.tz || 'UTC', dateStyle: 'short', timeStyle: 'short' })} (${S.deviceTime.tz || '?'}${S.deviceTime.ntp ? t(', synchronised over the Internet') : ''})` : '—'],
+    [t('Update'), S.updateState || '—'],
+    [t('Link quality'), S.linkQuality ?? '—'],
+  ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
+}
+
+// Raw console
+$('#sendRaw').addEventListener('click', () => {
+  const payload = $('#raw').value;
+  if (!payload) return;
+  api('/api/raw', { payload }).then(() => toast(t('Sent'))).catch((e) => toast(e.message));
+});
+const logEl = $('#log');
+function addLog(e) {
+  const line = h('div', { class: e.level }, `${new Date(e.t).toLocaleTimeString()} ${{ tx: '→', rx: '←', error: '!' }[e.level] || '·'} ${e.msg.replace(/\n/g, '⏎')}`);
+  logEl.append(line);
+  while (logEl.childElementCount > 300) logEl.firstChild.remove();
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Synchronisation with the server
+// ------------------------------------------------------------------------------------------------
+let boxLedsType = null; // LED type read back from the device (reference to confirm a change)
+function applyStatus(s) {
+  status = s;
+  if (s.state && s.stateVersion !== stateVersion) {
+    stateVersion = s.stateVersion;
+    const incoming = { ...s.state };
+    if (isEditing('mode')) for (const k of MODE_KEYS) delete incoming[k];
+    merge(S, incoming);
+    noteUserState(S);
+    if (s.state.ledsType) boxLedsType = s.state.ledsType;
+    if (S.currentMode !== MODE.TURN_OFF) S.lastOnMode = S.currentMode;
+    // "User" style removed (the same as Smart with a second set of settings): a device left on it goes
+    // back to Smart, which follows the single profile
+    // (the sub-mode applies to the current mode: capture only)
+    if (s.online && S.currentMode === MODE.CAPTURE && S.captureMode === SC.USER && !isEditing('mode')) {
+      S.captureMode = SC.INTELLIGENT;
+      cmd('setSubmode', SC.INTELLIGENT);
+    }
+  }
+  const pill = $('#statusPill');
+  pill.classList.toggle('on', !!s.online);
+  pill.classList.toggle('off', !s.online && !!s.ip);
+  $('#statusText').textContent = s.online ? (S.deviceName || t('Connected')) : (s.ip ? t('Offline') : t('Searching…'));
+  renderAll();
+}
+function renderAll() {
+  renderHome();
+  renderLeds();
+  renderCapture();
+  renderProfiles();
+  renderSettings();
+}
+
+function connectEvents() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('status', (e) => applyStatus(JSON.parse(e.data)));
+  es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
+  es.addEventListener('image', (e) => onImage(JSON.parse(e.data).version));
+  es.onerror = () => {
+    $('#statusText').textContent = t('Server unreachable');
+    $('#statusPill').className = 'status off';
+  };
+}
+api('/api/log').then((l) => l.forEach(addLog)).catch(() => {});
+renderAll();
+connectEvents();

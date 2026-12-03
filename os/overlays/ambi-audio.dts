@@ -1,0 +1,17 @@
+// AmbiVision Pro overlay: H3 analog audio codec (microphone of the "audio" effect).
+// Original board config [audio0]: audio_used = 1, cap_vol = 5; [audiohub] codec_used = 1.
+// The dtb already describes the routing (MIC1 <- Mic, Mic <- MBIAS): enabling the codec is enough.
+// The capture gain is then set with amixer (see ambi-hwcheck.sh).
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target = <&codec>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};

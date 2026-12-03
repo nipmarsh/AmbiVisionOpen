@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AmbiVision">
+  <title>AmbiVision Web</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="glow" id="glow"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="9" width="22" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 12v8M30 12v8M10 4h12M10 28h12" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <span>AmbiVision</span>
+    </div>
+    <button class="status" id="statusPill" data-go="settings" title="Connection" data-i18n-attr="title">
+      <i></i><span id="statusText" data-i18n>Searching…</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- HOME ------------------------------------------------------------------------------------>
+    <section class="view active" id="view-home">
+      <div class="power-row">
+        <button class="power" id="powerBtn" aria-label="Switch on / off" data-i18n-attr="aria-label">
+          <svg viewBox="0 0 24 24"><path d="M12 3v8" stroke-width="2.4" stroke-linecap="round"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0" fill="none" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+        <div class="power-info">
+          <div class="label" id="modeLabel">—</div>
+          <div class="sub" id="subLabel">&nbsp;</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-title"><span data-i18n>Brightness</span><output id="brightOut">100 %</output></div>
+        <input type="range" min="0" max="100" step="1" id="bright" class="slider big">
+      </div>
+
+      <div class="segmented modes" id="modeTabs">
+        <button data-mode="1"><b data-i18n>Screen</b><small>Capture</small></button>
+        <button data-mode="2"><b data-i18n>Ambience</b><small>Mood</small></button>
+        <button data-mode="3"><b data-i18n>Music</b><small>Audio</small></button>
+      </div>
+
+      <div class="card submodes" data-for="1">
+        <div class="row-title"><span data-i18n>Capture style</span></div>
+        <div class="chips" id="sub-1"></div>
+      </div>
+      <div class="card submodes" data-for="2">
+        <div class="row-title"><span data-i18n>Ambience</span></div>
+        <div class="chips" id="sub-2"></div>
+        <div class="manual-color" id="manualColor">
+          <div class="row-title"><span data-i18n>Manual colour</span><output id="colorOut"></output></div>
+          <canvas id="wheel" width="560" height="560" aria-label="Colour wheel" data-i18n-attr="aria-label"></canvas>
+          <div class="swatches" id="colorSwatches"></div>
+        </div>
+        <div class="row-title mt"><span data-i18n>Animation speed</span><output id="moodSpeedOut"></output></div>
+        <input type="range" min="0" max="10" step="1" id="moodSpeed" class="slider">
+      </div>
+      <div class="card submodes" data-for="3">
+        <div class="row-title"><span data-i18n>Music effect</span></div>
+        <div class="chips" id="sub-3"></div>
+      </div>
+    </section>
+
+    <!-- LEDS ------------------------------------------------------------------------------------>
+    <section class="view" id="view-leds">
+      <h2 data-i18n>LED strip</h2>
+      <div class="card">
+        <div class="row-title"><span data-i18n>LED type</span></div>
+        <div class="segmented small" id="ledsType">
+          <button data-v="RGB">RGB</button><button data-v="RGBW">RGBW</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row-title"><span data-i18n>Number of LEDs</span><output id="ledTotalOut"></output></div>
+        <div class="tv-layout">
+          <label class="pos top"><span data-i18n>Top</span><input type="number" min="0" max="400" id="led-top"></label>
+          <label class="pos left"><span data-i18n>Left</span><input type="number" min="0" max="400" id="led-left"></label>
+          <div class="tv"><span data-i18n>Screen</span></div>
+          <label class="pos right"><span data-i18n>Right</span><input type="number" min="0" max="400" id="led-right"></label>
+          <label class="pos bottom"><span data-i18n>Bottom</span><input type="number" min="0" max="400" id="led-bottom"></label>
+        </div>
+        <label class="field"><span data-i18n>Start offset (LEDs)</span><input type="number" min="0" max="400" id="led-offset"></label>
+        <div class="auto">
+          <label class="field grow"><span data-i18n>Auto-distribute a total</span><input type="number" min="10" max="1000" id="led-total" placeholder="e.g. 108" data-i18n-attr="placeholder"></label>
+          <div class="segmented small" id="ledStart"><button data-v="left" data-i18n>Start on the left</button><button data-v="middle" data-i18n>Start in the middle</button></div>
+          <button class="btn" id="ledAuto" data-i18n>Distribute</button>
+        </div>
+        <button class="btn primary wide" id="ledApply" data-i18n>Send to the device</button>
+        <p class="hint" data-i18n>The device is switched off while the layout is sent: switch it back on afterwards.</p>
+      </div>
+      <div class="card">
+        <div class="row-title"><span data-i18n>Brightness per side</span></div>
+        <div class="sides" id="sides"></div>
+      </div>
+      <div class="card">
+        <div class="row-title"><span data-i18n>Wall colour</span><output id="wallOut"></output></div>
+        <div class="walls" id="walls"></div>
+        <p class="hint" data-i18n>Corrects the colours according to the tint of the wall behind the screen (gamma + RGB scale).</p>
+      </div>
+    </section>
+
+    <!-- CAPTURE --------------------------------------------------------------------------------->
+    <section class="view" id="view-capture">
+      <h2>Capture</h2>
+      <p class="explain" data-i18n>In order, from 1 to 4. Steps 1 to 3 only need to be redone if the camera or the screen moves.</p>
+
+      <div class="card">
+        <div class="row-title"><span data-i18n>1. Locate the screen</span><output id="orientOut"></output></div>
+        <p class="explain" data-i18n>Leave a <b>bright</b> picture (the white <a href="mire.html" target="_blank" rel="noopener">test pattern</a>) or a <b>video</b> full screen, then start the detection: the device switches the LEDs off, locates the screen to the sub-pixel, then measures the lens distortion (step 2) right away.</p>
+        <div class="btns">
+          <button class="btn primary" id="detectApp" data-i18n>Detect the screen</button>
+          <button class="btn" id="takePhoto" data-i18n>Take a photo</button>
+        </div>
+        <div class="wizard" id="detectWizard"></div>
+        <svg id="track" viewBox="0 0 640 480" class="track"></svg>
+        <p class="hint" data-i18n>Adjust by hand if needed: drag the 4 points onto the corners of the screen (as seen by the camera). Use "Rotate" if the camera is mounted upside down or sideways.</p>
+        <div class="btns">
+          <button class="btn" id="rotate" data-i18n>Rotate 90°</button>
+          <button class="btn primary" id="sendPoints" data-i18n>Send the corners</button>
+        </div>
+      </div>
+
+      <div class="card" id="lensCard">
+        <div class="row-title"><span data-i18n>2. Lens distortion (fisheye)</span></div>
+        <p class="explain" data-i18n>The camera lens is very wide-angle: the straight edges of the screen look <b>curved</b> on the photo. The device takes it into account so that the capture zones follow the real edges (and to find the black bars of films).</p>
+        <div class="btns">
+          <button class="btn primary" id="estimateLens" data-i18n>Measure automatically</button>
+        </div>
+        <p class="hint" data-i18n>Measured by the device (LEDs off) from the corners of step 1; already done by "Detect the screen". Check that the curved frame follows the edges of the screen on the photo; otherwise, adjust the slider.</p>
+        <div class="wizard" id="lensWizard"></div>
+      </div>
+
+      <div class="card">
+        <div class="row-title"><span data-i18n>3. Zones read for the LEDs</span></div>
+        <p class="explain" data-i18n>Each LED takes the colour of a small zone along the edge of the screen facing it. Thin zones react to the detail of the edge; deep zones give more stable colours.</p>
+        <div id="areas"></div>
+      </div>
+      <div class="card">
+        <div class="row-title"><span data-i18n>4. Colour calibration</span></div>
+        <p class="explain" data-i18n>Two steps <b>in order</b>, measured by the device camera on your real setup, with the <a href="mire.html" target="_blank" rel="noopener">test pattern</a> on screen and the room in the dark. The screen corners must be set first.</p>
+        <ol class="steps" start="0">
+          <li data-i18n><b>Exposure</b> (white pattern): exposure locked to the projector colour wheel (no colour bands) and reference gain of the screen white.</li>
+          <li data-i18n><b>Camera</b> (white pattern): does the camera see the screen white as a real white? Also corrects the tint of each side (the lens does not render the same tint everywhere).</li>
+        </ol>
+        <div class="btns">
+          <button class="btn primary" id="calibExposure" data-i18n>0. Exposure</button>
+          <button class="btn primary" id="calibCamera" data-i18n>1. Camera</button>
+          <button class="btn" id="calibReset" data-i18n>Reset</button>
+        </div>
+        <p class="hint" id="calibHint"></p>
+        <div class="wizard" id="calibWizard"></div>
+      </div>
+      <details class="card">
+        <summary data-i18n>Advanced: camera</summary>
+        <div class="row-title mt"><span data-i18n>Camera colour (set by step 1)</span></div>
+        <div id="gains"></div>
+      </details>
+    </section>
+
+    <!-- PROFILE --------------------------------------------------------------------------------->
+    <section class="view" id="view-profiles">
+      <h2 data-i18n>Profile</h2>
+      <div class="card" id="profileCard"></div>
+    </section>
+
+    <!-- SETTINGS -------------------------------------------------------------------------------->
+    <section class="view" id="view-settings">
+      <h2 data-i18n>Connection</h2>
+      <div class="card">
+        <div class="devices" id="devices"></div>
+        <div class="btns">
+          <button class="btn" id="discover" data-i18n>Search</button>
+          <button class="btn" id="refresh" data-i18n>Read the settings again</button>
+        </div>
+        <div class="auto">
+          <label class="field grow"><span data-i18n>Manual IP</span><input id="manualIp" inputmode="decimal" placeholder="192.168.1.50"></label>
+          <div class="segmented small" id="transport"><button data-v="udp">UDP</button><button data-v="tcp">TCP</button></div>
+          <button class="btn" id="connectIp" data-i18n>Connect</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-title"><span data-i18n>Language</span></div>
+        <div class="segmented small" id="langPick"><button data-v="en">English</button><button data-v="fr">Français</button></div>
+      </div>
+
+      <details class="card" id="wifiCard">
+        <summary data-i18n>Set up the device Wi-Fi</summary>
+        <ol class="steps">
+          <li data-i18n>When it has no known Wi-Fi network (first boot, factory reset, moved house), the device opens the open network <b>ambivisionpro</b> for 10 minutes, about 90 s after power-on.</li>
+          <li data-i18n>Connect <b>the machine running the server</b> to that network.</li>
+          <li data-i18n>Enter your <b>2.4 GHz</b> Wi-Fi (5 GHz is not supported) and send.</li>
+        </ol>
+        <label class="field"><span data-i18n>Network name (SSID)</span><input id="ssid" autocomplete="off"></label>
+        <label class="field"><span data-i18n>Password</span><input id="wifiPw" type="password" autocomplete="off" placeholder="not read back: the device never sends it" data-i18n-attr="placeholder"></label>
+        <button class="btn primary wide" id="sendWifi" data-i18n>Send to the device (10.42.0.1)</button>
+        <p class="hint" id="wifiResult"></p>
+      </details>
+
+      <details class="card" id="syncCard">
+        <summary data-i18n>LED pacing (MagicLink)</summary>
+        <p class="hint" data-i18n><b>Original</b>: cautious pacing of the original app (~6 frames/s over Bluetooth). <b>Auto</b>: speeds up as long as the controller keeps up, backs off otherwise. <b>Fast</b>: maximum rate, only try it if Auto stays stable (risk of lost frames). The Bluetooth link tops out at about 8 frames/s anyway.</p>
+        <div class="segmented small" id="pacing"><button data-v="0" data-i18n>Original</button><button data-v="2">Auto</button><button data-v="1" data-i18n>Fast</button></div>
+        <p class="hint" id="syncStats"></p>
+      </details>
+
+      <details class="card" id="sshCard">
+        <summary data-i18n>Maintenance access (SSH)</summary>
+        <p class="hint" data-i18n>Choose the password of user <b>lufa</b>, then connect with <code>ssh lufa@&lt;device address&gt;</code>. The password travels in clear text on your local network (like the Wi-Fi one): choose one you do not use anywhere else. As long as no password is set, the account is locked; afterwards the current password is required to change it.</p>
+        <div id="sshToggle"></div>
+        <p class="hint" id="sshState"></p>
+        <label class="field" id="sshOldField" hidden><span data-i18n>Current password</span><input id="sshOld" type="password" autocomplete="current-password"></label>
+        <label class="field"><span data-i18n>New password</span><input id="sshPw" type="password" autocomplete="new-password"></label>
+        <label class="field"><span data-i18n>Confirmation</span><input id="sshPw2" type="password" autocomplete="new-password"></label>
+        <button class="btn primary wide" id="sendSshPw" data-i18n>Set the password</button>
+      </details>
+
+      <h2 data-i18n>Automatic on and off</h2>
+      <div class="card" id="thresholds"></div>
+
+      <h2 data-i18n>Other automations</h2>
+      <div class="card" id="misc"></div>
+
+      <h2>Philips Hue</h2>
+      <div class="card" id="hue"></div>
+
+      <h2 data-i18n>Device</h2>
+      <div class="card" id="device"></div>
+
+      <details class="card">
+        <summary data-i18n>Console &amp; log</summary>
+        <div class="auto">
+          <label class="field grow"><span data-i18n>Raw payload (without "AmbiVision")</span><input id="raw" placeholder="4 OVERALL_BRIGHTNESS={50} \n" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <button class="btn" id="sendRaw" data-i18n>Send</button>
+        </div>
+        <pre class="log" id="log"></pre>
+      </details>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-go="home" class="active"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span data-i18n>Home</span></button>
+    <button data-go="leds"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke-width="2"/><circle cx="7" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="17" cy="12" r="1.6"/></svg>LED</button>
+    <button data-go="capture"><svg viewBox="0 0 24 24"><path d="M4 8V5h3M20 8V5h-3M4 16v3h3M20 16v3h-3" fill="none" stroke-width="2"/><circle cx="12" cy="12" r="3.2"/></svg>Capture</button>
+    <button data-go="profiles"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" stroke-width="2"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg><span data-i18n>Profile</span></button>
+    <button data-go="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke-width="2"/></svg><span data-i18n>Settings</span></button>
+  </nav>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+# Host tests of the pure modules (no OpenCV): make -C firmware/tests
+CXX ?= c++
+CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
+SRC := ../src
+
+all: test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+	./test_magiclink
+	./test_remote
+	./test_audio
+	./test_calib
+	./test_activity
+	./test_hue_state
+	./test_lens
+	./test_calib_auto
+	./test_lens_fit
+
+test_magiclink: test_magiclink.cpp $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/curves_tables.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_magiclink.cpp $(SRC)/magiclink_proto.cpp
+
+test_remote: test_remote.cpp $(SRC)/remote_proto.cpp $(SRC)/remote_proto.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_remote.cpp $(SRC)/remote_proto.cpp
+
+test_audio: test_audio.cpp $(SRC)/audio_fx.cpp $(SRC)/audio_fx.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_audio.cpp $(SRC)/audio_fx.cpp
+
+test_calib: test_calib.cpp $(SRC)/calib.cpp $(SRC)/calib.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_calib.cpp $(SRC)/calib.cpp
+
+test_activity: test_activity.cpp $(SRC)/activity.cpp $(SRC)/activity.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_activity.cpp $(SRC)/activity.cpp
+
+test_hue_state: test_hue_state.cpp $(SRC)/hue_state.cpp $(SRC)/hue_state.h $(SRC)/core/json.cpp check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_hue_state.cpp $(SRC)/hue_state.cpp $(SRC)/core/json.cpp
+
+test_lens: test_lens.cpp $(SRC)/lens.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_lens.cpp
+
+test_calib_auto: test_calib_auto.cpp $(SRC)/calib_auto.cpp $(SRC)/calib_auto.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_calib_auto.cpp $(SRC)/calib_auto.cpp
+
+test_lens_fit: test_lens_fit.cpp $(SRC)/lens_fit.cpp $(SRC)/lens_fit.h $(SRC)/lens.h check.h
+	$(CXX) $(CXXFLAGS) -O2 -o $@ test_lens_fit.cpp $(SRC)/lens_fit.cpp
+
+clean:
+	rm -f test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit
+
+.PHONY: all clean
+
+# Read the "5" answer back with public/protocol.js (Node; AMBI_PROTOCOL_JS outside the repository)
+roundtrip: test_remote
+	./test_remote --dump | node roundtrip.mjs
+
+.PHONY: roundtrip

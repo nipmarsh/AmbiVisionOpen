@@ -1,0 +1,5 @@
+# AmbiVision: the whole network is handed to NetworkManager (the firmware uses nmcli, and the setup access
+# point 10.42.0.1 is a NetworkManager shared connection).
+network:
+  version: 2
+  renderer: NetworkManager

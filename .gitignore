@@ -1,0 +1,28 @@
+# Generated / build artifacts
+data/
+dist-demo/
+firmware/build/
+firmware/release/
+build-core/
+node_modules/
+
+# Compiled host test binaries (sources stay versioned)
+firmware/tests/test_magiclink
+firmware/tests/test_remote
+firmware/tests/test_audio
+firmware/tests/test_calib
+firmware/tests/test_activity
+firmware/tests/test_hue_state
+firmware/tests/test_lens
+firmware/tests/test_calib_auto
+firmware/tests/test_lens_fit
+firmware/tests/*.o
+*.dSYM/
+
+# Never commit signing keys, SD images or device backups
+*.pem
+*.img
+*.img.xz
+backup/
+
+.DS_Store

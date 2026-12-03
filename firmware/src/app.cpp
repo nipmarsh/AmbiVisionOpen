@@ -1,0 +1,798 @@
+#include "app.h"
+#include "audio_input.h"
+#include "engine.h"
+#include "hue.h"
+#include "ir.h"
+#include "log.h"
+#include "magiclink.h"
+#include "settings_store.h"
+#include "system.h"
+#include "updater.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <sys/socket.h>
+
+static constexpr char VERSION[] = "36L"; // reported version (L = open firmware, build Updater::BUILD)
+// Monotonic clock (immune to time settings: SET_CURRENT_TIME, NTP)
+using core::nowMs;
+static std::string sshPasswordMarker() { return Updater::runtimeDir() + "/.ssh_password_set"; }
+constexpr size_t MAX_TCP_CLIENTS = 8;
+constexpr size_t MAX_TCP_BACKLOG = 4 * 1024 * 1024; // client that no longer reads: disconnected
+constexpr int LED_PERIOD_MS = 1000;       // front LED: monitoring (camera, MagicLink)
+constexpr int LED_BLINK_MS = 500;         // blinking during IR learning
+constexpr int IR_FLASH_MS = 150;          // flash at each IR code received
+constexpr int TCP_IDLE_MS = 50, TCP_INCOMPLETE_MS = 2000;
+
+App::App(const std::string &settingsPath, core::Loop *loop)
+    : loop_(loop), path_(settingsPath), engine_(new Engine(loop)), link_(new MagicLink), hue_(new Hue(loop)), ir_(new IrReceiver(loop)),
+      updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop)
+{
+    cfg_ = store::load(path_);
+    name_ = sys::boardId() + "_V." + VERSION;
+    magicLinkDev_ = sys::env("AMBI_MAGICLINK_DEV");
+    const std::string envDebug = sys::env("AMBI_DEBUG"); // same rule as ambilog::init
+    envDebug_ = !envDebug.empty() && envDebug[0] != '0';
+    sshPasswordSet_ = sys::fileExists(sshPasswordMarker());
+    audio_.reset(new AudioInput([this](const afx::Frame &f) { engine_->setAudio(f); }, loop));
+    saveTimer_.setSingleShot(true);
+    saveTimer_.setInterval(2000); // grouped settings: one slider move = a single write
+    saveTimer_.setCallback([this]() { saveNow(); });
+    udp_.onRead([this](const char *d, size_t n, const core::Addr &from) { readUdp(d, n, from); });
+    tcp_.onAccept([this](core::TcpConn::Ptr s) { newTcp(std::move(s)); });
+    // photoReady / screenFound: run in the main thread (Engine posts them to the loop)
+    engine_->onPhotoReady([this]() { onPhoto(); });
+    engine_->onScreenFound([this](const ScreenResult &r) { onScreen(r); });
+    // Gains retained by the camera calibration: saved and sent to the modules
+    hue_->setSnapshotPath(path_ + ".hue-snapshot"); // state of the lights from before sync, kept on disk
+    engine_->onCalibApplied([this](int r, int g, int b) {
+        cfg_.cameraGainR = r;
+        cfg_.cameraGainG = g;
+        cfg_.cameraGainB = b;
+        applyConfig();
+        saveTimer_.start();
+    });
+    // Settings found by a device calibration (exposure, per-side tint): applied, saved
+    engine_->onConfigPatch([this](std::function<void(DeviceConfig &)> f) {
+        f(cfg_);
+        applyConfig();
+        saveTimer_.start();
+    });
+    // Content presence (moving picture) -> Hue sync driving (snapshot/restore of the lights)
+    engine_->onActivityChanged([this](bool) { updateHueDriving(); });
+    // Colours: direct call from the capture thread, without going through the main thread's event loop
+    // (latency). MagicLink::submit and Hue::onLeds only copy the last picture under a lock into their
+    // buffers; Hue sends at its own pace (≤ 10 req/s).
+    engine_->onLeds([this](const uint8_t *rgb, size_t n) {
+        link_->submit(rgb, n);
+        hue_->onLeds(rgb, n);
+    });
+    hue_->onPaired([this](const std::string &bridge, const std::string &user) {
+        cfg_.hueBridge = bridge;
+        cfg_.hueUser = user;
+        saveTimer_.start();
+    });
+    // Strip (re)connected: it announces its LED count. Restarting it amounts to asking for a recalibration:
+    // that count is adopted, distributed over the sides and saved (callback from the MagicLink thread ->
+    // main thread)
+    link_->onStatusChanged([this](bool connected, int firmware, int hwLeds) {
+        if (!connected) return;
+        loop_->post([this, firmware, hwLeds, alive = std::weak_ptr<bool>(alive_)]() {
+            if (alive.lock()) adoptLinkLedCount(firmware, hwLeds);
+        });
+    });
+    hue_->onLights([this](const std::vector<std::pair<int, std::string>> &found) {
+        if (!rp::mergeHueLights(cfg_.hueLights, found)) return;
+        logi("Hue: %zu light(s) in the configuration (new ones must be placed in the remote)", cfg_.hueLights.size());
+        hue_->setConfig(cfg_);
+        saveTimer_.start();
+    });
+    ir_->onCode([this](int c) { onIr(c); });
+    updater_->onRestartRequested([this]() {
+        saveNow();
+        loop_->after(1500, [this]() { loop_->quit(0); }); // the service restarts the most recent build
+    });
+    // IR learning: at most 20 s between two presses
+    irTimer_.setSingleShot(true);
+    irTimer_.setInterval(20000);
+    irTimer_.setCallback([this]() {
+        logi("IR: learning interrupted (timeout)");
+        irProgramming_ = 0;
+        saveTimer_.start();
+    });
+    // AUTO_OFF_MOOD: mood mode switches itself off after 180 min, or 24 h if automatic switch-off is
+    // disabled
+    moodOffTimer_.setSingleShot(true);
+    moodOffTimer_.setCallback([this]() {
+        if (cfg_.currentMode != MODE_MOOD) return;
+        logi("ambiance : extinction automatique (%s)", cfg_.moodAutoOff ? "180 min" : "24 h");
+        setMode(MODE_OFF);
+        applyConfig();
+        saveTimer_.start();
+    });
+    // Front LED: one check per second at rest (2 wake-ups/s only while blinking during IR learning)
+    ledTimer_.setInterval(LED_PERIOD_MS);
+    ledTimer_.setCallback([this]() { ledTick(); });
+}
+
+App::~App()
+{
+    *alive_ = false;
+    saveNow();
+    engine_->stop();
+    link_->shutdown();
+    // The capture thread calls link_/hue_ directly: it must be stopped before they are destroyed. Thread
+    // stuck beyond the delay: immediate end of the process (core::Thread::stuck, see thread.h), never a
+    // destruction under a live thread.
+    engine_->stopWait(3000, "capture");
+    // Capture thread stopped (no more light driving): restore the Hue state from before sync before
+    // destroying the modules. The loop is pumped while the PUTs go out, hard limit ~800 ms (unreachable
+    // bridge included: processOnce returns at the latest at the timeout).
+    if (hue_) {
+        hue_->setDriving(false);
+        for (int i = 0; i < 16 && hue_->restorePending(); ++i) loop_->processOnce(50);
+    }
+    link_->stopWait(3000, "MagicLink");
+    loop_->cancel(photoTimeout_);
+    loop_->cancel(irFlashTimer_);
+    clients_.clear();
+    sys::setLed("green_led", false);
+}
+
+bool App::start(uint16_t port)
+{
+    if (!udp_.bind(port, true)) {
+        loge("UDP port %u unavailable", port);
+        return false;
+    }
+    if (!tcp_.listen(port)) logw("TCP port %u unavailable", port);
+    applyConfig();
+    engine_->start();
+    link_->start();
+    ir_->start();
+    ledTimer_.start();
+    sys::setLed("green_led", true);
+    // Unconfigured device: no saved Wi-Fi, or not connected 90 s after boot -> access point "ambivisionpro"
+    // for 10 min (time to enter the Wi-Fi), then normal reconnection
+    loop_->after(90000, [this]() { setupHotspotIfNeeded(); });
+    logi("AmbiVision %s (build %d) ready on port %u (settings: %s)", VERSION, Updater::BUILD, port, path_.c_str());
+    return true;
+}
+
+void App::setupHotspotIfNeeded(bool force)
+{
+    std::weak_ptr<bool> alive = alive_;
+    auto open = [this, alive]() {
+        const auto a = alive.lock();
+        if (!a || !*a) return;
+        sys::startHotspot();
+        loop_->after(10 * 60 * 1000, []() { sys::stopHotspot(); });
+    };
+    if (force) { open(); return; }
+    sys::savedWifi([this, alive, open](std::vector<std::string> names) {
+        if (names.empty()) { logi("Wi-Fi: no saved network"); open(); return; }
+        sys::wifiName([open](const std::string &cur) {
+            if (cur.empty()) { logi("Wi-Fi: not connected"); open(); }
+        });
+    });
+}
+
+rp::Runtime App::runtime() const
+{
+    rp::Runtime rt;
+    rt.linkQuality = link_->linkQuality();
+    rt.networkName = wifi_;
+    rt.timeEpoch = (long long)std::time(nullptr);
+    rt.timezone = timezone_;
+    rt.ntpSynced = ntpSynced_;
+    rt.version = name_;
+    {
+        const time_t t = std::time(nullptr);
+        struct tm tmv;
+        localtime_r(&t, &tmv);
+        rt.needSystemTime = tmv.tm_year + 1900 < 2024;
+    }
+    rt.updateState = updater_->state();
+    rt.irProgramming = irProgramming_;
+    rt.sshPasswordSet = sshPasswordSet_;
+    // MagicLink sync (last ~30 s period; zeros before the first period)
+    const MagicLink::Stats st = link_->stats();
+    rt.syncValid = true;
+    rt.syncFps = int(std::lround(st.fps));
+    rt.syncFrameMs = st.frameMs;
+    rt.syncAgeMs = st.ageMs;
+    rt.syncLevel = st.level;
+    rt.syncPacketPause = st.packetPause;
+    const Engine::CaptureStats cs = engine_->captureStats();
+    rt.camFps = int(std::lround(cs.cameraFps));
+    rt.camProcMs10 = int(std::lround(cs.procMs * 10));
+    rt.camAgeMs = cs.ageMs < 0 ? -1 : int(std::lround(cs.ageMs));
+    rt.camOutFps = int(std::lround(cs.outputFps));
+    rt.debugActive = ambilog::debug();
+    const Engine::CalibStatus calib = engine_->calibStatus();
+    rt.calibActive = calib.active;
+    rt.calibDone = calib.done;
+    rt.calibStep = calib.step;
+    rt.calibPct = calib.pct;
+    rt.calibCode = calib.code;
+    const Engine::JobText jt = engine_->jobText();
+    rt.calibWaiting = jt.waiting;
+    rt.calibAsk = jt.ask;
+    rt.calibLog = jt.log;
+    return rt;
+}
+
+// Detailed log (info + debug): AMBI_DEBUG=1 wins, then DEBUG_LOG (persistent), then DEBUG_OUTPUTS_ON_NOW
+// (until restart). Otherwise warnings and errors only.
+void App::applyLogLevel()
+{
+    const bool on = envDebug_ || cfg_.debugLog || debugNow_;
+    const int level = on ? ambilog::Debug : ambilog::Warn;
+    if (ambilog::level() == level) return;
+    if (!on) logi("log: details disabled (warnings and errors only)");
+    ambilog::setLevel(level);
+    if (on) logi("log: details enabled (%s)", envDebug_ ? "AMBI_DEBUG" : cfg_.debugLog ? "DEBUG_LOG" : "DEBUG_OUTPUTS_ON_NOW");
+}
+
+// Pushes the configuration to the modules
+void App::applyConfig()
+{
+    applyLogLevel();
+    engine_->setConfig(cfg_);
+    hue_->setConfig(cfg_);
+    applyAudio();
+    applyMoodAutoOff();
+    updater_->setSource(cfg_.updateUrl, cfg_.autoUpdate);
+    if (!sshApplied_ || sshState_ != cfg_.sshEnabled) {
+        sshApplied_ = true;
+        sshState_ = cfg_.sshEnabled;
+        sys::setSsh(cfg_.sshEnabled); // asynchrone
+    }
+    MagicLink::Setup s;
+    s.layout.left = unsigned(std::max(0, cfg_.cLeftLED));
+    s.layout.top = unsigned(std::max(0, cfg_.cTopLED));
+    s.layout.right = unsigned(std::max(0, cfg_.cRightLED));
+    s.layout.bottom = unsigned(std::max(0, cfg_.cBottomLED));
+    s.layout.offset = unsigned(std::max(0, cfg_.cOffsetLED));
+    s.layout.rgbw = cfg_.cLEDtype == 1;
+    s.luts.gamma[0] = cfg_.gammaRed; s.luts.gamma[1] = cfg_.gammaGreen; s.luts.gamma[2] = cfg_.gammaBlue;
+    s.luts.side[0] = cfg_.cLeftBrightness; s.luts.side[1] = cfg_.cTopBrightness;
+    s.luts.side[2] = cfg_.cRightBrightness; s.luts.side[3] = cfg_.cBottomBrightness;
+    s.luts.overall = cfg_.overallBrigthness;
+    s.luts.limit[0] = cfg_.reductionRed; s.luts.limit[1] = cfg_.reductionGreen; s.luts.limit[2] = cfg_.reductionBlue;
+    for (int i = 0; i < 4; ++i)
+        for (int c = 0; c < 3; ++c) s.zoneGain[i][c] = cfg_.zoneGain[i][c];
+    if (!magicLinkDev_.empty()) s.device = magicLinkDev_;
+    s.btAddr = cfg_.magicLinkAddr;
+    s.wifi = cfg_.magicLinkStartupMode == 1;
+    // Hardware smoothing: profile + offset per sub-mode
+    static constexpr int extra[6] = {0, 3, 10, 3, 6, 0};
+    const int sub = std::max(1, std::min(5, cfg_.captureMode));
+    const int base = sub == 5 ? cfg_.userSmoothing : cfg_.generalSmoothing + extra[sub];
+    s.smoothing = uint8_t(std::max(0, std::min(0x31, base)));
+    s.pacing = std::max(0, std::min(int(ml::PACING_AUTO), cfg_.magicLinkPacing)); // MAGIC_LINK_PACING
+    // The MagicLink sends its tables to the controller at each configure(): only when they change (a mode,
+    // Hue or profile setting does not touch the strip)
+    std::vector<int> sig{int(s.layout.left), int(s.layout.top), int(s.layout.right), int(s.layout.bottom), int(s.layout.offset),
+                         int(s.layout.halving), s.layout.rgbw, s.luts.overall, s.colorCurve, s.want24bit, s.smoothing, s.wifi,
+                         s.pacing};
+    sig.reserve(sig.size() + 6 + 16);
+    for (int i = 0; i < 3; ++i) { sig.push_back(s.luts.gamma[i]); sig.push_back(s.luts.limit[i]); }
+    for (int i = 0; i < 4; ++i) {
+        sig.push_back(s.luts.side[i]);
+        for (int c = 0; c < 3; ++c) sig.push_back(s.zoneGain[i][c]);
+    }
+    const std::string sigText = s.device + '|' + s.btAddr;
+    if (sig != linkSig_ || sigText != linkSigText_) {
+        linkSig_.swap(sig);
+        linkSigText_ = sigText;
+        link_->configure(s);
+    }
+    updateHueDriving(); // hueEnabled/mode ont pu changer
+}
+
+// Hue sync drives the lights only in capture mode, with a moving picture and the camera ready. On change,
+// Hue::setDriving triggers the snapshot (first time) or the restore of the lights.
+void App::updateHueDriving()
+{
+    const bool driving = cfg_.hueEnabled && cfg_.currentMode == MODE_CAPTURE && engine_->contentActive() &&
+                         engine_->cameraOk() && !engine_->searching();
+    if (driving == hueDriving_) return;
+    hueDriving_ = driving;
+    hue_->setDriving(driving);
+}
+
+// Microphone: opened when entering audio mode; if missing, at most one new attempt every 30 s (applyConfig
+// is called at every setting: no burst of ALSA opens)
+void App::adoptLinkLedCount(int firmware, int hwLeds)
+{
+    const int total = std::max(0, cfg_.cLeftLED) + std::max(0, cfg_.cTopLED) + std::max(0, cfg_.cRightLED) +
+                      std::max(0, cfg_.cBottomLED);
+    int count = hwLeds;
+    if (firmware < 9 && total > 255) {
+        // fw < 9: the controller only announces the low byte of the LED count -> ambiguous beyond 255
+        if ((total & 0xFF) != hwLeds)
+            logw("MagicLink: %d LEDs announced (low byte) for %d configured: ambiguous beyond 255, setting kept", hwLeds, total);
+        return;
+    }
+    if (firmware >= 9 && hwLeds >= 255) count = hwLeds + 1; // the status adds 0xFF, not 0x100 (ml::parseStatus)
+    if (count <= 0 || count == total || count > int(ml::MAX_LEDS)) return;
+    // Strip start: middle of the bottom if an offset was set (same convention as the remote)
+    if (!rp::autoDistributeLeds(cfg_, count, cfg_.cOffsetLED > 0)) return;
+    logw("MagicLink: strip with %d LEDs (setting: %d): count adopted and saved, left %d top %d right %d bottom %d, offset %d",
+         count, total, cfg_.cLeftLED, cfg_.cTopLED, cfg_.cRightLED, cfg_.cBottomLED, cfg_.cOffsetLED);
+    saveTimer_.start();
+    applyConfig();
+}
+
+void App::applyAudio()
+{
+    const bool want = cfg_.currentMode == MODE_AUDIO;
+    if (!want) {
+        audio_->setActive(false);
+        audioWanted_ = false;
+        return;
+    }
+    if (audioWanted_ && audioTry_ >= 0 && nowMs() - audioTry_ <= 30000) return; // already open, or recent attempt
+    audioWanted_ = true;
+    audioTry_ = nowMs();
+    audio_->setActive(true); // no effect if the microphone is already open
+}
+
+void App::applyMoodAutoOff()
+{
+    if (cfg_.currentMode != MODE_MOOD) {
+        moodOffTimer_.stop();
+        moodOffArmed_ = -1;
+        return;
+    }
+    const int armed = cfg_.moodAutoOff ? 1 : 0;
+    if (armed == moodOffArmed_ && moodOffTimer_.isActive()) return;
+    moodOffArmed_ = armed;
+    moodOffTimer_.start((cfg_.moodAutoOff ? 180 : 24 * 60) * 60 * 1000);
+}
+
+void App::saveNow()
+{
+    if (saveTimer_.isActive()) saveTimer_.stop();
+    store::save(path_, cfg_);
+}
+
+// Front LED: green = running; red = problem (camera or MagicLink missing), blinking during IR learning,
+// short flash at each IR code received.
+void App::ledTick()
+{
+    ledPhase_ = !ledPhase_;
+    updateLeds();
+}
+
+void App::updateLeds()
+{
+    const bool issue = !engine_->cameraOk() || (!link_->connected() && cfg_.currentMode != MODE_OFF);
+    bool red = issue;
+    if (irProgramming_) red = ledPhase_;
+    if (nowMs() < irFlashUntil_) red = !red;
+    if (int(red) != ledRed_) {
+        sys::setLed("red_led", red); // sysfs write only when the state changes
+        ledRed_ = red;
+    }
+    const int period = irProgramming_ ? LED_BLINK_MS : LED_PERIOD_MS;
+    if (ledTimer_.isActive() && ledTimer_.interval() != period) ledTimer_.start(period);
+}
+
+void App::setMode(int mode)
+{
+    if (mode < MODE_CAPTURE || mode > MODE_OFF || mode == cfg_.currentMode) return;
+    if (mode == MODE_OFF) cfg_.preprevMode = cfg_.currentMode; // mode restored when switched on again
+    cfg_.prevMode = cfg_.currentMode;
+    cfg_.currentMode = mode;
+}
+
+void App::nextSubmode()
+{
+    int *sub = cfg_.currentMode == MODE_MOOD ? &cfg_.moodMode : cfg_.currentMode == MODE_AUDIO ? &cfg_.audioMode : &cfg_.captureMode;
+    *sub = *sub >= 5 ? 1 : *sub + 1;
+}
+
+// IR remote: learning in 6 presses, then 3 actions
+void App::onIr(int code)
+{
+    // Short flash of the red LED: on (or off) right away, restored after 150 ms
+    irFlashUntil_ = nowMs() + IR_FLASH_MS;
+    updateLeds();
+    loop_->cancel(irFlashTimer_);
+    irFlashTimer_ = loop_->after(IR_FLASH_MS + 10, [this]() { updateLeds(); });
+    if (irProgramming_) {
+        // Learning order: presses left 6..1 -> mode, mode 2, sub-mode, sub-mode 2, off, off 2
+        const std::array<int *, 6> slot{{&cfg_.irDisable2, &cfg_.irDisable, &cfg_.irChangeSubmode2, &cfg_.irChangeSubmode,
+                                         &cfg_.irChangeMode2, &cfg_.irChangeMode}};
+        // A code already learnt during this sequence is ignored
+        for (size_t i = size_t(irProgramming_); i < slot.size(); ++i)
+            if (*slot[i] == code) {
+                logi("IR: code %d already used", code);
+                return;
+            }
+        *slot[size_t(irProgramming_ - 1)] = code;
+        logi("IR : appris %d/6 (code %d)", 7 - irProgramming_, code);
+        engine_->flash(1);
+        if (--irProgramming_) {
+            irTimer_.start();
+        } else {
+            irTimer_.stop();
+            engine_->flash(3);
+            logi("IR: learning finished");
+        }
+        saveTimer_.start(); // IR codes: nothing to send to the modules
+        return;
+    }
+    if (code == 0) return;
+    if (code == cfg_.irChangeMode || code == cfg_.irChangeMode2) {
+        static constexpr int next[5] = {MODE_CAPTURE, MODE_MOOD, MODE_AUDIO, MODE_CAPTURE, MODE_CAPTURE};
+        setMode(cfg_.currentMode == MODE_OFF ? cfg_.preprevMode : next[std::max(0, std::min(4, cfg_.currentMode))]);
+        logi("IR: mode %d", cfg_.currentMode);
+    } else if (code == cfg_.irChangeSubmode || code == cfg_.irChangeSubmode2) {
+        if (cfg_.currentMode == MODE_OFF) setMode(cfg_.preprevMode);
+        else nextSubmode();
+        logi("IR: next sub-mode");
+    } else if (code == cfg_.irDisable || code == cfg_.irDisable2) {
+        setMode(cfg_.currentMode == MODE_OFF ? cfg_.preprevMode : int(MODE_OFF));
+        logi("IR: %s", cfg_.currentMode == MODE_OFF ? "off" : "on again");
+    } else {
+        return;
+    }
+    applyConfig();
+    saveTimer_.start();
+}
+
+void App::onScreen(const ScreenResult &r)
+{
+    if (r.ok) {
+        cfg_.screenTrackA = r.corners[0];
+        cfg_.screenTrackB = r.corners[1];
+        cfg_.screenTrackC = r.corners[2];
+        cfg_.screenTrackD = r.corners[3];
+        cfg_.screenCalibrationState = 3;
+    } else {
+        cfg_.screenCalibrationState = 2;
+    }
+    applyConfig();
+    saveTimer_.start();
+}
+
+void App::readUdp(const char *data, size_t n, const core::Addr &from)
+{
+    // One datagram = one command normally, several stuck together accepted
+    std::string buf(data, n);
+    const Reply reply = [this, from](const std::string &out) {
+        if (!udp_.sendTo(out, from)) logw("UDP answer not sent (%u bytes)", unsigned(out.size()));
+    };
+    for (const std::string &c : rp::splitStream(buf, true)) handle(c, reply);
+}
+
+// TCP: byte stream. Commands may arrive split or stuck together: split on the "AmbiVision" prefix; an
+// uncertain end of command is processed after 50 ms of silence.
+void App::newTcp(core::TcpConn::Ptr s)
+{
+    // Too many clients (dead connections of a phone that left...): the oldest one is disconnected
+    if (clients_.size() >= MAX_TCP_CLIENTS) {
+        logw("TCP: too many clients, disconnecting the oldest one");
+        dropClient(clients_.front().get());
+    }
+    clients_.push_back(std::make_unique<TcpClient>());
+    TcpClient *c = clients_.back().get();
+    c->sock = s;
+    const int one = 1; // KeepAliveOption
+    setsockopt(s->fd(), SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
+    c->idle.setLoop(loop_);
+    c->idle.setSingleShot(true);
+    c->idleMs = TCP_IDLE_MS;
+    c->idle.setCallback([this, c]() { readTcp(c, nullptr, 0, true); });
+    s->onData([this, c](const char *d, size_t n) { readTcp(c, d, n, false); });
+    // Client gone: its state is freed (after the current callback)
+    s->onClosed([this, c](const std::string &) {
+        loop_->post([this, c, alive = std::weak_ptr<bool>(alive_)]() {
+            if (alive.lock()) dropClient(c);
+        });
+    });
+}
+
+// Client forcibly disconnected (or gone): no callback of its socket may reach its state any more
+void App::dropClient(TcpClient *c)
+{
+    const auto it = std::find_if(clients_.begin(), clients_.end(), [c](const std::unique_ptr<TcpClient> &p) { return p.get() == c; });
+    if (it == clients_.end()) return; // already freed
+    if (c->sock) {
+        c->sock->onData(nullptr);
+        c->sock->onClosed(nullptr);
+        c->sock->close();
+    }
+    clients_.erase(it);
+}
+
+void App::readTcp(TcpClient *c, const char *data, size_t n, bool flush)
+{
+    core::TcpConn::Ptr s = c->sock;
+    if (!s || !s->isOpen()) return;
+    std::string &buf = c->buf;
+    if (n) buf.append(data, n);
+    const std::vector<std::string> cmds = rp::splitStream(buf, flush);
+    // 50 ms of silence: probable end of command; an obviously truncated command waits 2 more seconds,
+    // then is abandoned
+    core::Timer &idle = c->idle;
+    if (buf.empty()) {
+        idle.stop();
+        c->idleMs = TCP_IDLE_MS;
+    } else if (flush && c->idleMs > TCP_IDLE_MS) {
+        logw("TCP: incomplete command abandoned (%u bytes)", unsigned(buf.size()));
+        buf.clear();
+        c->idleMs = TCP_IDLE_MS;
+    } else {
+        c->idleMs = flush ? TCP_INCOMPLETE_MS : TCP_IDLE_MS;
+        idle.start(c->idleMs);
+    }
+    if (cmds.empty()) return;
+    std::weak_ptr<core::TcpConn> guard(s);
+    const Reply reply = [guard](const std::string &out) {
+        const core::TcpConn::Ptr g = guard.lock();
+        if (!g || !g->isOpen()) return;
+        if (g->pendingWrite() > MAX_TCP_BACKLOG) {
+            logw("TCP: client no longer reading, disconnected");
+            g->close();
+            return;
+        }
+        g->write(out);
+    };
+    for (const std::string &cmd : cmds) handle(cmd, reply);
+}
+
+void App::sendCalibResult(const Reply &reply)
+{
+    std::string out = rp::calibResult(cfg_);
+    if (const auto jpg = engine_->lastPhoto()) {
+        out.reserve(out.size() + 5 + jpg->size());
+        out += "IMAGE";
+        out += *jpg;
+    }
+    reply(out);
+}
+
+void App::onPhoto()
+{
+    std::vector<Reply> waiters;
+    waiters.swap(photoWaiters_);
+    for (const Reply &r : waiters) sendCalibResult(r);
+}
+
+// SEND_DUMP_FILES: log in chunks "LOG_DUMP_FILE=[position/size]" + text
+void App::sendLogs(const Reply &reply)
+{
+    const std::string path = sys::env("AMBI_LOG");
+    FILE *f = path.empty() ? nullptr : std::fopen(path.c_str(), "rbe");
+    if (!f) {
+        reply("AmbiVisionLOG_DUMP_FILE=[0/0]\n");
+        return;
+    }
+    std::fseek(f, 0, SEEK_END);
+    const long size = std::ftell(f);
+    const long start = std::max<long>(0, size - 512 * 1024); // the last 512 KB
+    std::fseek(f, start, SEEK_SET);
+    std::string chunk(32 * 1024, '\0');
+    for (long pos = start; pos < size;) {
+        const size_t got = std::fread(&chunk[0], 1, chunk.size(), f);
+        if (got == 0) break;
+        reply("AmbiVisionLOG_DUMP_FILE=[" + std::to_string(pos) + "/" + std::to_string(size) + "]\n" + chunk.substr(0, got));
+        pos += long(got);
+    }
+    std::fclose(f);
+}
+
+// SSH_PASSWORD={new} (first setting, marker runtime/.ssh_password_set missing) or SSH_PASSWORD={new}{old}
+// (afterwards): passed to the root script on standard input, which checks the old one against /etc/shadow.
+// One change at a time; 3 failures (old missing or wrong, script failure) -> every SSH_PASSWORD refused for
+// 5 min. Only a marker (without the secret) tells that a password was chosen (SSH_PASSWORD_SET). Copies of
+// the secret are wiped on a best-effort basis: others remain in freed memory (network buffers, command
+// splitting strings, process buffer).
+void App::changeSshPassword(rp::Changes &ch)
+{
+    std::string pw, old;
+    pw.swap(ch.sshPasswordValue);
+    old.swap(ch.sshPasswordOld);
+    const auto wipe = [&pw, &old]() {
+        std::fill(pw.begin(), pw.end(), '\0');
+        std::fill(old.begin(), old.end(), '\0');
+    };
+    const int64_t now = nowMs();
+    if (sshGuard_.blocked(now)) {
+        logw("SSH: SSH_PASSWORD refused (too many failures, new attempt possible 5 min after the last lock)");
+    } else if (sshPasswordBusy_) {
+        logw("SSH: change already in progress, SSH_PASSWORD refused");
+    } else if (sshPasswordSet_ && old.empty()) {
+        sshGuard_.failed(now);
+        logw("SSH: SSH_PASSWORD refused: a password is already set, {new}{old} format required");
+    } else {
+        sshPasswordBusy_ = true;
+        std::weak_ptr<bool> alive = alive_;
+        sys::setSshPassword(pw, old, [this, alive](int code) {
+            const auto a = alive.lock();
+            if (!a || !*a) return;
+            sshPasswordBusy_ = false;
+            if (code != 0) {
+                sshGuard_.failed(nowMs());
+                return;
+            }
+            sshGuard_.succeeded();
+            sys::writeFile(sshPasswordMarker(), "1\n");
+            sshPasswordSet_ = true;
+        });
+    }
+    wipe();
+}
+
+void App::handle(const std::string &command, const Reply &reply)
+{
+    rp::Command cmd = rp::parse(command);
+    if (cmd.type == rp::Cmd::None) return;
+    if (ambilog::debug()) logCommand(cmd);
+    bool changed = false, restartLink = false;
+    switch (cmd.type) {
+    case rp::Cmd::None:
+        return;
+    case rp::Cmd::Ping: {
+        const int64_t now = nowMs();
+        if (wifiChecked_ < 0 || now - wifiChecked_ > 30000) {
+            // Async: the name will be used by the next answer
+            wifiChecked_ = now;
+            std::weak_ptr<bool> alive = alive_;
+            sys::wifiName([this, alive](const std::string &name) {
+                const auto a = alive.lock();
+                if (a && *a) wifi_ = name;
+            });
+            sys::timeInfo([this, alive](const std::string &tz, bool ntp) {
+                const auto a = alive.lock();
+                if (a && *a) { timezone_ = tz; ntpSynced_ = ntp; }
+            });
+        }
+        reply(rp::pingReply(name_, cfg_.magicLinkID, link_->firmware(), link_->connected()));
+        return;
+    }
+    case rp::Cmd::GetAll:
+        reply(rp::settingsFrame(cfg_, runtime()));
+        return;
+    case rp::Cmd::Mode:
+        setMode(cmd.arg);
+        changed = true;
+        break;
+    case rp::Cmd::Submode:
+        if (cmd.arg >= 1 && cmd.arg <= 5) {
+            if (cfg_.currentMode == MODE_MOOD) cfg_.moodMode = cmd.arg;
+            else if (cfg_.currentMode == MODE_AUDIO) cfg_.audioMode = cmd.arg;
+            else cfg_.captureMode = cmd.arg;
+            changed = true;
+        }
+        break;
+    case rp::Cmd::Color:
+        cfg_.currentMoodColorR = std::max(0, std::min(255, cmd.r));
+        cfg_.currentMoodColorG = std::max(0, std::min(255, cmd.g));
+        cfg_.currentMoodColorB = std::max(0, std::min(255, cmd.b));
+        changed = true;
+        break;
+    case rp::Cmd::Blink:
+        hue_->blink(cmd.arg);
+        break;
+    case rp::Cmd::Calib:
+        if (cmd.arg == 1) {
+            // 81: screen search by the device (~10 s); the app reads SCREEN_CALIB_STATE back
+            cfg_.screenCalibrationState = 1;
+            engine_->startScreenSearch();
+        } else {
+            // 82/83: colour wizard, never implemented by the original firmware ("Not supported yet")
+            logi("calibration %d: not supported (colour calibration: web remote)", cmd.arg);
+        }
+        break;
+    case rp::Cmd::CalibResult:
+        if (!engine_->lastPhoto() && engine_->cameraOk()) {
+            photoWaiters_.push_back(reply);
+            engine_->requestPhoto();
+            loop_->cancel(photoTimeout_);
+            photoTimeout_ = loop_->after(1500, [this]() { onPhoto(); }); // without a picture: answer without a photo
+        } else {
+            sendCalibResult(reply);
+        }
+        return;
+    case rp::Cmd::UpdateFirmware:
+        updater_->check(true);
+        break;
+    case rp::Cmd::SetDefault:
+        cfg_ = store::factoryDefaults(cfg_);
+        std::remove((path_ + ".hue-snapshot").c_str()); // light state of another owner
+        sys::forgetWifi(); // resale: no network of the owner left
+        loop_->after(3000, [this]() { setupHotspotIfNeeded(true); });
+        logi("factory reset: everything back to defaults");
+        changed = true;
+        break;
+    case rp::Cmd::Settings: {
+        rp::Changes ch = rp::apply(cmd.settings, cfg_);
+        if (ch.sshPassword) changeSshPassword(ch);
+        for (const std::string &k : ch.ignored) logi("setting ignored: %s", k.c_str());
+        if (ch.updateCameraView) engine_->requestPhoto(); // photo taken in the background, returned by "9"
+        if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
+            if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
+            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens") engine_->startJob(ch.calibName);
+            else if (ch.calibName == "continue") engine_->continueJob();
+            else {
+                if (ch.calibName == "cancel") engine_->cancelJob();
+                engine_->startCalibration(ch.calibName);
+            }
+        }
+        if (ch.factoryReset) {
+            cfg_ = store::factoryDefaults(cfg_);
+            std::remove((path_ + ".hue-snapshot").c_str());
+            sys::forgetWifi(); // resale: no network of the owner left
+            loop_->after(3000, [this]() { setupHotspotIfNeeded(true); });
+            logi("factory reset: everything back to defaults");
+        }
+        if (ch.network) {
+            const std::string ssid = ch.ssid, pw = ch.password;
+            loop_->after(200, [ssid, pw]() { sys::connectWifi(ssid, pw); }); // after the "Ok" answer
+        }
+        if (!ch.timezone.empty()) { sys::setTimezone(ch.timezone); timezone_ = ch.timezone; }
+        if (!ch.date.empty()) sys::setDateTime(ch.date, ch.clock);
+        if (ch.debugLog) debugNow_ = false; // explicit choice: replaces a previous DEBUG_OUTPUTS_ON_NOW
+        if (ch.debugOutputs) {
+            sys::enableDebugAccess();
+            debugNow_ = true; // detailed log until restart (not saved)
+        }
+        if (ch.updateFirmware) updater_->check(true);
+        restartLink = ch.restartMagicLink;
+        if (ch.programRemote) {
+            irProgramming_ = 6;
+            irTimer_.start();
+            updateLeds(); // blink right away
+            engine_->flash(2);
+            logi("IR: learning — press in order: mode (×2), sub-mode (×2), off (×2)");
+        }
+        if (ch.sendDumpFiles) sendLogs(reply);
+        changed = ch.any(); // ignored keys or SSH password alone: nothing to save
+        break;
+    }
+    }
+    if (changed) {
+        applyConfig();
+        saveTimer_.start();
+    }
+    // RESTART_MAGIC_LINK_POSITION: reopen AFTER applyConfig (the new configuration is already sent).
+    // MAGIC_LINK_WIFI / ADDR do not need it: configure() reopens the link.
+    if (restartLink) link_->reconnect();
+    static const std::string ok = "AmbiVisionOk\n";
+    reply(ok);
+}
+
+// Debug mode: command received (keys only: no value, SSH_PASSWORD must not appear)
+void App::logCommand(const rp::Command &cmd) const
+{
+    switch (cmd.type) {
+    case rp::Cmd::Ping: return; // presence polled every second by the remote: not interesting
+    case rp::Cmd::Settings: {
+        std::string keys;
+        for (const rp::Entry &e : cmd.settings) {
+            if (keys.size() > 200) { keys += " …"; break; }
+            keys += ' ';
+            keys += e.key;
+        }
+        logd("command 4:%s", keys.c_str());
+        return;
+    }
+    case rp::Cmd::Color: logd("command 1: colour %d %d %d", cmd.r, cmd.g, cmd.b); return;
+    case rp::Cmd::Blink: logd("command 0: blink Hue light %d", cmd.arg); return;
+    case rp::Cmd::Mode: logd("command 2: mode %d", cmd.arg); return;
+    case rp::Cmd::Submode: logd("command 3: sub-mode %d", cmd.arg); return;
+    case rp::Cmd::GetAll: logd("command 5"); return;
+    case rp::Cmd::UpdateFirmware: logd("command 6"); return;
+    case rp::Cmd::SetDefault: logd("command 7"); return;
+    case rp::Cmd::Calib: logd("command 8%d", cmd.arg); return;
+    case rp::Cmd::CalibResult: logd("command 9"); return;
+    case rp::Cmd::None: return;
+    }
+}

@@ -1,0 +1,23 @@
+# AmbiVision firmware (camera unit software)
+[Unit]
+Description=AmbiVision - camera unit firmware
+Wants=network-online.target bluetooth.target sound.target
+After=network-online.target bluetooth.target sound.target systemd-udev-settle.service
+# 100 restarts within 10 min, then reboot the device
+StartLimitIntervalSec=600
+StartLimitBurst=100
+StartLimitAction=reboot
+
+[Service]
+User=lufa
+Group=lufa
+SupplementaryGroups=video audio input dialout bluetooth plugdev netdev
+WorkingDirectory=/home/lufa/runtime
+ExecStartPre=/bin/sleep 10
+ExecCondition=/usr/local/lib/ambivision/ambi-start.sh check
+ExecStart=/usr/local/lib/ambivision/ambi-start.sh
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

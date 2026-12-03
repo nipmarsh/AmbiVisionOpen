@@ -1,0 +1,106 @@
+// Application: 45457 server (UDP + TCP), configuration, glue between the modules
+// (capture, MagicLink, Hue, microphone, IR, front LEDs, updates, maintenance).
+#pragma once
+#include "core/loop.h"
+#include "core/net.h"
+#include "model.h"
+#include "remote_proto.h"
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+class Engine;
+class MagicLink;
+class Hue;
+class AudioInput;
+class IrReceiver;
+class Updater;
+struct ScreenResult;
+
+class App {
+public:
+    App(const std::string &settingsPath, core::Loop *loop);
+    ~App();
+    App(const App &) = delete;
+    App &operator=(const App &) = delete;
+    bool start(uint16_t port = 45457);
+
+private:
+    using Reply = std::function<void(const std::string &)>;
+    // TCP client: command splitting buffer and silence timer (probable end of command)
+    struct TcpClient {
+        core::TcpConn::Ptr sock;
+        std::string buf;
+        core::Timer idle;
+        int idleMs = 0;   // timer delay (50 ms, or 2 s for an obviously truncated command)
+    };
+
+    void readUdp(const char *data, size_t n, const core::Addr &from);
+    void newTcp(core::TcpConn::Ptr s);
+    void readTcp(TcpClient *c, const char *data, size_t n, bool flush);
+    void dropClient(TcpClient *c);
+    void onPhoto();
+    void saveNow();
+    void onIr(int code);
+    void onScreen(const ScreenResult &r);
+    void ledTick();
+    void updateLeds();
+    void handle(const std::string &command, const Reply &reply);
+    void logCommand(const rp::Command &cmd) const;
+    void applyConfig();
+    void adoptLinkLedCount(int firmware, int hwLeds); // strip (re)connected: its LED count is authoritative
+    void applyLogLevel();
+    void setMode(int mode);
+    void nextSubmode();
+    void sendCalibResult(const Reply &reply);
+    void sendLogs(const Reply &reply);
+    void changeSshPassword(rp::Changes &ch);
+    void applyAudio();
+    void applyMoodAutoOff();
+    void updateHueDriving(); // combines hueEnabled/mode/activity -> Hue::setDriving (snapshot/restore)
+    void setupHotspotIfNeeded(bool force = false); // setup access point (10 min)
+    rp::Runtime runtime() const;
+
+    core::Loop *loop_;
+    std::string path_;
+    DeviceConfig cfg_;
+    // Modules (destroyed with the application)
+    std::unique_ptr<Engine> engine_;
+    std::unique_ptr<MagicLink> link_;
+    std::unique_ptr<Hue> hue_;
+    std::unique_ptr<AudioInput> audio_;
+    std::unique_ptr<IrReceiver> ir_;
+    std::unique_ptr<Updater> updater_;
+    core::UdpSocket udp_;
+    core::TcpServer tcp_;
+    core::Timer saveTimer_, ledTimer_, irTimer_, moodOffTimer_;
+    core::Loop::TimerId photoTimeout_ = 0, irFlashTimer_ = 0;
+    std::vector<Reply> photoWaiters_;
+    std::string name_;                      // "<board>_V.<version>" (ping, VERSION), computed once
+    std::string magicLinkDev_;              // $AMBI_MAGICLINK_DEV (read once)
+    std::string wifi_;
+    std::string timezone_;   // device time zone (timedatectl), refreshed with the Wi-Fi name
+    bool ntpSynced_ = false;
+    int64_t wifiChecked_ = -1;   // monotonic clock (nowMs); -1 = never
+    int irProgramming_ = 0;   // apprentissage IR : appuis restants (6..1)
+    int64_t irFlashUntil_ = 0;
+    bool ledPhase_ = false;                 // red LED blinking (IR learning)
+    int ledRed_ = -1;                       // last written state of the red LED (-1 = unknown)
+    bool sshApplied_ = false, sshState_ = false;
+    bool sshPasswordSet_ = false;
+    bool sshPasswordBusy_ = false;          // one change at a time (no bursts of attempts)
+    rp::SshPasswordGuard sshGuard_;         // 3 failures -> refused for 5 min
+    bool envDebug_ = false;                 // AMBI_DEBUG=1: detailed log no matter what
+    bool debugNow_ = false;                 // DEBUG_OUTPUTS_ON_NOW: detailed log until restart
+    bool hueDriving_ = false;               // last "sync drives the lights" state sent to Hue
+    bool audioWanted_ = false;              // audio mode requested at the last applyConfig
+    int64_t audioTry_ = -1;                 // last attempt to open the microphone (ms; -1 = never)
+    int moodOffArmed_ = -1;                 // AUTO_OFF_MOOD of the armed timer (-1 = not in mood mode)
+    std::vector<std::unique_ptr<TcpClient>> clients_; // TCP clients, oldest first
+    // Last configuration sent to the MagicLink (avoids resending the tables on every setting)
+    std::vector<int> linkSig_;
+    std::string linkSigText_;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true); // async callbacks after destruction
+};

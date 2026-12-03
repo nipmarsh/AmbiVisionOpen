@@ -1,0 +1,197 @@
+#include "effects.h"
+#include <algorithm>
+#include <cmath>
+
+namespace fx {
+
+namespace {
+
+// Fractional part in [0, 1) (replaces fmod(fmod(h, 1) + 1, 1))
+inline double frac(double h) { return h - std::floor(h); }
+
+void hsv(double h, double s, double v, uint8_t &r, uint8_t &g, uint8_t &b)
+{
+    h = frac(h) * 6.0;
+    const int i = std::min(5, int(h));
+    const double f = h - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+    double rr, gg, bb;
+    switch (i) {
+    case 0: rr = v; gg = t; bb = p; break;
+    case 1: rr = q; gg = v; bb = p; break;
+    case 2: rr = p; gg = v; bb = t; break;
+    case 3: rr = p; gg = q; bb = v; break;
+    case 4: rr = t; gg = p; bb = v; break;
+    default: rr = v; gg = p; bb = q; break;
+    }
+    r = uint8_t(rr * 255 + 0.5);
+    g = uint8_t(gg * 255 + 0.5);
+    b = uint8_t(bb * 255 + 0.5);
+}
+
+constexpr double TWO_PI = 6.283185307179586477;
+
+// Table sine (1024 points per turn, linear interpolation: error < 5e-6, invisible on 8 bits): the "nature"
+// effect needed 6 per LED and per frame.
+struct SinTable {
+    static constexpr int N = 1024;
+    float v[N + 1];
+    SinTable()
+    {
+        for (int i = 0; i <= N; ++i) v[i] = float(std::sin(TWO_PI * i / N));
+    }
+    double operator()(double x) const
+    {
+        const double t = frac(x * (1.0 / TWO_PI)) * N;
+        const int i = std::min(N - 1, int(t));
+        const double f = t - i;
+        return v[i] + (v[i + 1] - v[i]) * f;
+    }
+};
+const SinTable &sinTable()
+{
+    static const SinTable t; // thread-safe initialisation (C++11)
+    return t;
+}
+
+// Deterministic smooth noise (sum of sines) for the "nature" effect
+inline double wave(const SinTable &sn, double x, double seed) { return 0.5 + 0.25 * sn(x + seed) + 0.25 * sn(1.7 * x + 2.3 * seed); }
+
+} // namespace
+
+void mood(int sub, int speed, uint8_t r0, uint8_t g0, uint8_t b0, unsigned n, double t, std::vector<uint8_t> &rgb)
+{
+    rgb.resize(size_t(n) * 3); // capacity kept from frame to frame
+    uint8_t *o = rgb.data();
+    const double sp = 0.05 + speed / 200.0 * 0.95; // 0..200 -> 0.05..1
+    const double inv = n ? 1.0 / n : 0;
+    switch (sub) {
+    case RELAX: { // slow breathing of the chosen colour (same colour everywhere)
+        const double k = 0.55 + 0.45 * std::sin(t * sp * 1.2);
+        const uint8_t r = uint8_t(r0 * k), g = uint8_t(g0 * k), b = uint8_t(b0 * k);
+        for (unsigned i = 0; i < n; ++i, o += 3) { o[0] = r; o[1] = g; o[2] = b; }
+        break;
+    }
+    case DISCO: { // vivid colours changing by blocks (8 blocks: 8 colours computed)
+        const int step = int(t * (1 + sp * 6));
+        uint8_t cache[8][3];
+        bool have[8] = {false, false, false, false, false, false, false, false};
+        for (unsigned i = 0; i < n; ++i, o += 3) {
+            const int block = std::min(7, int(double(i) / n * 8)); // pos = i / n
+            if (!have[block]) {
+                hsv(((step * 7 + block * 3) % 12) / 12.0, 1, 1, cache[block][0], cache[block][1], cache[block][2]);
+                have[block] = true;
+            }
+            o[0] = cache[block][0]; o[1] = cache[block][1]; o[2] = cache[block][2];
+        }
+        break;
+    }
+    case RAINBOW: {
+        const double h0 = t * sp * 0.2;
+        for (unsigned i = 0; i < n; ++i, o += 3) hsv(i * inv + h0, 1, 1, o[0], o[1], o[2]);
+        break;
+    }
+    case NATURE: { // slowly waving greens, blues and ochres
+        const SinTable &sn = sinTable();
+        const double x0 = t * sp * 0.6;
+        for (unsigned i = 0; i < n; ++i, o += 3) {
+            const double x = x0 + i * inv * 6.0;
+            const double h = 0.08 + 0.5 * wave(sn, x, 1.0);
+            hsv(h, 0.55 + 0.35 * wave(sn, x * 0.7, 4.0), 0.5 + 0.5 * wave(sn, x * 0.5, 7.0), o[0], o[1], o[2]);
+        }
+        break;
+    }
+    default: // MANUAL: fixed colour
+        for (unsigned i = 0; i < n; ++i, o += 3) { o[0] = r0; o[1] = g0; o[2] = b0; }
+        break;
+    }
+}
+
+Profile profileFor(const DeviceConfig &c)
+{
+    Profile p;
+    const bool user = c.captureMode == 5;
+    p.smoothing = user ? c.userSmoothing : c.generalSmoothing;
+    p.mixing = user ? c.userMixingRatio : c.generalMixingRatio;
+    p.eyestrain = user ? c.userEyestrainDeadzone : c.generalEyestrainDeadzone;
+    p.fps = user ? c.userFPS : c.generalFPS;
+    p.darkFloor = std::max(0, std::min(40, c.darkFloor));
+    switch (c.captureMode) {
+    case 2: p.smoothing = std::min(30, p.smoothing * 2); break; // soft
+    case 3: p.smoothing /= 3; p.eyestrain /= 2; break;        // fast
+    case 4: p.average = true; break;                           // average
+    default: break;                                            // smart, user
+    }
+    p.fps = std::max(5, std::min(60, p.fps));
+    return p;
+}
+
+void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const float avg[3], std::vector<uint8_t> &out, float dt,
+                       float gainComp)
+{
+    if (state_.size() != in.size()) {
+        state_.resize(in.size());
+        for (size_t i = 0; i < in.size(); ++i) state_[i] = in[i] * gainComp;
+        conf_.assign(in.size() / 3, 1.f);
+    }
+    out.resize(in.size());
+    if (!(dt >= 0)) dt = 1.f / REF_FPS;            // NaN: no reference
+    dt = std::min(dt, 0.25f);                        // gap (standby, slow camera): no jump
+    const float frames = dt * REF_FPS;               // number of elapsed "frames at 30 fps"
+    const float a30 = 1.f / (1.f + std::max(0, std::min(30, p.smoothing)) / 3.f); // 0 -> immediate, 30 -> ~0.09
+    const float alpha = a30 >= 1.f ? 1.f : 1.f - std::pow(1.f - a30, frames);
+    const float mix = std::max(0, std::min(100, p.mixing)) / 100.f;
+    const float maxStep = p.eyestrain > 0 ? std::max(2.f, 255.f - std::min(250, p.eyestrain)) * frames : 255.f;
+    // Target = input × (1 - mix) + average × mix (constant terms hoisted out of the loop); loop per LED over
+    // 3 components, without modulo
+    const float keep = p.average ? 0.f : 1 - mix;
+    float base[3];
+    for (int c = 0; c < 3; ++c) base[c] = (p.average ? avg[c] : avg[c] * mix) * gainComp;
+    const uint8_t *src = in.data();
+    float *st = state_.data();
+    uint8_t *dst = out.data();
+    const size_t n = in.size() / 3 * 3;
+    const float k = keep * gainComp;
+    // Dark scenes: below DARK_LEVEL each LED glides towards a VERY FAINT WHITE (DARK_FLOOR) instead of keeping
+    // a tint that is only camera noise (measured on a dark film: LEDs at 0..3, each channel jumping between
+    // levels -> "fairy lights"), and smoothing there is up to 4× slower (soft transition). DARK_FLOOR = 8 is
+    // still 1 on 5-bit controllers (value >> 3), so never off. Adjustable (DARK_FLOOR, 0 = fade to black);
+    // the transition zone spans at least 16 levels above it
+    const float DARK_FLOOR = float(p.darkFloor), DARK_LEVEL = std::max(24.f, DARK_FLOOR + 16.f);
+    // White only replaces the colour when the CAMERA sees nothing but noise (raw level, before gain
+    // compensation: measured noise ≈ 2.5). A colourful but dark scene that the compensation of a high gain
+    // brings below DARK_LEVEL keeps its tint, raised to at least the residual white level.
+    const float invComp = gainComp > 0 ? 1.f / gainComp : 1.f;
+    for (size_t i = 0; i < n; i += 3) {
+        float t[3];
+        for (int c = 0; c < 3; ++c) t[c] = p.average ? base[c] : src[i + c] * k + base[c];
+        const float tmax = std::max(t[0], std::max(t[1], t[2]));
+        float &cf = conf_[i / 3];
+        cf += (std::max(0.f, std::min(1.f, (tmax * invComp - 4.f) / 12.f)) - cf) * alpha; // smoothed camera confidence
+        const float wt = std::max(cf, std::max(0.f, std::min(1.f, (tmax - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))));
+        const float a = alpha * (0.25f + 0.75f * wt);
+        for (int c = 0; c < 3; ++c) {
+            const float d = std::max(-maxStep, std::min(maxStep, (t[c] - st[i + c]) * a));
+            st[i + c] += d;
+        }
+        float r = st[i], g = st[i + 1], b = st[i + 2];
+        const float mx = std::max(r, std::max(g, b));
+        if (mx < DARK_LEVEL) {
+            if (mx > 0.f && mx < DARK_FLOOR) { const float s = DARK_FLOOR / mx; r *= s; g *= s; b *= s; } // tint raised to the floor
+            const float w = std::max(cf, std::max(0.f, (mx - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))); // 0: faint white, 1: colour
+            r = DARK_FLOOR + (r - DARK_FLOOR) * w;
+            g = DARK_FLOOR + (g - DARK_FLOOR) * w;
+            b = DARK_FLOOR + (b - DARK_FLOOR) * w;
+        }
+        dst[i] = uint8_t(std::max(0.f, std::min(255.f, r + 0.5f)));
+        dst[i + 1] = uint8_t(std::max(0.f, std::min(255.f, g + 0.5f)));
+        dst[i + 2] = uint8_t(std::max(0.f, std::min(255.f, b + 0.5f)));
+    }
+    for (size_t i = n; i < in.size(); ++i) { // size not a multiple of 3 (should not happen)
+        const float target = p.average ? avg[i % 3] : in[i] * (1 - mix) + avg[i % 3] * mix;
+        const float d = std::max(-maxStep, std::min(maxStep, (target - st[i]) * alpha));
+        st[i] += d;
+        dst[i] = uint8_t(std::max(0.f, std::min(255.f, st[i] + 0.5f)));
+    }
+}
+
+} // namespace fx

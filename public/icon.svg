@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#2eb5cd" stop-opacity=".9"/><stop offset=".55" stop-color="#7d5cff" stop-opacity=".45"/><stop offset="1" stop-color="#0b0d14" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0b0d14"/>
+  <rect x="40" y="96" width="432" height="320" rx="60" fill="url(#g)"/>
+  <rect x="120" y="164" width="272" height="184" rx="22" fill="#0b0d14" stroke="#eef0f6" stroke-width="18"/>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "name": "ambivision-web",
+  "version": "1.1.0",
+  "description": "Open web remote and camera firmware for the AmbiVision Pro ambilight box",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "go": "sh tools/start.sh",
+    "dev": "node --watch server/index.js",
+    "mock": "node tools/mock-device.js",
+    "demo": "node tools/demo.js",
+    "test": "node --test test/*.test.js",
+    "build:demo": "node tools/build-demo.mjs"
+  },
+  "license": "MIT"
+}

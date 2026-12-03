@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mire AmbiVision</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; cursor: pointer; transition: background .2s; font-family: -apple-system, system-ui, sans-serif; }
+  #hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; transition: opacity .6s; text-align: center; }
+  body.quiet #hint { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="hint">Calibration pattern — tap the screen or use ← → to change colour. F or double-click: full screen.</div>
+<script>
+{
+  const colors = [['#ffffff', 'White'], ['#000000', 'Black'], ['#ff0000', 'Red'], ['#00ff00', 'Green'], ['#0000ff', 'Blue'], ['#808080', 'Grey 50 %'],
+    // dark grey (30 % video level ≈ 77/255): dark but not black scene, used to set the camera's
+    // maximum gain. 10 % was invisible even at gain 250 (crushed shadows); 20 % was still
+    // too dark → unreliable. 30 % gives enough signal while staying a dark scene.
+    // End of list: ?c=6
+    ['#4d4d4d', 'Dark grey 30 %'],
+    // reduced whites (?c=7, 8, 9): if pure white saturates the camera even at minimum gain
+    ['#e6e6e6', 'White 90 %'], ['#cccccc', 'White 80 %'], ['#b3b3b3', 'White 70 %']];
+  let i = Number(new URLSearchParams(location.search).get('c')) || 0;
+  const hint = document.getElementById('hint');
+  let t;
+  const show = () => {
+    document.body.style.background = colors[i][0];
+    hint.textContent = `${colors[i][1]} — tap or ← → to change`;
+    document.body.classList.remove('quiet');
+    clearTimeout(t); t = setTimeout(() => document.body.classList.add('quiet'), 2500);
+  };
+  const go = (d) => { i = (i + d + colors.length) % colors.length; show(); };
+  document.addEventListener('click', () => go(1));
+  document.addEventListener('dblclick', () => document.documentElement.requestFullscreen?.().catch(() => {}));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') go(1);
+    if (e.key === 'ArrowLeft') go(-1);
+    if (e.key.toLowerCase() === 'f') document.documentElement.requestFullscreen?.().catch(() => {});
+  });
+  show();
+}
+</script>
+</body>
+</html>

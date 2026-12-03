@@ -1,0 +1,166 @@
+// Protocol tests. Expected strings were produced by running the functions of the original app
+// (wire format reference for interoperability).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { build, frame, parsePayload, autoDistributeLeds, mergeState, WALL_COLORS } from '../public/protocol.js';
+
+test('frame = AmbiVision prefix + payload', () => {
+  assert.equal(frame(build.setMode(1)), 'AmbiVision21');
+  assert.equal(frame(build.turnOff()), 'AmbiVision24');
+  assert.equal(frame(build.setSubmode(3)), 'AmbiVision33');
+  assert.equal(frame(build.getAllSettings()), 'AmbiVision5');
+});
+
+test('commands identical to the original app', () => {
+  assert.equal(build.setColor({ r: 10, g: 20, b: 30 }), '1R{10} G{20} B{30}\n');
+  assert.equal(build.sidesBrightness({ left: -2, top: 3, right: 0, bottom: 10 }), '4 BRIGHTNESS= l{40}\n t{65}\n r{50}\n b{100}\n');
+  assert.equal(build.ledsCount({ userDefined: true, left: 20, top: 35, right: 20, bottom: 33, offset: 16 }), '4 LEDS_COUNT= u{1} l{20} t{35} r{20} b{33} o{16}\n');
+  assert.equal(build.thresholds({ off: -3, on: 2, enviroment: 5 }), '4 THRESH_OFF= {35}\n THRESH_ON= {60}\n THRESH_LIGHT= {75}\n');
+  assert.equal(
+    build.misc({ nightLight: true, workOnlyInNight: false, applyAutomationToAll: true, switchToMood: false }),
+    '4 NIGHT_LIGHT= {1}\n STANDBY_IN_DAYLIGHT= {0}\n APPLY_AUTOMATION_TO_ALL= {1}\n SWITCH_TO_MOOD= {0}\n',
+  );
+  assert.equal(
+    build.profile('general', { eyestrainOrDeadzone: 125, mixingRatio: 0.5, smoothing: 0.2, fps: 30 }),
+    '4 GENERAL_PR_EYESTRAIN_DEADZONE={125}\n GENERAL_PR_SMOOTHING={6}\n GENERAL_PR_MIX_RATIO={50}\n GENERAL_PR_FPS={30}\n',
+  );
+  assert.equal(
+    build.profile('user', { eyestrainOrDeadzone: 110, mixingRatio: 0.37, smoothing: 0.3, fps: 50 }),
+    '4 USER_PR_EYESTRAIN_DEADZONE={110}\n USER_PR_SMOOTHING={9}\n USER_PR_MIX_RATIO={37}\n USER_PR_FPS={50}\n',
+  );
+  assert.equal(
+    build.captureAreas({ sidesOffset: 0.05, sidesWidth: 0.12, topBottomOffset: 0.03, topBottomWidth: 0.1 }),
+    '4 CAPTURE_AREAS= Q{5} W{12} E{3} R{10}\n',
+  );
+  assert.equal(
+    build.cameraGains({ gainMin: 5, gainMax: 250, gainR: 1, gainG: -3, gainB: 4 }),
+    '4 CAMERA_EXPERIMENTAL= r{101} g{97} b{104} l{5} h{250}\n',
+  );
+  assert.equal(build.cameraHd(true), '4 CAMERA_HD={1}\n');
+  assert.equal(parsePayload('4 CAMERA_HD={0}\n').state.cameraHd, false);
+  assert.equal(build.lensDistortion(-0.123), '4 LENS_DISTORTION= k{877}\n');
+  assert.equal(build.calibDone(3), '4 CALIB_DONE= {3}\n');
+  { const st = parsePayload('5 CALIBRATION= a{1} s{exposure} {40} c{0} w{1}\n CALIBRATION_ASK= {Show the grey pattern}\n CALIBRATION_LOG= {l1|l2}\n ZONE_GAINS= l{96}{106}{99} t{93}{103}{105} r{88}{111}{104} b{94}{104}{103}\n').state;
+    assert.deepEqual(st.calibration, { active: true, step: 'exposure', pct: 40, code: 0, waiting: true });
+    assert.equal(st.calibrationAsk, 'Show the grey pattern');
+    assert.deepEqual(st.calibrationLog, ['l1', 'l2']);
+    assert.deepEqual(st.zoneGains.r, [88, 111, 104]); }
+  assert.equal(parsePayload('4 CALIB_DONE= {5}\n').state.calibDone, 5);
+  assert.equal(build.zoneGains({ l: [100, 100, 100], t: [83, 111, 111], r: [100, 100, 100], b: [117, 117, 78] }), '4 ZONE_GAINS= l{100}{100}{100} t{83}{111}{111} r{100}{100}{100} b{117}{117}{78}\n');
+  assert.equal(parsePayload('4 LENS_DISTORTION= k{877}\n').state.lensK, -0.123);
+  assert.equal(build.lensDistortion({ k: -0.815, cx: 337.6, cy: 255.7 }), '4 LENS_DISTORTION= k{185} x{3376} y{2557}\n');
+  assert.deepEqual(parsePayload('4 LENS_DISTORTION= k{185} x{3376} y{2557}\n').state.lens, { k: -0.815, cx: 337.6, cy: 255.7 });
+  assert.deepEqual(parsePayload('4 LENS_DISTORTION= k{877}\n').state.lens, { k: -0.123, cx: 320, cy: 240 }); // older device
+  assert.equal(build.motionStandby({ threshold: 5, idleSeconds: 90 }), '4 MOTION_STANDBY= t{5} s{90}\n');
+  assert.deepEqual(parsePayload('4 MOTION_STANDBY= t{5} s{90}\n').state.motionStandby, { threshold: 5, idleSeconds: 90 });
+  assert.equal(build.screenOrientation(2), '4 TRACKING_POINTS=J{3}\n'); // 180°
+  assert.equal(build.hueBrightness(0.42), '4 HUE_BRIGHT_VAL= {42}\n');
+  assert.equal(build.hueEyestrain(0.5), '4 HUE_DEAD_VAL= {73}\n');
+  assert.equal(build.hueSmoothing(0.33), '4 HUE_SMOOTHING_VAL= {7}\n');
+  assert.equal(build.overallBrightness(73), '4 OVERALL_BRIGHTNESS={73} \n');
+  assert.equal(build.connectionProp('"MaBox"', ' secret123 '), '4 CONNECTION_PROP={MaBox}{secret123} \n');
+});
+
+test('corners: last point as D{x} V{y}', () => {
+  assert.equal(
+    build.trackingPoints([{ x: 10, y: 460 }, { x: 10, y: 10 }, { x: 620, y: 10 }, { x: 620, y: 460 }]),
+    '4 TRACKING_POINTS=A{10} Z{460} B{10} Y{10} C{620} X{10} D{620} V{460}\n',
+  );
+});
+
+test('wall colour presets', () => {
+  assert.equal(WALL_COLORS.length, 18);
+  const red = WALL_COLORS[4];
+  assert.equal(build.gammas(red.gammas), '4 GAMMAS=r{130} g{95} b{95}\n');
+  assert.equal(build.scale(red.scale), '4 SCALE=r{150} g{255} b{255}\n');
+});
+
+test('automatic LED distribution', () => {
+  assert.deepEqual(autoDistributeLeds(108, true), { userDefined: true, left: 19, right: 19, top: 34, bottom: 36, offset: 18 });
+  const r = autoDistributeLeds(150, false);
+  assert.equal(r.left + r.right + r.top + r.bottom, 150);
+});
+
+test('parsing: presence answer', () => {
+  const p = parsePayload('AmbiVision(PRO_2.4.1)');
+  assert.equal(p.type, 'PING');
+  assert.equal(p.name, 'PRO_2.4.1');
+});
+
+test('parsing: settings sent back by the device', () => {
+  const txt = [
+    'CURRENT_MODES=1324',
+    'OVERALL_BRIGHTNESS={80}',
+    'LEDS_COUNT= u{1} l{20} t{35} r{20} b{33} o{16}',
+    'BRIGHTNESS= l{40} t{65} r{50} b{100}',
+    'LEDS_TYPE={1}',
+    'THRESH_ON= {60}',
+    'GENERAL_PR_SMOOTHING={6}',
+    'TRACKING_POINTS=J{3} A{10} Z{10} B{620} Y{10} C{620} X{460} D{10} V{460}',
+    'SCREEN_TYPE={2}',
+    'NETWORK_NAME={MaBox}',
+    'HUE_ENABLED={1}',
+  ].join('\n');
+  const { type, state } = parsePayload(txt);
+  assert.equal(type, 'REQUESTED_DATA');
+  assert.equal(state.currentMode, 1);
+  assert.equal(state.moodMode, 2);
+  assert.equal(state.overallBrightness, 80);
+  assert.deepEqual(state.ledsCount, { userDefined: true, left: 20, top: 35, right: 20, bottom: 33, offset: 16 });
+  assert.deepEqual(state.sidesBrightness, { left: -2, top: 3, right: 0, bottom: 10 });
+  assert.equal(state.ledsType, 'RGBW');
+  assert.equal(state.thresholds.on, 2);
+  assert.equal(state.profiles.general.smoothing, 0.2);
+  assert.equal(state.screenOrientation, '180 deg');
+  assert.equal(state.trackingPoints[2].x, 620);
+  assert.equal(state.screenType, 'projector');
+  assert.equal(state.networkName, 'MaBox');
+  assert.equal(state.hue.enabled, true);
+});
+
+test('state merge', () => {
+  const s = mergeState({ a: { x: 1 } }, { a: { y: 2 }, b: 3 });
+  assert.deepEqual(s, { a: { x: 1, y: 2 }, b: 3 });
+});
+
+test('Hue: light placement', async () => {
+  const { hueRangeFromPosition } = await import('../public/protocol.js');
+  assert.equal(
+    build.hueLights([{ name: 'Spot', id: 3, from: 70, to: 75, x: 0.912, y: 0.5 }]),
+    '4HUE_LIGHTS=h{Spot}{3}{70}{75}{912}{500}\n',
+  );
+  // Light to the right of the screen: angle 90° -> 25 % -> segment 73..78 (inverted scale)
+  assert.deepEqual(hueRangeFromPosition(300, 150, 200, 150), { from: 72, to: 77 });
+  const { state } = parsePayload('HUE_ENABLED={1}\nHUE_LIGHTS=h{Living room spot}{3}{72}{77}{912}{500}\nh{Play}{7}{0}{0}\nLINK_QUALITY={3}\n');
+  assert.equal(state.hue.lights.length, 2);
+  assert.deepEqual(state.hue.lights[0], { name: 'Living room spot', id: 3, from: 72, to: 77, x: 0.912, y: 0.5 });
+  assert.equal(state.linkQuality, 3);
+});
+
+test('SSH: password validated, state read back', () => {
+  assert.equal(build.sshPassword('abcd1234!'), '4 SSH_PASSWORD={abcd1234!} \n');
+  assert.equal(build.sshPassword('abcd1234!', 'ancien123'), '4 SSH_PASSWORD={abcd1234!}{ancien123} \n');
+  for (const bad of ['short', 'with space1', 'bra{ce}s1', 'é'.repeat(9), 'x'.repeat(65)]) assert.throws(() => build.sshPassword(bad));
+  const p = parsePayload('4 SSH_ENABLED={1} \n SSH_PASSWORD_SET={0} \n');
+  assert.deepEqual(p.state.ssh, { enabled: true, passwordSet: false });
+});
+
+test('MagicLink: pacing and sync statistics', () => {
+  assert.equal(build.magicLinkPacing(2), '4 MAGIC_LINK_PACING={2} \n');
+  assert.equal(build.magicLinkPacing(9), '4 MAGIC_LINK_PACING={2} \n');
+  const p = parsePayload('4 MAGIC_LINK_PACING={1} \n SYNC_STATS= m{31}{12}{22}{0}{8} c{15}{13}{0}{15} \n');
+  assert.equal(p.state.magicLinkPacing, 1);
+  assert.deepEqual(p.state.syncStats, { fps: 31, frameMs: 12, ageMs: 22, level: 0, packetPause: 8, camFps: 15, camProcMs: 1.3, camAgeMs: 0, outFps: 15 });
+});
+
+test('Detailed log: DEBUG_LOG', () => {
+  assert.equal(build.debugLog(true), '4 DEBUG_LOG={1} \n');
+  assert.deepEqual(parsePayload('4 DEBUG_LOG= {0} a{1}\n').state.debugLog, { enabled: false, active: true });
+});
+
+test('Firmware calibration: CALIBRATE= sent, CALIBRATION= read back', () => {
+  assert.equal(frame(build.calibrate('camera')), 'AmbiVision4CALIBRATE={camera}');
+  assert.equal(frame(build.calibrate('undo')), 'AmbiVision4CALIBRATE={undo}');
+  const { state } = parsePayload('4 CALIBRATION= a{1} s{camera} {40} c{0}\n');
+  assert.deepEqual(state.calibration, { active: true, step: 'camera', pct: 40, code: 0, waiting: false });
+});

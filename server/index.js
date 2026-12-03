@@ -1,0 +1,228 @@
+// Bridge server: serves the web UI and relays commands to the AmbiVision (UDP/TCP 45457).
+// No dependency: node server/index.js
+//
+// Environment variables:
+//   PORT=8080            HTTP port
+//   HOST=0.0.0.0         listening interface (0.0.0.0 = reachable from the phone)
+//   AMBI_IP=192.168.1.50 device IP (otherwise: last IP used, otherwise automatic discovery)
+//   AMBI_TRANSPORT=udp   udp (default) or tcp
+//   AMBI_EXTRA=127.0.0.1 extra discovery targets (comma-separated)
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dgram from 'node:dgram';
+import { AmbiVisionClient } from './ambivision.js';
+import { build } from '../public/protocol.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = path.join(ROOT, 'public');
+const DATA = path.join(ROOT, 'data');
+const CONFIG = path.join(DATA, 'config.json');
+
+function loadConfig() {
+  try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch { return {}; }
+}
+function saveConfig(patch) {
+  const cfg = { ...loadConfig(), ...patch };
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2));
+}
+
+const cfg = loadConfig();
+const client = new AmbiVisionClient({
+  ip: process.env.AMBI_IP || cfg.ip || null,
+  transport: process.env.AMBI_TRANSPORT || cfg.transport || 'udp',
+  extraTargets: (process.env.AMBI_EXTRA || '').split(',').map((s) => s.trim()).filter(Boolean),
+});
+
+// --- Log & SSE -----------------------------------------------------------------------------------
+const logRing = [];
+const sseClients = new Set();
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) res.write(msg);
+}
+client.on('log', (entry) => {
+  logRing.push(entry);
+  if (logRing.length > 300) logRing.shift();
+  const tag = { tx: '→', rx: '←', info: '·', error: '!' }[entry.level] || '·';
+  console.log(`${new Date(entry.t).toLocaleTimeString()} ${tag} ${entry.msg.replace(/\n/g, '\\n')}`);
+  broadcast('log', entry);
+});
+client.on('status', (s) => broadcast('status', s));
+client.on('image', (i) => broadcast('image', i));
+client.on('select', (ip) => saveConfig({ ip }));
+
+// --- HTTP ----------------------------------------------------------------------------------------
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+};
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+// Update by file: .ambi archive (ustar tar from tools/release-firmware.sh) = latest.json + binary
+// + signature. The server opens it, serves it to the device on /update/ and gives it the address; the DEVICE
+// checks the signature (installed public key) before installing: an unsigned file is refused.
+const UPDATE_DIR = path.join(DATA, 'update');
+function readRaw(req, max = 40e6) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > max) { req.destroy(); reject(new Error('File too large')); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
+  });
+}
+function untar(buf) {
+  const files = {};
+  for (let o = 0; o + 512 <= buf.length;) {
+    const hdr = buf.subarray(o, o + 512);
+    if (hdr.every((b) => b === 0)) break;
+    const name = hdr.subarray(0, 100).toString('latin1').replace(/\0.*$/s, '');
+    const size = parseInt(hdr.subarray(124, 136).toString('latin1').replace(/\0.*$/s, '').trim() || '0', 8);
+    const type = String.fromCharCode(hdr[156] || 48);
+    o += 512;
+    if (type === '0' || type === '\0') files[path.basename(name)] = buf.subarray(o, o + size);
+    o += Math.ceil(size / 512) * 512;
+  }
+  return files;
+}
+// Address of this machine as seen from the device (interface routing to it)
+function localAddressFor(ip) {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    s.connect(45457, ip, () => { const a = s.address().address; s.close(); resolve(a); });
+    s.on('error', () => { s.close(); resolve(null); });
+  });
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > 1e5) req.destroy(); });
+    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+const api = {
+  'GET /api/status': () => client.snapshot(),
+  'GET /api/log': () => logRing,
+  'POST /api/discover': async () => ({ devices: await client.discover() }),
+  'POST /api/select': ({ ip, transport }) => {
+    if (transport) { client.transport = transport === 'tcp' ? 'tcp' : 'udp'; saveConfig({ transport: client.transport }); }
+    client.select(String(ip));
+    return client.snapshot();
+  },
+  'POST /api/refresh': () => { client.requestSettings(); return { ok: true }; },
+  // { name: 'setMode', args: [1] } -> build.setMode(1). Several commands: { batch: [{name,args},...] }
+  'POST /api/cmd': (body) => {
+    const list = body.batch || [body];
+    const sent = list.map(({ name, args = [] }) => {
+      const fn = build[name];
+      if (typeof fn !== 'function') throw Object.assign(new Error(`Unknown command: ${name}`), { code: 400 });
+      return client.send(fn(...args));
+    });
+    if (!list.every((c) => c.name === 'getAllSettings')) client.scheduleRefresh();
+    return { sent };
+  },
+  // Raw payload, without the "AmbiVision" prefix (e.g. "21" or "4 OVERALL_BRIGHTNESS={50} \n")
+  'POST /api/raw': ({ payload }) => {
+    const sent = client.send(String(payload).replace(/\\n/g, '\n'));
+    client.scheduleRefresh();
+    return { sent };
+  },
+  // SSH password (user lufa): dedicated route so that it is never echoed in the answer
+  'POST /api/ssh-password': ({ password, current }) => {
+    try { client.send(build.sshPassword(String(password ?? ''), current ? String(current) : undefined)); } catch (e) { throw Object.assign(e, { code: e.code || 400 }); }
+    client.scheduleRefresh();
+    return { ok: true };
+  },
+  'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),
+};
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const key = `${req.method} ${url.pathname}`;
+
+  if (key === 'GET /api/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write(`event: status\ndata: ${JSON.stringify(client.snapshot())}\n\n`);
+    sseClients.add(res);
+    const hb = setInterval(() => res.write(': hb\n\n'), 20000);
+    req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
+    return;
+  }
+
+  if (key === 'POST /api/update') {
+    try {
+      const files = untar(await readRaw(req));
+      const meta = files['latest.json'] ? JSON.parse(files['latest.json'].toString('utf8')) : null;
+      if (!meta || !meta.file || !files[meta.file] || !files[`${meta.file}.sig`]) throw new Error('Invalid update file (latest.json, binary and signature expected)');
+      if (!/^[\w.-]+$/.test(meta.file)) throw new Error('Invalid binary name');
+      if (!client.ip) throw new Error('Device not found');
+      fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
+      fs.mkdirSync(UPDATE_DIR, { recursive: true });
+      for (const f of ['latest.json', meta.file, `${meta.file}.sig`]) fs.writeFileSync(path.join(UPDATE_DIR, f), files[f]);
+      const me = await localAddressFor(client.ip);
+      if (!me) throw new Error('Address of this machine unknown');
+      const url2 = `http://${me}:${PORT}/update`;
+      client.send(build.updateUrl(url2));
+      setTimeout(() => { client.send(build.updateFirmware()); client.scheduleRefresh(); }, 500);
+      sendJson(res, 200, { ok: true, build: meta.build, version: meta.version, url: url2 });
+    } catch (e) {
+      sendJson(res, 400, { error: e.message });
+    }
+    return;
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/update/')) {
+    const f = path.basename(decodeURIComponent(url.pathname));
+    fs.readFile(path.join(UPDATE_DIR, f), (err, buf) => {
+      if (err) return sendJson(res, 404, { error: 'Not found' });
+      res.writeHead(200, { 'Content-Type': f.endsWith('.json') ? 'application/json' : 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(buf);
+    });
+    return;
+  }
+
+  if (key === 'GET /api/camera.jpg') {
+    if (!client.image) return sendJson(res, 404, { error: 'Pas encore de photo' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+    res.end(client.image);
+    return;
+  }
+
+  if (api[key]) {
+    try {
+      const body = req.method === 'POST' ? await readBody(req) : {};
+      sendJson(res, 200, await api[key](body));
+    } catch (e) {
+      sendJson(res, e.code === 400 ? 400 : 500, { error: e.message });
+    }
+    return;
+  }
+
+  if (req.method !== 'GET') return sendJson(res, 404, { error: 'Not found' });
+  let file = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
+  if (!file.startsWith(PUBLIC)) return sendJson(res, 403, { error: 'Forbidden' });
+  if (url.pathname === '/' || !path.extname(file)) file = path.join(PUBLIC, 'index.html');
+  fs.readFile(file, (err, buf) => {
+    if (err) return sendJson(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+});
+
+const PORT = Number(process.env.PORT || 8080);
+const HOST = process.env.HOST || '0.0.0.0';
+await client.start();
+server.listen(PORT, HOST, () => {
+  console.log(`\nAmbiVision Web ready: http://localhost:${PORT}`);
+  console.log('From the phone: http://<this-machine-IP>:' + PORT + '\n');
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { client.stop(); server.close(); process.exit(0); });

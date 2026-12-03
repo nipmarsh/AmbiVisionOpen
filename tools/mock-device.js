@@ -1,0 +1,226 @@
+// Fake AmbiVision device to develop without the hardware.
+//   npm run mock            (listens on UDP + TCP 45457)
+// then in another terminal: AMBI_IP=127.0.0.1 npm start
+import dgram from 'node:dgram';
+import net from 'node:net';
+import fs from 'node:fs';
+import { PORT, PREFIX, PING, CMD, MODE } from '../public/protocol.js';
+
+// Simulated camera photo (white screen seen in perspective, lamp on) sent as binary after "IMAGE"
+const CAMERA_JPEG = fs.readFileSync(new URL('./mock-camera.jpg', import.meta.url));
+const TRUE_CORNERS = 'A{104} Z{362} B{118} Y{96} C{522} X{84} D{540} V{350}';
+
+const NAME = process.env.MOCK_NAME || 'PRO_MOCK.2.1';
+const s = {
+  modes: [MODE.CAPTURE, 1, 2, 1], // current, capture, mood, audio
+  lines: {
+    OVERALL_BRIGHTNESS: 'OVERALL_BRIGHTNESS={100}',
+    LEDS_COUNT: 'LEDS_COUNT= u{1} l{19} t{34} r{19} b{36} o{18}',
+    LEDS_TYPE: 'LEDS_TYPE={1}',
+    BRIGHTNESS: 'BRIGHTNESS= l{50} t{50} r{50} b{50}',
+    WALL_SELECTED_COLOR: 'WALL_SELECTED_COLOR={0}',
+    GAMMAS: 'GAMMAS=r{100} g{100} b{100}',
+    SCALE: 'SCALE=r{255} g{255} b{255}',
+    MOOD_COLORS: 'MOOD_COLORS= r{255} g{120} b{40}',
+    SCREEN_TYPE: 'SCREEN_TYPE={2}',
+    TRACKING_POINTS: 'TRACKING_POINTS=J{1} A{10} Z{10} B{620} Y{10} C{620} X{460} D{10} V{460}',
+    CAPTURE_AREAS: 'CAPTURE_AREAS= Q{0} W{10} E{0} R{10}',
+    CAMERA_EXPERIMENTAL: 'CAMERA_EXPERIMENTAL= r{100} g{100} b{100} l{5} h{250}',
+    GENERAL_PR_EYESTRAIN_DEADZONE: 'GENERAL_PR_EYESTRAIN_DEADZONE={125}',
+    GENERAL_PR_SMOOTHING: 'GENERAL_PR_SMOOTHING={6}',
+    GENERAL_PR_MIX_RATIO: 'GENERAL_PR_MIX_RATIO={50}',
+    GENERAL_PR_FPS: 'GENERAL_PR_FPS={30}',
+    USER_PR_EYESTRAIN_DEADZONE: 'USER_PR_EYESTRAIN_DEADZONE={110}',
+    USER_PR_SMOOTHING: 'USER_PR_SMOOTHING={9}',
+    USER_PR_MIX_RATIO: 'USER_PR_MIX_RATIO={50}',
+    USER_PR_FPS: 'USER_PR_FPS={50}',
+    THRESH_OFF: 'THRESH_OFF= {50}',
+    THRESH_ON: 'THRESH_ON= {50}',
+    THRESH_LIGHT: 'THRESH_LIGHT= {50}',
+    MOTION_STANDBY: 'MOTION_STANDBY= t{6} s{60}',
+    CALIB_DONE: 'CALIB_DONE= {0}',
+    CAMERA_EXPOSURE: 'CAMERA_EXPOSURE= {887}',
+    DLP_PERIOD: 'DLP_PERIOD= {4167}',
+    GAIN_REF: 'GAIN_REF= {24}',
+    DARK_BOOST: 'DARK_BOOST= {25}',
+    DARK_FLOOR: 'DARK_FLOOR= {8}',
+    LENS_DISTORTION: 'LENS_DISTORTION= k{1000} x{3200} y{2400}',
+    CAMERA_HD: 'CAMERA_HD={1}',
+    MOOD_SPEED: 'MOOD_SPEED= {5}',
+    NIGHT_LIGHT: 'NIGHT_LIGHT= {1}',
+    STANDBY_IN_DAYLIGHT: 'STANDBY_IN_DAYLIGHT= {0}',
+    APPLY_AUTOMATION_TO_ALL: 'APPLY_AUTOMATION_TO_ALL= {0}',
+    SWITCH_TO_MOOD: 'SWITCH_TO_MOOD= {0}',
+    NETWORK_PING: 'NETWORK_PING= n{1} i{1}',
+    NETWORK_NAME: 'NETWORK_NAME={MyHome-2.4G}',
+    HUE_ENABLED: 'HUE_ENABLED={0}',
+    HUE_BRIGHT_VAL: 'HUE_BRIGHT_VAL= {10}',
+    HUE_DEAD_VAL: 'HUE_DEAD_VAL= {72}',
+    HUE_SMOOTHING_VAL: 'HUE_SMOOTHING_VAL= {4}',
+    FIRMWARE_AUTO_UPDATE: 'FIRMWARE_AUTO_UPDATE={1}',
+    LINK_QUALITY: 'LINK_QUALITY={3}',
+    HUE_LIGHTS: 'HUE_LIGHTS=h{Living room left}{3}{0}{0}\nh{Living room right}{4}{0}{0}\nh{Hue Play}{7}{0}{0}',
+  },
+};
+
+const dump = () => [`CURRENT_MODES=${s.modes.join('')}`, ...Object.values(s.lines), ''].join('\n');
+
+// --- Simulated camera calibration: CALIBRATE={camera} moves CAMERA_EXPERIMENTAL towards a neutral target over
+// ~1.5 s while publishing CALIBRATION= (a{1} increasing then a{0}); undo/cancel restore the previous snapshot.
+// The real device switches the LEDs off and measures; here only the outcome is simulated.
+const expVal = (line, label) => Number((line.match(new RegExp(`${label}\\{(\\d+)\\}`)) || [])[1] ?? 0);
+let calib = null;
+const setCalibLine = (active, pct, code) => { s.lines.CALIBRATION = ` CALIBRATION= a{${active ? 1 : 0}} s{camera} {${pct}} c{${code}}`; };
+function startCameraCalib() {
+  if (calib && calib.timer) clearInterval(calib.timer);
+  const snap = s.lines.CAMERA_EXPERIMENTAL;
+  const s0 = { r: expVal(snap, 'r'), g: expVal(snap, 'g'), b: expVal(snap, 'b'), l: expVal(snap, 'l'), h: expVal(snap, 'h') };
+  const target = { r: 90, g: 104, b: 122 }; // non-trivial neutral target (JS gains −10, +4, +22)
+  calib = { snap, pct: 0, timer: null };
+  setCalibLine(true, 0, 0);
+  calib.timer = setInterval(() => {
+    calib.pct = Math.min(100, calib.pct + 20);
+    const f = calib.pct / 100;
+    const r = Math.round(s0.r + (target.r - s0.r) * f);
+    const g = Math.round(s0.g + (target.g - s0.g) * f);
+    const b = Math.round(s0.b + (target.b - s0.b) * f);
+    s.lines.CAMERA_EXPERIMENTAL = `CAMERA_EXPERIMENTAL= r{${r}} g{${g}} b{${b}} l{${s0.l}} h{${s0.h}}`;
+    if (calib.pct >= 100) {
+      clearInterval(calib.timer); calib.timer = null; setCalibLine(false, 100, 0);
+      // the device chains the per-side tint
+      s.lines.ZONE_GAINS = 'ZONE_GAINS= l{96}{106}{99} t{93}{103}{105} r{88}{111}{104} b{94}{104}{103}';
+      s.lines.CALIBRATION_LOG = ' CALIBRATION_LOG= {Per-side tint corrected (R/G/B %): left -4/+6/-1 · top -7/+3/+5 · right -12/+11/+4 · bottom -6/+4/+3.}';
+    }
+    else setCalibLine(true, calib.pct, 0);
+  }, 300);
+}
+// Simulated step 0 (calibration run by the device): log, then result (DLP_PERIOD, GAIN_REF, CALIB_DONE).
+let expo = null;
+const calLine = (active, pct, code, step, waiting = false) => {
+  s.lines.CALIBRATION = ` CALIBRATION= a{${active ? 1 : 0}} s{${step}} {${pct}} c{${code}} w{${waiting ? 1 : 0}}`;
+};
+const calLog = (l) => {
+  const cur = (s.lines.CALIBRATION_LOG || '').match(/\{([^}]*)\}/)?.[1];
+  s.lines.CALIBRATION_LOG = ` CALIBRATION_LOG= {${cur ? `${cur}|` : ''}${l}}`;
+};
+function startExposureJob() {
+  delete s.lines.CALIBRATION_LOG; delete s.lines.CALIBRATION_ASK;
+  expo = { pct: 0 };
+  calLine(true, 0, 0, 'exposure');
+  calLog('LEDs off during the measurement (white pattern).');
+  const steps = ['Exposure: 88.7 % of the frame (projector colour bands 1.26 %, 10.75 % at the worst setting).'];
+  expo.timer = setInterval(() => {
+    expo.pct += 15;
+    if (steps.length) { calLog(steps.shift()); calLine(true, expo.pct, 0, 'exposure'); return; }
+    clearInterval(expo.timer);
+    continueExposureJob();
+  }, 400);
+}
+function continueExposureJob() {
+  if (!expo) return;
+  delete s.lines.CALIBRATION_ASK;
+  calLog('Projector colour wheel: 4167 µs (240 Hz).');
+  calLog('Reference gain (screen white at its normal level): 26.');
+  s.lines.DLP_PERIOD = 'DLP_PERIOD= {4167}';
+  s.lines.GAIN_REF = 'GAIN_REF= {26}';
+  s.lines.CALIB_DONE = `CALIB_DONE= {${(expVal(s.lines.CALIB_DONE, '') | 1)}}`;
+  calLog('Exposure set — projector wheel 4167 µs, reference gain 26.');
+  calLine(false, 100, 0, 'exposure');
+  expo = null;
+}
+function cancelExposureJob() {
+  if (!expo) return;
+  clearInterval(expo.timer); expo = null;
+  delete s.lines.CALIBRATION_ASK;
+  calLog('Cancelled.');
+  calLine(false, 100, 5, 'exposure');
+}
+
+// Screen + lens, and lens only (calibrations run by the device): simulated result
+function geometryJob(name) {
+  delete s.lines.CALIBRATION_LOG; delete s.lines.CALIBRATION_ASK;
+  calLine(true, 10, 0, name);
+  setTimeout(() => {
+    if (name === 'screen') {
+      s.lines.TRACKING_POINTS = `TRACKING_POINTS=${s.lines.TRACKING_POINTS.match(/J\{\d+\}/)[0]} ${TRUE_CORNERS}`;
+      calLog('Screen found (brightness, confidence 100 %): corners applied.');
+    }
+    calLog('Edges sampled: 25 · 25 · 25 · 25 points.');
+    calLog('Fisheye lens: distortion -0.150, optical centre 320; 240 (edge deviation from a straight line 2.1 px -> 0.30 px once corrected). Applied.');
+    s.lines.LENS_DISTORTION = 'LENS_DISTORTION= k{850} x{3200} y{2400}';
+    calLine(false, 100, 0, name);
+  }, 1500);
+}
+
+function undoCameraCalib() {
+  if (calib && calib.timer) clearInterval(calib.timer);
+  if (calib && calib.snap) s.lines.CAMERA_EXPERIMENTAL = calib.snap;
+  delete s.lines.CALIBRATION;
+  calib = null;
+}
+
+function handle(text, reply) {
+  if (text.startsWith(PING)) return reply(`AmbiVision(${NAME})`);
+  if (!text.startsWith(PREFIX)) return;
+  const body = text.slice(PREFIX.length);
+  const cmd = Number(body[0]);
+  const rest = body.slice(1);
+  console.log('←', JSON.stringify(text.length > 200 ? text.slice(0, 200) + '…' : text));
+  switch (cmd) {
+    case CMD.GET_ALL_SETTINGS: return reply(dump());
+    case CMD.CALIB_RESULT: return reply(Buffer.concat([Buffer.from('IMAGE', 'latin1'), CAMERA_JPEG]).toString('latin1'));
+    case CMD.CALIB_1:
+      if (rest.trim() === '1') {
+        console.log('   (simulated firmware detection: result in 12 s)');
+        setTimeout(() => { s.lines.TRACKING_POINTS = `TRACKING_POINTS=${s.lines.TRACKING_POINTS.match(/J\{\d+\}/)[0]} ${TRUE_CORNERS}`; }, 12000);
+      }
+      break;
+    case CMD.SET_MODE: s.modes[0] = Number(rest); break;
+    case CMD.SET_SUBMODE: {
+      const m = s.modes[0];
+      if (m >= 1 && m <= 3) s.modes[m] = Number(rest);
+      break;
+    }
+    case CMD.SET_COLOR: {
+      const [r, g, b] = (rest.match(/\{\d+\}/g) || []).map((x) => x.slice(1, -1));
+      s.lines.MOOD_COLORS = `MOOD_COLORS= r{${r}} g{${g}} b{${b}}`;
+      break;
+    }
+    case CMD.SET_SETTINGS:
+      if (rest.startsWith('HUE_LIGHTS=')) { s.lines.HUE_LIGHTS = rest.trim(); break; }
+      for (const raw of rest.split('\n')) {
+        const line = raw.trim();
+        const cal = line.match(/^CALIBRATE=\{(\w+)\}/);
+        if (cal) {
+          if (cal[1] === 'camera') { delete s.lines.CALIBRATION_LOG; startCameraCalib(); }
+          else if (cal[1] === 'exposure') startExposureJob();
+          else if (cal[1] === 'screen' || cal[1] === 'lens') geometryJob(cal[1]);
+          else if (cal[1] === 'continue') continueExposureJob();
+          else if (cal[1] === 'cancel' && expo) cancelExposureJob();
+          else if (cal[1] === 'undo' || cal[1] === 'cancel') undoCameraCalib();
+          continue; // hold / release: no standby hold, nothing to simulate
+        }
+        const key = line.match(/^([A-Z_]+)=/)?.[1];
+        if (key === 'TRACKING_POINTS') {
+          const j = s.lines.TRACKING_POINTS.match(/J\{\d+\}/)[0];
+          s.lines.TRACKING_POINTS = line.includes('J{') ? s.lines.TRACKING_POINTS.replace(/J\{\d+\}/, line.match(/J\{\d+\}/)[0]) : `TRACKING_POINTS=${j} ${line.split('=')[1]}`;
+        } else if (key && s.lines[key] !== undefined) s.lines[key] = line;
+        else if (key === 'BRIGHTNESS') s.lines.BRIGHTNESS = rest.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim();
+        else if (key === 'TRACKING_POINTS' && line.includes('J{')) s.lines.TRACKING_POINTS = s.lines.TRACKING_POINTS.replace(/J\{\d+\}/, line.match(/J\{\d+\}/)[0]);
+        else if (key === 'TRACKING_POINTS') s.lines.TRACKING_POINTS = `TRACKING_POINTS=${s.lines.TRACKING_POINTS.match(/J\{\d+\}/)[0]} ${line.split('=')[1]}`;
+      }
+      break;
+    default: break;
+  }
+  reply('Ok');
+}
+
+const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+udp.on('message', (m, r) => handle(m.toString('latin1'), (txt) => udp.send(Buffer.from(txt, 'latin1'), r.port, r.address)));
+udp.bind(PORT, () => console.log(`Fake AmbiVision "${NAME}" listening on UDP/TCP ${PORT}`));
+
+net.createServer((sock) => {
+  sock.setEncoding('latin1');
+  sock.on('data', (d) => handle(d, (txt) => sock.write(txt, 'latin1')));
+  sock.on('error', () => {});
+}).listen(PORT);

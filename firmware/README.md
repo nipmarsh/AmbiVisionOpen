@@ -1,0 +1,118 @@
+# AmbiVision Open — camera firmware
+
+A full rewrite of `ambivision35`, the program that runs on the AmbiVision Pro camera unit (Orange Pi
+Zero Plus 2, Allwinner H3). **No Qt**: C++20 on a small in-house core (`src/core/`: `epoll` loop,
+sockets, HTTP client, processes, QSettings-compatible INI, ALSA), plus a trimmed OpenCV 4 (core,
+imgproc, imgcodecs JPEG) with NEON. It is a **static binary** (GCC 14 + musl) that runs on the
+Armbian trixie image built by `tools/make-armbian-sd.sh`. It reads the original settings file (same
+format, byte for byte) and speaks the same protocol on port 45457, so the original app's commands
+keep working.
+
+## Features
+
+| Area | From the original | Added |
+|---|---|---|
+| Capture | 4-corner rectification, capture zones, LED order, auto gain, profiles and sub-modes | mainline V4L2 camera, 1280×720 capture, lens distortion model, letterbox detection, dark-scene boost and residual white |
+| Calibration | — (`82` was never implemented) | box-driven exposure and camera calibration (`CALIBRATE=`), per-side tint (`ZONE_GAINS`) |
+| Screen | photo (`UPDATE_CAMERA_VIEW` + `9`), corner search (`81`) | sub-pixel corner search + lens fit (`CALIBRATE={screen\|lens}`) |
+| MagicLink | frames, CRC, 16/24 bits, "half" mode, colour curves, pacing, Bluetooth and Wi-Fi | up to 511 LEDs, adaptive pacing, sync statistics |
+| Ambience | 5 effects, auto off (`AUTO_OFF_MOOD`: 180 min, else 24 h) | — |
+| Audio | H3 codec microphone, FFT 256, 5 effects | — |
+| Standby | night light, switch to ambience | moving-picture standby (`MOTION_STANDBY`) |
+| Hue | pairing (bridge button), light placement, blink | SSDP discovery, light state saved and restored around sync |
+| IR | 6-press learning (`PROGRAM_REMOTE_START`), mode / sub-mode / off | `IR_CLEAR` |
+| Front LEDs | green = running, red = problem, blinks during IR learning | flash on each IR code |
+| System | Wi-Fi (`CONNECTION_PROP`), time, debug outputs, dump files | setup access point, full factory reset, verbose log `DEBUG_LOG` |
+| Maintenance | — | SSH with a password chosen from the remote, signed updates with automatic rollback |
+
+## Layout
+
+```
+src/magiclink_proto.*  MagicLink protocol (pure, tested)     src/magiclink.*    serial / UDP transport
+src/remote_proto.*     port 45457 protocol (pure, tested)    src/app.*          45457 server, wiring
+src/audio_fx.*         FFT + audio effects (pure, tested)    src/audio_input.*  microphone (ALSA)
+src/effects.*          ambience + smoothing (pure)           src/engine.*       capture thread
+src/camera.*           V4L2 capture + media pipeline         src/ledmapper.*    image -> LED colours
+src/lens.h, lens_fit.* lens distortion model and fit         src/screenfinder.* screen corner search
+src/calib*.*           camera / exposure calibration         src/activity.*     motion standby
+src/hue*.*             Philips Hue                           src/ir.*           IR receiver
+src/updater.*          signed updates                        src/system.*       system commands (nmcli, LEDs…)
+src/settings_store.*   original settings file                src/core/*         loop, net, http, process, ini, audio, json, sha256
+```
+
+## Build and test
+
+```bash
+sh tools/build-toolchain.sh            # once: GCC 14 + musl, libjpeg-turbo, alsa-lib, OpenCV 4 (~/.ambi-toolchain)
+sh tools/build-firmware.sh             # static binary firmware/build/ambivision
+make -C firmware/tests                 # pure modules on the host (native compiler)
+make -C firmware/tests/core portable   # core: INI, JSON, SHA-256 on the host
+sh tools/test-firmware.sh              # all tests in an emulated armhf Debian trixie (Docker)
+sh tools/deploy-firmware.sh <ip>       # push to a running box over SSH
+sh tools/release-firmware.sh           # signed .ambi release in firmware/release/
+```
+
+Toolchain (`tools/build-toolchain.sh`, versions and SHA-256 sums pinned in the script):
+musl-cross-make (GCC 14.3, binutils 2.44, musl 1.2.6, Linux 4.19 headers) built in an arm64
+container, then libjpeg-turbo 3.2 (NEON), alsa-lib 1.2.16 and OpenCV 4.14 (NEON + carotene). musl
+rather than static glibc: DNS resolution without dynamic NSS. Static ALSA reads its configuration
+from the system's `/usr/share/alsa`.
+
+## Runtime
+
+`ambivision.service` (see `os/`) starts the most recent executable `/home/lufa/runtime/ambivision_<n>`
+(numeric sort on `<n>`) and restarts it if it stops. Settings live in the original QSettings file
+under `/home/lufa`. Useful environment overrides: `AMBI_DEBUG=1` (verbose log), `AMBI_LOG` (log
+path), `AMBI_SETTINGS` (settings file), `AMBI_PORT`, `AMBI_AUDIO_DEV` (microphone, else `default`,
+`plughw:0,0`, `hw:0,0`), `AMBI_MAGICLINK_DEV`, `AMBI_ML_PACING`.
+
+**Log**: `runtime/Logs/ambivision-libre.log`, written by a dedicated thread, 2 MB max (rotated to
+`.1`), repeated messages grouped. By default only warnings (W) and errors (E) are written; info (I)
+and debug (D: every received command key, never values) appear with `DEBUG_LOG={1}` (persistent),
+`DEBUG_OUTPUTS_ON_NOW` (until reboot) or `AMBI_DEBUG=1`.
+
+**Setup access point**: with no saved Wi-Fi, or no connection 90 s after boot, the box opens the
+open network `ambivisionpro` (10.42.0.1) for 10 minutes, then goes back to normal reconnection.
+
+**Factory reset** (`SET_DEFAULT`) erases all settings (LEDs, corners, calibration, MagicLink, IR
+codes, Hue pairing), saved Wi-Fi connections and the SSH password, then opens the setup access point.
+
+## Updates
+
+A release (`tools/release-firmware.sh`) is a `.ambi` file (binary + metadata + RSA signature). It
+can be uploaded from the remote, or the release folder can be served over HTTP and set with
+`UPDATE_URL={http://…}` (checked every 6 h with `FIRMWARE_AUTO_UPDATE={1}`, or now with
+`UPDATE_FIRMWARE`). The box checks the SHA-256 and the signature against `runtime/update_pub.pem`,
+installs `runtime/ambivision_<n>` and restarts.
+
+**Rollback**: a boot counts as successful once the server has started and run for 20 s; a clean stop
+(SIGTERM, reboot, restart after an update) does not count. After 3 interrupted boots in a row
+(crash, hang, power cut), the version is renamed `bad_ambivision_<n>` and the previous one takes over.
+
+## Protocol extensions
+
+Lines sent with code `4` (see [docs/PROTOCOL.md](../docs/PROTOCOL.md) for the base protocol and the
+calibration keys):
+
+| Line | Effect |
+|---|---|
+| `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in % |
+| `SSH_ENABLED={0/1}` | sshd running or stopped |
+| `SSH_PASSWORD={new}` / `SSH_PASSWORD={new}{old}` | first password for `lufa` (only if none was set this way), then changes, checked against `/etc/shadow` by `ambi-ssh-password` (root). 8–64 printable ASCII characters, no spaces or braces; never stored, logged or echoed. After 3 failures, refused for 5 min |
+| `UPDATE_URL={http://…}` | update source |
+| `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
+| `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address |
+| `MAGIC_LINK_PACING={0/1/2}` | 0 original (default), 1 fast, 2 auto |
+| `IR_CLEAR` | forget learnt IR codes |
+| `DEBUG_LOG={0/1}` | persistent verbose log |
+
+The `5` reply adds `SSH_ENABLED`, `SSH_PASSWORD_SET` (marker only, never the secret), `UPDATE_URL`,
+`UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR`, `MAGIC_LINK_PACING`, `DEBUG_LOG= {saved} a{active}`,
+`SYNC_STATS= m{fps}{frameMs}{ageMs}{level}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
+`IR_PROGRAMMING`, `VERSION`.
+
+## Accepted without effect
+
+Stored and returned by `5`, but unused: `WORK_IN_DARK`, `COLORS_STABILIZATION` (the MagicLink and
+profile smoothing is used instead), `WALL_COLOR` / `WALL_SELECTED_COLOR` (never read by the original
+either), and the brightness thresholds `THRESH_*` (replaced by motion standby).

@@ -1,0 +1,27 @@
+// AmbiVision Pro overlay: front LEDs with the sysfs names expected by the firmware
+// (/sys/class/leds/green_led and /sys/class/leds/red_led).
+// Original board config [leds_para]: green_led = PL10 (output, initial state 1), red_led = PA17 (initial state 0),
+// active high. The Orange Pi Zero Plus 2 dtb already describes both GPIOs
+// (led-0 = PL10 "orangepi:green:pwr", led-1 = PA17 "orangepi:red:status"): they are renamed.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
+
+	fragment@0 {
+		target-path = "/leds/led-0";
+		__overlay__ {
+			label = "green_led";		/* PL10 */
+			default-state = "on";		/* PL10 high at boot */
+		};
+	};
+
+	fragment@1 {
+		target-path = "/leds/led-1";
+		__overlay__ {
+			label = "red_led";		/* PA17 */
+			default-state = "off";		/* PA17 low at boot */
+		};
+	};
+};
