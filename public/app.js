@@ -443,9 +443,18 @@ $('#ledApply').addEventListener('click', async () => {
   }
   const l = readLeds();
   S.ledsCount = l;
+  // Our firmware (it reports a build) reconfigures the strip live: no need to switch off. The original
+  // app switched the device off first (original firmware); there it is switched back to its mode after.
+  if (S.build != null) {
+    if (confirmed(await batch(['ledsType', S.ledsType], ['ledsCount', l]))) toast(t('LED configuration applied by the device'));
+    return;
+  }
+  const mode = S.currentMode;
   touch('mode');
-  S.currentMode = MODE.TURN_OFF;
-  if (confirmed(await batch(['turnOff'], ['ledsType', S.ledsType], ['ledsCount', l]))) toast(t('LED configuration applied by the device'));
+  const steps = [['turnOff'], ['ledsType', S.ledsType], ['ledsCount', l]];
+  if (mode && mode !== MODE.TURN_OFF) steps.push(['setMode', mode]);
+  else S.currentMode = MODE.TURN_OFF;
+  if (confirmed(await batch(...steps))) toast(t('LED configuration applied by the device'));
   renderHome();
 });
 
