@@ -16,5 +16,5 @@
     "test": "node --test test/*.test.js",
     "build:demo": "node tools/build-demo.mjs"
   },
-  "license": "MIT"
+  "license": "GPL-3.0-or-later"
 }

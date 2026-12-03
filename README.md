@@ -436,7 +436,13 @@ your own risk.
 
 ## License
 
-[MIT](LICENSE) © 2026 Nicolas Maréchal.
+Copyright © 2026 Nicolas Maréchal. Released under the [GNU General Public License v3.0 or later](LICENSE)
+(GPL-3.0-or-later): you may use, study, modify and share this software, and any modified version you
+distribute must stay under the GPL with its full source code.
+
+The author, as the copyright holder, may also offer this software under other terms, including
+commercial ones. Contributions are welcome under the GPL; by submitting one, you agree that the author
+may also distribute it under such other terms.
 
 The firmware binary statically links third-party libraries under their own licenses: OpenCV
 (Apache 2.0), libjpeg-turbo (BSD-style / IJG), musl (MIT) and alsa-lib (LGPL 2.1). If you

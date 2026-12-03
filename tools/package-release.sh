@@ -43,7 +43,7 @@ part() { # part <title> <tarball> <file in the archive>...
     done
 }
 cat > "$L" <<'EOF'
-AmbiVision Open is distributed under the MIT license (LICENSE). The firmware binary
+AmbiVision Open is distributed under the GNU GPL v3.0 or later (LICENSE). The firmware binary
 (runtime/ambivision_<build> in the images, and the .ambi update) statically links the libraries
 below, under their own licenses. alsa-lib is LGPL 2.1: its complete source, and everything needed to
 rebuild and relink the firmware with a modified alsa-lib, is in the AmbiVision Open repository
