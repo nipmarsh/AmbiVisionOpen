@@ -116,21 +116,27 @@ int main()
         CHECK(has(br.puts[3].back(), "\"bri\":144"));
         CHECK(has(br.puts[3].back(), "\"xy\":[0.4,0.41]"));
         CHECK(has(br.puts[4].back(), "\"on\":false"));
+        // light 4 was off: its colour went back first, without switching it on, then it was switched off
+        CHECK(br.puts[4].size() >= 2);
+        const std::string &c4 = br.puts[4][br.puts[4].size() - 2];
+        CHECK(has(c4, "\"ct\":300") && has(c4, "\"bri\":10") && !has(c4, "\"on\""));
         // outside sync: no more colours sent
         const size_t a3 = br.puts[3].size();
         spin(l, []() { return false; }, 600);
         CHECK_EQ(br.puts[3].size(), a3);
-        // sync resumes: no new GET (original snapshot kept), colours again
+        // the user changes light 3 between two syncs; sync resumes: the lights are read again (the snapshot
+        // was spent by the restore), colours again
+        br.state[3] = R"({"state":{"on":true,"bri":77,"xy":[0.2,0.3],"colormode":"xy","reachable":true},"name":"Spot"})";
         h.setDriving(true);
+        CHECK(spin(l, [&]() { return br.gets == 4; }));
         CHECK(spin(l, [&]() { return br.puts[3].size() > a3; }));
-        CHECK_EQ(br.gets, 2);
         CHECK(has(br.puts[3].back(), "\"xy\""));
 
         // 3. Hue disabled during sync -> previous state restored
         const size_t b3 = br.puts[3].size();
         h.setConfig(cfgFor(addr, false));
         CHECK(spin(l, [&]() { return br.puts[3].size() > b3 && !h.restorePending(); }));
-        CHECK(has(br.puts[3].back(), "\"bri\":144"));
+        CHECK(has(br.puts[3].back(), "\"bri\":77")); // the state from before THIS sync, not the first one
     }
 
     // 4. unreachable bridge: the restore does not block (ends at the request timeout)

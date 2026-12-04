@@ -88,6 +88,7 @@ void Hue::setConfig(const DeviceConfig &c)
         driving_ = false;
         restoreQueued_ = false;
         restore(); // snapshot copied into the requests: it can be cleared afterwards
+        spent_ = false;
         armed_ = false;
         haveSnapshot_ = false;
         snapshot_.clear();
@@ -216,7 +217,7 @@ void Hue::fetchLights()
     }));
 }
 
-void Hue::put(int id, const std::string &json)
+void Hue::put(int id, const std::string &json, std::function<void()> then)
 {
     if (base_.empty()) return;
     core::http::Request rq;
@@ -227,7 +228,22 @@ void Hue::put(int id, const std::string &json)
     rq.timeoutMs = REQUEST_TIMEOUT; // silent bridge: request aborted
     rq.maxBytes = 64 * 1024;
     ++inFlight_;
-    track(core::http::send(loop_, rq, [this](const core::http::Response &r) { requestDone(r); }));
+    // `then` runs before requestDone: a chained request is counted before this one ends (restorePending)
+    track(core::http::send(loop_, rq, [this, then](const core::http::Response &r) {
+        if (dying_) return;
+        if (then) then();
+        requestDone(r);
+    }));
+}
+
+void Hue::putChain(int id, std::vector<std::string> bodies, size_t i)
+{
+    if (i >= bodies.size()) return;
+    const std::string body = bodies[i];
+    put(id, body, [this, id, bodies = std::move(bodies), i]() mutable {
+        // sync resumed meanwhile: it drives the light again, the rest of the restore is dropped
+        if (!dying_ && !driving_) putChain(id, std::move(bodies), i + 1);
+    });
 }
 
 void Hue::requestDone(const core::http::Response &r)
@@ -271,6 +287,18 @@ void Hue::setDriving(bool on)
         // the lights were restored meanwhile: resend every colour (cache emptied)
         sent_.assign(cfg_.hueLights.size(), std::array<int, 3>{{-1, -1, -1}});
         unauthorizedLogged_ = false;
+        // Snapshot restored at the end of the last sync: the lights are read again, so a change made since
+        // (another colour, a scene) is what the next restore gives back, not the state of the first sync.
+        // Restore still in flight: the bridge may not have it yet, the snapshot (that very state) is kept.
+        if (spent_) {
+            spent_ = false;
+            if (inFlight_ == 0) {
+                haveSnapshot_ = false;
+                snapshot_.clear();
+            } else {
+                saveSnapshot(); // dropped by restore(): kept on disk again for the duration of the sync
+            }
+        }
         if (armed_ && !haveSnapshot_ && fetchPending_ == 0) fetchStates(); // save the state from before sync
     } else {
         queueRestore(); // end of sync: restore the saved state
@@ -321,14 +349,16 @@ void Hue::fetchStates()
     }
 }
 
-// PUT restoreBody per saved light (restores on/bri/colour from before sync; unreachable -> nothing)
+// PUT restoreBodies per saved light (restores on/bri/colour from before sync; unreachable -> nothing).
+// The snapshot is then spent: dropped from disk (a reboot does not reapply it over later changes) and read
+// again at the next sync.
 void Hue::restore()
 {
     if (!haveSnapshot_ || snapshot_.empty()) return;
-    for (const hue::SavedLight &s : snapshot_) {
-        const std::string body = hue::restoreBody(s);
-        if (body != "{}") put(s.id, body);
-    }
+    for (const hue::SavedLight &s : snapshot_) putChain(s.id, hue::restoreBodies(s), 0);
+    spent_ = true;
+    bootRestore_ = false;
+    dropSnapshot();
 }
 
 void Hue::blink(int id)

@@ -54,9 +54,10 @@ private:
     void tryPair();
     void fetchLights();
     void fetchStates();  // GET /lights/<id> of each light -> snapshot_
-    void restore();      // PUT restoreBody for each saved light
+    void restore();      // PUT restoreBodies for each saved light (then the snapshot is spent)
     void queueRestore(); // restore() as soon as no request is in flight
-    void put(int id, const std::string &json);
+    void put(int id, const std::string &json, std::function<void()> then = {});
+    void putChain(int id, std::vector<std::string> bodies, size_t i); // bodies[i], then the next one
     void updateBase();
     void requestDone(const core::http::Response &r);
     void track(const core::http::Handle &h);
@@ -94,6 +95,7 @@ private:
     void dropSnapshot();
     int fetchPending_ = 0;                // state GETs in progress
     bool restoreQueued_ = false;          // restore waiting for in-flight requests to end
+    bool spent_ = false;                  // snapshot restored: the lights are read again at the next sync
     std::vector<hue::SavedLight> snapshot_;
     std::vector<core::http::Handle> requests_; // in progress (aborted on destruction)
     std::function<void(const std::string &, const std::string &)> paired_;

@@ -2,6 +2,7 @@
 // PURE module (JSON parsing goes through core/json), tested on the host.
 #pragma once
 #include <string>
+#include <vector>
 
 namespace hue {
 
@@ -21,10 +22,14 @@ struct SavedLight {
 // Reads the "state" object of a GET /lights/<id> response. false if the JSON is invalid or "state" is missing.
 bool parseLightState(const std::string &json, int id, SavedLight &out);
 
-// JSON body of a PUT /lights/<id>/state that restores the state:
-//  - unreachable -> "{}" (force nothing);
-//  - off -> {"on":false};
-//  - on -> {"on":true,"bri",transitiontime} + colour according to colormode + effect:"colorloop".
-std::string restoreBody(const SavedLight &s, int tt = 4);
+// JSON bodies of the PUT /lights/<id>/state that restore the state, to send IN THIS ORDER (each after the
+// previous answer):
+//  - unreachable -> none (force nothing);
+//  - on -> {"on":true,"bri",transitiontime} + colour according to colormode + effect:"colorloop";
+//  - off -> {"bri",colour,"transitiontime":0} WITHOUT "on", then {"on":false,"transitiontime":0}. The light is
+//    never switched on by the restore: still on from the sync, it takes its colour back just before going
+//    off; already off, the bridge keeps the values for its next switch-on (lights updated while off). With
+//    {"on":false} alone, it came back in the last sync colour (often dark, before standby).
+std::vector<std::string> restoreBodies(const SavedLight &s, int tt = 4);
 
 } // namespace hue

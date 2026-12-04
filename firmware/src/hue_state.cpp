@@ -29,21 +29,31 @@ bool parseLightState(const std::string &json, int id, SavedLight &out)
     return true;
 }
 
-std::string restoreBody(const SavedLight &s, int tt)
+static void colour(std::ostringstream &o, const SavedLight &s)
 {
-    if (!s.reachable) return "{}"; // unreachable at snapshot time: force nothing
-    if (!s.on) return "{\"on\":false}";
-    std::ostringstream o;
-    o << "{\"on\":true,\"bri\":" << s.bri << ",\"transitiontime\":" << tt;
     if (s.colormode == SavedLight::CT)
         o << ",\"ct\":" << s.ct;
     else if (s.colormode == SavedLight::HS)
         o << ",\"hue\":" << s.huev << ",\"sat\":" << s.sat;
     else
         o << ",\"xy\":[" << s.x << "," << s.y << "]";
+}
+
+std::vector<std::string> restoreBodies(const SavedLight &s, int tt)
+{
+    if (!s.reachable) return {}; // unreachable at snapshot time: force nothing
+    std::ostringstream o;
+    if (!s.on) {
+        o << "{\"bri\":" << s.bri << ",\"transitiontime\":0";
+        colour(o, s);
+        o << "}";
+        return {o.str(), "{\"on\":false,\"transitiontime\":0}"};
+    }
+    o << "{\"on\":true,\"bri\":" << s.bri << ",\"transitiontime\":" << tt;
+    colour(o, s);
     if (s.colorloop) o << ",\"effect\":\"colorloop\"";
     o << "}";
-    return o.str();
+    return {o.str()};
 }
 
 } // namespace hue
