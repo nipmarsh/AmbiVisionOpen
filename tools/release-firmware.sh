@@ -1,6 +1,9 @@
 #!/bin/sh
 # Produces a signed firmware release for device updates.
 # Usage: sh tools/release-firmware.sh [output folder]   (default firmware/release)
+# The build number goes up by itself: when ambivision_<BUILD> already exists in the output folder,
+# Updater::BUILD (firmware/src/updater.h) is increased before building (commit it afterwards).
+# AMBI_KEEP_BUILD=1 rebuilds the same number instead (the device only installs a higher one).
 # Result: firmware/release/ambivision-<version>-<build>.ambi, to install from the remote
 # (Settings > Install an update...). The folder can also be served over HTTP and set as UPDATE_URL.
 #
@@ -21,7 +24,16 @@ fi
 openssl rsa -in "$KEYS/update_key.pem" -pubout -out "$KEYS/update_pub.pem" 2>/dev/null
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }
 
-BUILD=$(sed -n 's/.*int BUILD = \([0-9]*\);.*/\1/p' "$ROOT/firmware/src/updater.h")
+UPD="$ROOT/firmware/src/updater.h"
+BUILD=$(sed -n 's/.*int BUILD = \([0-9]*\);.*/\1/p' "$UPD")
+[ -n "$BUILD" ] || { echo "Updater::BUILD not found in $UPD" >&2; exit 1; }
+if [ -e "$OUT/ambivision_$BUILD" ] && [ "${AMBI_KEEP_BUILD:-0}" != 1 ]; then
+    NEXT=$((BUILD + 1))
+    sed "s/int BUILD = $BUILD;/int BUILD = $NEXT;/" "$UPD" > "$UPD.tmp" && mv "$UPD.tmp" "$UPD"
+    grep -q "int BUILD = $NEXT;" "$UPD" || { echo "Could not set BUILD = $NEXT in $UPD" >&2; exit 1; }
+    echo "Build $BUILD already released: build number set to $NEXT ($UPD)"
+    BUILD=$NEXT
+fi
 VERSION=$(sed -n 's/^static constexpr char VERSION\[\] = "\([^"]*\)".*/\1/p' "$ROOT/firmware/src/app.cpp")
 sh "$ROOT/tools/build-firmware.sh" >/dev/null
 F="ambivision_$BUILD"
@@ -36,4 +48,6 @@ PKG="ambivision-$VERSION-$BUILD.ambi"
 echo "Version $VERSION (build $BUILD) ready in $OUT:"
 ls -l "$OUT"
 echo "File to install from the remote: $OUT/$PKG"
-echo "Reminder: increase Updater::BUILD (firmware/src/updater.h) before each new release."
+if ! git -C "$ROOT" diff --quiet -- firmware/src/updater.h 2>/dev/null; then
+    echo "Build number changed: commit firmware/src/updater.h (\"Firmware build $BUILD\")."
+fi
