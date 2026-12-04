@@ -17,7 +17,9 @@ It speaks the original network protocol (UDP/TCP port 45457), so the web remote 
 that still runs the original firmware (with fewer features).
 
 > **Status:** hobby project, used daily on one box. No warranty. The box works with the original
-> LED controller ("MagicLink") over Bluetooth; reprogramming the MagicLink itself is out of scope.
+> LED controller ("MagicLink") over Bluetooth; reprogramming the MagicLink itself is out of scope. It can
+> also drive a [WLED](https://kno.wled.ge/) controller over Wi-Fi instead, for a denser and faster strip
+> ([section 8](#8-hardware-upgrade-a-denser-faster-led-strip-with-wled)).
 
 ## What you get
 
@@ -30,6 +32,7 @@ that still runs the original firmware (with fewer features).
 | Capture | 640×480 | 1280×720, ~30 frames/s |
 | Standby | brightness thresholds | moving-picture detection whose threshold adapts to the camera noise of the room (no wake-ups from sun, clouds, dawn or dusk); live gauge in the remote |
 | Dark scenes | | adjustable brightening over the camera's real gain range, residual white, no red drift from the LEDs' own reflection on the screen |
+| LED strip | MagicLink over Bluetooth: at most ~11 frames/s, 511 LEDs | MagicLink, or a WLED controller over Wi-Fi: ~30 frames/s, up to 2048 LEDs |
 | Philips Hue | broken pairing | guided pairing, light placement, light state restored after sync |
 | Setup | | runs from a microSD or installs on the eMMC (with a backup of the original system); Wi-Fi access point when unconfigured, Wi-Fi password sent encrypted; full factory reset |
 | Maintenance | | SSH (password chosen in the remote), signed updates with automatic rollback |
@@ -43,9 +46,10 @@ that still runs the original firmware (with fewer features).
 5. [Get the remote](#5-get-the-remote)
 6. [Set up the picture: step by step](#6-set-up-the-picture-step-by-step)
 7. [Everyday use and settings](#7-everyday-use-and-settings)
-8. [Updates, SSH, factory reset](#8-updates-ssh-factory-reset)
-9. [Troubleshooting](#9-troubleshooting)
-10. [Development](#10-development)
+8. [Hardware upgrade: a denser, faster LED strip with WLED](#8-hardware-upgrade-a-denser-faster-led-strip-with-wled)
+9. [Updates, SSH, factory reset](#9-updates-ssh-factory-reset)
+10. [Troubleshooting](#10-troubleshooting)
+11. [Development](#11-development)
 
 ---
 
@@ -53,7 +57,8 @@ that still runs the original firmware (with fewer features).
 
 **Hardware**
 
-- An AmbiVision Pro box (camera unit + MagicLink LED controller + LED strip).
+- An AmbiVision Pro box (camera unit + MagicLink LED controller + LED strip), or the camera unit with a
+  WLED controller and strip ([section 8](#8-hardware-upgrade-a-denser-faster-led-strip-with-wled)).
 - A **microSD card** and a card reader: 4 GB or more to run from the card, **16 GB or more** for the
   eMMC installer (it keeps a backup of the original system). Class 10 / A1 recommended.
 - A 2.4 GHz Wi-Fi network (the box does not support 5 GHz).
@@ -304,8 +309,7 @@ or the screen moves.
 
 In the **LED** tab, check the LED type (**RGB** or **RGBW**: a wrong type garbles the whole strip),
 the number of LEDs on each side and where the strip starts, then *Send to the device*. *Auto-distribute a
-total* computes the sides from a total count. The box switches off while the layout is sent: switch
-it back on afterwards.
+total* computes the sides from a total count. The box applies the new layout without switching off.
 
 ### 1. Locate the screen
 
@@ -350,7 +354,8 @@ calibration runs.
   - *Residual white in the dark*: the faint white the LEDs keep in near-black scenes (0 = fade to black).
 - **Settings**:
   - *Connection*: find the box, reload its settings, manual IP, language, box Wi-Fi;
-  - *LED sync (MagicLink)*: live statistics of the link (frames per second, delays);
+  - *LED strip output*: **MagicLink** (original controller, Bluetooth) or **WLED** (see section 8), and live
+    statistics of the link (frames per second, delays);
   - *Automatic on and off*: the LEDs switch off after a delay without a moving picture (1 min by
     default) and come back as soon as the picture moves. A live gauge shows what the camera sees:
     camera noise (hatched), measured motion (bar) and the wake-up threshold (yellow line). Three
@@ -361,7 +366,60 @@ calibration runs.
   - *Device*: name, time, updates, SSH, factory reset;
   - *Console & log*: everything exchanged with the box, and a raw command field.
 
-## 8. Updates, SSH, factory reset
+## 8. Hardware upgrade: a denser, faster LED strip with WLED
+
+Optional. The original MagicLink keeps working and stays supported; this replaces it when you want more.
+
+**Why.** The MagicLink receives the colours over Bluetooth, and its radio link caps at about **11 frames
+per second** for ~200 LEDs (measured; the limit is the Bluetooth module, not the box). The original strip
+also has only 30 LEDs per metre. A [WLED](https://kno.wled.ge/) controller (an ESP32 on your Wi-Fi)
+receives the colours from the box over Wi-Fi ([DDP](http://www.3waylabs.com/ddp/), UDP port 4048), at
+the camera's ~30 frames/s, for up to 2048 LEDs (for 30 frames/s on one data output, stay under ~900 LEDs:
+a WS281x strip needs 30 µs per LED).
+
+**Parts** (example used on a 100" 16:9 screen, about 7 m around: 415 LEDs):
+
+| Part | Choice | Notes |
+|---|---|---|
+| LED strip | **WS2815, 12 V, 60 LEDs/m**, IP30 (e.g. BTF-LIGHTING, 2 × 5 m) | 12 V: much less voltage drop than a 5 V strip over 7 m; WS2815 has a backup data line (one dead LED does not cut the rest). 96 or 144 LEDs/m also work, with a bigger power supply |
+| Controller | an ESP32 board sold **with WLED installed** for 5–24 V strips (e.g. BTF-LIGHTING SP803E) | any ESP32 flashed with WLED does the job |
+| Power supply | **12 V, 10 A (120 W)** brick with a 5.5 × 2.1/2.5 mm jack | a 60 LEDs/m WS2815 strip draws up to ~1.2 A per metre at full white; WLED's limiter keeps it below the supply's rating |
+
+**Wiring**
+
+1. Plan the strip around the screen, starting where you like (the start is set in the remote); cut only on
+   the marked cut lines, and keep the data arrows pointing away from the controller.
+2. Strip → controller: **+12 V**, **GND**, **DI** (data in) to the controller's data output. The WS2815's
+   4th wire **BI** (backup in) goes to **GND** at the start of the strip.
+3. Over several metres, also bring +12 V and GND from the supply to the far end of the strip (power
+   injection), with wires thick enough for the current; all grounds together. If the controller's
+   output terminal is not rated for the full current, feed the strip straight from the supply and take
+   only data and ground from the controller.
+
+**WLED setup** (once, from a phone or a computer)
+
+1. Power the controller. Join its Wi-Fi network **WLED-AP** (password `wled1234`), open
+   <http://4.3.2.1>, and enter your home Wi-Fi (**2.4 GHz**, the same network as the box).
+2. **Config → LED Preferences**: LED type *WS281x*, colour order **GRB**, data GPIO as printed on the
+   controller (16 on the SP803E), *Length* = your number of LEDs. *Automatic Brightness Limiter*: maximum
+   current about **8000 mA** for a 10 A supply, LED current of a WS2815. Save, then check on WLED's main page
+   that the whole strip lights up in the right colours (red shows red).
+3. **Config → Sync Interfaces → Realtime**: *Receive UDP realtime* on, *Use main segment only* off,
+   *Force max brightness* on (the box's brightness setting then rules), *Disable realtime gamma correction*
+   left on (the box applies its own gammas). Save.
+4. Switch WLED **off** on its main page, and untick *Turn LEDs on after power up* (LED Preferences): the box's
+   colours still show (WLED's realtime mode works while it is off), and if the box stops sending, the strip
+   goes dark after ~2.5 s instead of showing WLED's own effect.
+5. Give the controller a **fixed IP address** (address reservation in your router, or *Config → Wi-Fi*).
+
+**In the remote:** *Settings → LED strip output → WLED*, enter the controller's IP address, *Use WLED at this
+address*. The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
+over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
+type is not used with WLED: the colour order is set in WLED). Redo *4. Colour calibration* for the new
+strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
+MagicLink alone.
+
+## 9. Updates, SSH, factory reset
 
 **Updates.** Build a signed release, then install it from the remote (*Settings → Device → Install
 an update…*):
@@ -404,13 +462,14 @@ sudo sh -c 'gzip -dc ~lufa/emmc-backup/emmc-*.img.gz | dd of=/dev/mmcblk2 bs=4M 
 Check the eMMC name first with `lsblk` (the eMMC is the disk with `boot0`/`boot1` partitions, not
 the card). On a Linux computer, the backup file can also be copied from the card directly.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | What to check |
 |---|---|
 | The remote does not find the box | same network? Try `AMBI_IP=<IP>`; find the IP in your router's client list (host name `ambivision`) |
 | No `ambivisionpro` network | wait 90 s after boot; if a network is saved, it closes after 10 min: power-cycle the box |
 | Red front LED | something is missing (camera, MagicLink…): look at *Console & log*, or SSH + `sudo ambi-hwcheck.sh` |
+| LEDs stay off with WLED | *Settings → LED strip output* says whether WLED answers; WLED's *Receive UDP realtime* must be on; same Wi-Fi; fixed IP unchanged |
 | LEDs stay off | Bluetooth link to the MagicLink (MagicLink powered? in range?); mode not *Off*; brightness above 0; standby after a still picture is normal |
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |
 | LEDs do not match the screen sides | screen corners and orientation (step 1), strip start and direction |
@@ -421,7 +480,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | The phone app does not find the box | phone on the same Wi-Fi as the box; iOS: *Settings → AmbiVision → Local network* must be on |
 | Box unreachable after a change | power-cycle; remove the card to get the original system back |
 
-## 10. Development
+## 11. Development
 
 ```
 desktop/     desktop app (Electron) wrapping the web remote and its server
