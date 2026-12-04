@@ -1397,17 +1397,20 @@ function renderHue() {
 const pingLocal = toggle({ key: 'n-l', label: t('Monitor the local network'), onChange: (v) => { S.networkOptions.pingLocally = v; cmd('networkPing', S.networkOptions); } });
 const pingNet = toggle({ key: 'n-i', label: t('Monitor Internet access'), onChange: (v) => { S.networkOptions.pingInternet = v; cmd('networkPing', S.networkOptions); } });
 const autoUpd = toggle({ key: 'fw', label: t('Automatic updates'), onChange: (v) => { S.updateAutomatically = v; cmd('firmwareAutoUpdate', v); } });
+// Update from a file: only where a server can serve it to the device (npm start, desktop app); the phone
+// app (mobile/bridge.js) and the demo say so through globalThis.ambiCaps
+const canUploadFirmware = globalThis.ambiCaps?.firmwareUpload !== false;
 const kv = h('dl', { class: 'kv' });
 $('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 'btns' },
   h('button', { class: 'btn', onclick: () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     cmd('setDateAndClock', new Date(), tz).then((r) => { if (confirmed(r)) toast(t('Time and time zone {tz} set', { tz })); });
   } }, t('Set the time')),
-  h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')),
+  canUploadFirmware ? h('button', { class: 'btn', onclick: () => updFile.click() }, t('Install an update…')) : null,
   h('button', { class: 'btn danger', onclick: () => {
     if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, IR remote, Hue pairing, SSH access, saved Wi-Fi networks (the pairing with the strip controller, MagicLink, is kept). The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) factoryReset();
   } }, t('Factory reset')),
-), h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).')),
+), ...(canUploadFirmware ? [h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).'))] : []),
 h('div', { id: 'updProgress', class: 'upd-progress', hidden: true }, h('div', { class: 'upd-bar' }, h('span', {})), h('p', { class: 'upd-text' })));
 // Update by file: sent to the server, which serves it to the device (the device checks the signature)
 const updFile = h('input', { type: 'file', accept: '.ambi', hidden: true, onchange: async () => {
@@ -1686,3 +1689,70 @@ function connectEvents() {
 api('/api/log').then((l) => l.forEach(addLog)).catch(() => {});
 renderAll();
 connectEvents();
+// ------------------------------------------------------------------------------------------------
+// Updates of the desktop app (Electron only: desktop/updater.js through desktop/preload.cjs)
+// ------------------------------------------------------------------------------------------------
+// The app checks GitHub Releases at start-up and every 4 hours. Windows / Linux AppImage: download in the
+// background (progress bar), then a banner "Restart to update". macOS and .deb: a banner opening the release
+// page. A check asked from the menu always ends with a message; an automatic one is silent when nothing is new.
+function desktopUpdates(u) {
+  let checkJob = null, dlJob = null, installJob = null;
+  const bar = h('div', { class: 'app-update', role: 'status', hidden: true });
+  document.body.append(bar);
+  const banner = (text, ...buttons) => {
+    bar.replaceChildren(h('span', {}, text), h('span', { class: 'btns' }, ...buttons,
+      h('button', { class: 'btn', onclick: () => { bar.hidden = true; } }, t('Later'))));
+    bar.hidden = false;
+  };
+  const endAll = (msg) => { for (const j of [checkJob, dlJob, installJob]) j?.end(); checkJob = dlJob = installJob = null; if (msg) toast(msg); };
+  function show(s) {
+    if (!s) return;
+    switch (s.phase) {
+      case 'checking':
+        if (s.manual && !checkJob) checkJob = job(t('Checking for updates…'));
+        break;
+      case 'none':
+        checkJob?.end(); checkJob = null;
+        if (s.manual) toast(t('AmbiVision Pro {version} is up to date', { version: s.current }));
+        break;
+      case 'available':
+        endAll();
+        banner(t('AmbiVision Pro {version} is available (you have {current}).', s),
+          h('button', { class: 'btn primary', onclick: async () => {
+            bar.hidden = true;
+            toast((await u.openReleasePage()) ? t('Release page opened in your browser') : t('Release page unknown'));
+          } }, t('Download')));
+        break;
+      case 'downloading':
+        checkJob?.end(); checkJob = null;
+        dlJob ??= job(t('Downloading update {version}…', s));
+        dlJob.set(t('Downloading update {version}… {percent} %', { version: s.version, percent: s.percent ?? 0 }), s.percent ?? 0);
+        break;
+      case 'ready':
+        endAll();
+        banner(t('AmbiVision Pro {version} is downloaded. It installs when the app restarts.', s),
+          h('button', { class: 'btn primary', onclick: async () => {
+            bar.hidden = true;
+            installJob = job(t('Restarting to install {version}…', s));
+            if (!(await u.install())) endAll(t('No downloaded update to install'));
+          } }, t('Restart now')));
+        break;
+      case 'installing':
+        installJob ??= job(t('Restarting to install {version}…', s));
+        break;
+      case 'updated':
+        if (sessionStorage.getItem('ambi.updated') !== s.current) {
+          sessionStorage.setItem('ambi.updated', s.current);
+          toast(t('Updated to AmbiVision Pro {current}', s));
+        }
+        break;
+      case 'error':
+        endAll(s.manual ? t('Update failed: {why}', { why: s.error ? t(s.error) : '?' }) : null);
+        break;
+    }
+  }
+  u.onState(show);
+  u.get().then(show).catch(() => {});
+}
+if (window.ambiDesktop?.update) desktopUpdates(window.ambiDesktop.update);
+

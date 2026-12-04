@@ -8,6 +8,9 @@ import { build, AP_ADDRESS } from './protocol.js';
 import { NetClient } from './net-client.js';
 
 const AmbiNet = registerPlugin('AmbiNet');
+// What this platform cannot do, read by app.js: no firmware file upload here (the device downloads an
+// update over HTTP from the sender, and the phone serves nothing): the button is hidden.
+globalThis.ambiCaps = { firmwareUpload: false };
 
 // --- latin-1 <-> base64 (the plugin carries raw bytes as base64) --------------------------------------
 const toB64 = (latin1) => btoa(latin1);
