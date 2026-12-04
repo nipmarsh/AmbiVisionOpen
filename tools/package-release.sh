@@ -63,3 +63,5 @@ cp "$ROOT/LICENSE-APP-STORE-EXCEPTION" "$OUT/LICENSE-APP-STORE-EXCEPTION.txt"
 (cd "$OUT" && for f in *.img.xz *.ambi; do sha256 "$f" > "$f.sha256"; done)
 ls -lh "$OUT"
 echo "Upload everything in $OUT to the GitHub release."
+echo "The desktop installers and the updater's latest*.yml come from .github/workflows/desktop.yml on the tag"
+echo "v<version of desktop/package.json>: put these files on that same release (the app reads the latest one)."

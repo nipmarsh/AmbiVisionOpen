@@ -1,6 +1,8 @@
 # Builds the desktop remote (desktop/) on macOS, Windows and Linux.
 # Every push to main: installers available as workflow artifacts.
-# A pushed tag v*: installers also attached to the GitHub release of that tag.
+# A pushed tag v*: installers also attached to the GitHub release of that tag, with the latest*.yml files and
+# blockmaps that the app's updater (desktop/updater.js, electron-updater) reads from the latest release.
+# The tag must be v<version of desktop/package.json>: the updater compares that version with its own.
 name: Desktop app
 
 on:
@@ -34,11 +36,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "tag $GITHUB_REF_NAME but desktop/package.json says $v: bump it (npm version)"; exit 1; }
       - run: npm ci
       - run: npm test
         working-directory: .
+      # electron-builder.config.cjs takes owner/repo for the updater (app-update.yml) from GITHUB_REPOSITORY
       - name: Build installers (unsigned)
-        run: node prepare.js && npx electron-builder ${{ matrix.target }} --publish never
+        run: node prepare.js && npx electron-builder --config electron-builder.config.cjs ${{ matrix.target }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
@@ -46,15 +55,21 @@ jobs:
           name: AmbiVision-Pro-${{ runner.os }}
           path: |
             desktop/dist/*.dmg
+            desktop/dist/*.zip
             desktop/dist/*.exe
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/*.blockmap
+            desktop/dist/latest*.yml
           if-no-files-found: error
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "See README."
-          gh release upload "$GITHUB_REF_NAME" $(ls dist/*.dmg dist/*.exe dist/*.AppImage dist/*.deb 2>/dev/null) --clobber
+          # The three jobs race to create the release: whoever loses finds it made
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "See README." \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
+          # latest.yml (Windows), latest-mac.yml, latest-linux.yml: each job uploads its own
+          gh release upload "$GITHUB_REF_NAME" $(ls dist/*.dmg dist/*.zip dist/*.exe dist/*.AppImage dist/*.deb dist/*.blockmap dist/latest*.yml 2>/dev/null) --clobber
         env:
           GH_TOKEN: ${{ github.token }}

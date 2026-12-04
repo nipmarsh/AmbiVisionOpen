@@ -3,6 +3,23 @@
 // data-i18n are translated by applyI18n (key = their HTML content, whitespace collapsed); data-i18n-attr lists
 // attributes to translate (placeholder, title, aria-label).
 const FR = {
+  // Desktop app updates (desktop/updater.js)
+  "Later": "Plus tard",
+  "Download": "Télécharger",
+  "Restart now": "Redémarrer maintenant",
+  "Checking for updates…": "Recherche de mises à jour…",
+  "AmbiVision Pro {version} is up to date": "AmbiVision Pro {version} est à jour",
+  "AmbiVision Pro {version} is available (you have {current}).": "AmbiVision Pro {version} est disponible (tu as la {current}).",
+  "Release page opened in your browser": "Page de la version ouverte dans ton navigateur",
+  "Release page unknown": "Page de la version inconnue",
+  "Downloading update {version}…": "Téléchargement de la mise à jour {version}…",
+  "Downloading update {version}… {percent} %": "Téléchargement de la mise à jour {version}… {percent} %",
+  "AmbiVision Pro {version} is downloaded. It installs when the app restarts.": "AmbiVision Pro {version} est téléchargée. Elle s'installe au redémarrage de l'appli.",
+  "Restarting to install {version}…": "Redémarrage pour installer la {version}…",
+  "No downloaded update to install": "Aucune mise à jour téléchargée à installer",
+  "Updated to AmbiVision Pro {current}": "Mise à jour vers AmbiVision Pro {current} faite",
+  "Updates only work in the installed app": "Les mises à jour ne marchent que dans l'appli installée",
+  "The installer did not start": "L'installateur ne s'est pas lancé",
   "Password refused: 8 to 64 characters, no space or brace": "Mot de passe refusé : 8 à 64 caractères, sans espace ni accolade",
   "Current password wrong": "Mot de passe actuel incorrect",
   "The device could not check the current password": "Le boîtier n'a pas pu vérifier le mot de passe actuel",

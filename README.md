@@ -229,6 +229,22 @@ To build them yourself: `cd desktop && npm install && npm run dist` (installers 
 each system builds its own: macOS for `.dmg`, Windows for `.exe`). The GitHub workflow
 `.github/workflows/desktop.yml` builds all three and attaches them to the release of a `v*` tag.
 
+**Updates.** The app checks the [Releases](../../releases) page at start-up, then every 4 hours
+(*Check for updates…* in the *AmbiVision Pro* menu on macOS, *Help* on Windows and Linux). On Windows
+and with the Linux `.AppImage`, a new version downloads in the background (progress bar), then a banner
+offers *Restart now*; otherwise it installs when the app is closed. On macOS and with the `.deb`, the
+banner only says a new version exists and opens its release page: an unsigned macOS app cannot replace
+itself (Apple's updater requires a Developer ID signature and notarization), and a `.deb` needs root.
+
+To publish a version of the desktop app: raise `version` in `desktop/package.json`, commit, then push a
+tag of the same number (`git tag v1.2.0 && git push origin v1.2.0`). The workflow refuses a tag that does
+not match, builds the three systems and attaches the installers, the `.zip` (macOS), the `.blockmap`
+files and `latest.yml` / `latest-mac.yml` / `latest-linux.yml` to the release. The updater reads those
+from the **latest** release, so every release marked latest must carry them (firmware files go on the
+same release). To try an update without publishing anything, serve a folder holding a `latest*.yml` and
+its installer over HTTP and start the app with `AMBI_UPDATE_FEED=http://<host>:<port>/`
+(`AMBI_UPDATE_INSTALL=1` also installs in place on macOS, for a locally signed build).
+
 ### Phone app (Android, iOS)
 
 **AmbiVision Pro** also exists as a phone app that talks to the box directly over Wi-Fi: no computer

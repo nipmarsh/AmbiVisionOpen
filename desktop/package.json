@@ -11,10 +11,10 @@
   "scripts": {
     "prepare-app": "node prepare.js",
     "start": "node prepare.js && electron .",
-    "dist": "node prepare.js && electron-builder --publish never",
-    "dist:mac": "node prepare.js && electron-builder --mac --publish never",
-    "dist:win": "node prepare.js && electron-builder --win --publish never",
-    "dist:linux": "node prepare.js && electron-builder --linux --publish never"
+    "dist": "node prepare.js && electron-builder --config electron-builder.config.cjs --publish never",
+    "dist:mac": "node prepare.js && electron-builder --config electron-builder.config.cjs --mac --publish never",
+    "dist:win": "node prepare.js && electron-builder --config electron-builder.config.cjs --win --publish never",
+    "dist:linux": "node prepare.js && electron-builder --config electron-builder.config.cjs --linux --publish never"
   },
   "devDependencies": {
     "electron": "45.3.4",
@@ -26,6 +26,8 @@
     "artifactName": "AmbiVision-Pro-${version}-${os}-${arch}.${ext}",
     "files": [
       "main.js",
+      "updater.js",
+      "preload.cjs",
       "app/**/*",
       "package.json"
     ],
@@ -37,6 +39,13 @@
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "arm64",
             "x64"
@@ -72,5 +81,8 @@
   "allowScripts": {
     "electron@45.3.4": true,
     "electron-winstaller": false
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

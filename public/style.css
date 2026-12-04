@@ -220,6 +220,14 @@ body.off .power svg { stroke: var(--muted); }
 }
 .job.show { opacity: 1; transform: translate(-50%, 0); }
 .job .upd-bar { margin-top: 8px; }
+/* Desktop app: a new version is ready / available (public/app.js, desktopUpdates) */
+.app-update {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 10px); transform: translateX(-50%); z-index: 21;
+  background: #20253a; border: 1px solid var(--line); padding: 12px 16px; border-radius: 12px; font-size: 14px;
+  width: min(440px, 92vw); box-shadow: 0 8px 24px #0006;
+}
+.app-update[hidden] { display: none; }
+.app-update .btns { margin-top: 10px; }
 
 @media (min-width: 900px) {
   main { max-width: 720px; }
