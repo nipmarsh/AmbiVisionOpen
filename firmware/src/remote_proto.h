@@ -52,6 +52,12 @@ constexpr size_t MAX_PENDING = 256 * 1024;
 // values): same bounds as apply().
 void sanitize(DeviceConfig &c);
 
+// LED ceiling of the output in use: MagicLink 511 (configuration frame 0x40), WLED ddp::MAX_LEDS
+constexpr unsigned MAGICLINK_MAX_LEDS = 511, WLED_MAX_LEDS = 2048;
+inline int maxLeds(const DeviceConfig &c) { return int(c.wledEnabled ? WLED_MAX_LEDS : MAGICLINK_MAX_LEDS); }
+inline int ledTotal(const DeviceConfig &c) { return c.cLeftLED + c.cTopLED + c.cRightLED + c.cBottomLED; }
+bool validIPv4(const std::string &s, uint32_t &ip); // strict a.b.c.d
+
 // Hue lights: merges the list read from the bridge (id, name) into the configuration. The bridge is
 // authoritative: a known light keeps its place (start/end/x/y) and takes the bridge name, a new light
 // arrives unplaced (start = end = 0: remote's tray, never driven), a light missing from the bridge is
@@ -163,6 +169,10 @@ struct Runtime {
     // No strip controller address, the device searches for it (bt_finder.h): "MAGIC_LINK_ADDR= {} s{1}"
     bool magicLinkSearch = false;
     int syncFps = 0, syncFrameMs = 0, syncAgeMs = 0, syncPacketPause = 0;
+    // WLED output: "WLED= e{enabled} a{IPv4} o{answers /json/info} n{its LED count} v{its version}"
+    bool wledOnline = false;
+    int wledLeds = 0;
+    std::string wledVersion;
     // Capture (Engine::captureStats): "c{camera fps}{processing ms ×10}{picture age ms, 0 = unknown}{output frames/s}"
     // age -1 = unknown
     int camFps = 0, camProcMs10 = 0, camAgeMs = -1, camOutFps = 0;

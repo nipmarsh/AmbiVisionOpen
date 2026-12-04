@@ -115,6 +115,7 @@ calibration keys):
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
+| `WLED= e{0/1} a{a.b.c.d}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
@@ -124,7 +125,8 @@ password wrong, 7 too many failures, 8 old password required, 9 busy), `BUILD`, 
 public key for `CONNECTION_SEALED`), `UPDATE_URL`,
 `UPDATE_STATE`, `MAGIC_LINK_WIFI`, `MAGIC_LINK_ADDR= {address}` (` s{1}` appended while the device searches for its
 controller), `DEBUG_LOG= {saved} a{active}`,
-`SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink sync over the last ~30 s), `IR_CODES`,
+`WLED= e{enabled} a{address} o{answers /json/info} n{its LED count} v{its version}`,
+`SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink or WLED sync over the last ~30 s; with WLED only the frames/s), `IR_CODES`,
 `IR_PROGRAMMING`, `VERSION`.
 
 ## Finding the strip controller
@@ -137,6 +139,21 @@ a valid `04 CA` status frame is the controller: its address is saved and logged.
 device before that frame, so trying a phone or a speaker is harmless. A device tried without success is
 skipped for the next 2 rounds; a new round starts at most every 2 minutes. The controller's Bluetooth name
 is not used.
+
+## WLED output
+
+With `WLED= e{1} a{…}`, the colours go to an ESP32 running WLED instead of the MagicLink (whose Bluetooth link
+caps at ~11 frames/s). `ddp.*` (pure, `tests/test_ddp.cpp`) builds the DDP packets as WLED reads them
+(`wled00/e131.cpp`): flags 0x40 (| 0x01 push on the last packet), 4-bit sequence 1..15 per frame, type 0x0B
+(RGB24), destination 1, big-endian byte offset and length, at most 1440 bytes (480 LEDs) per packet, UDP 4048.
+`Wled` (`wled.*`) applies the MagicLink's side tables (gammas, side brightness, overall, `SCALE`, `ZONE_GAINS`,
+8 bits) and strip start, without its output curve (the white balance of the original strip), colour order or
+hardware smoothing, and sends from the capture thread (non-blocking UDP: a full buffer drops the frame).
+Engine emits at least one frame per second, black included, which keeps WLED in realtime mode (it falls back
+to its own effect after ~2.5 s without data). `GET /json/info` every 10 s gives presence, LED count and
+version; a new LED count is adopted and spread over the sides, like the MagicLink's. While WLED is in use, the
+MagicLink port stays closed and the controller search is off. End to end: `sh tools/smoke-wled.sh [LEDs]`
+(firmware in emulated armhf + `tools/fake-wled.py`).
 
 ## Accepted without effect
 

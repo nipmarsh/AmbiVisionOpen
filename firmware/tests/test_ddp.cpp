@@ -1,0 +1,113 @@
+// WLED output (ddp.h): DDP packets as WLED's handleDDPPacket reads them (wled00/e131.cpp), strip mapping
+// (side tables + strip start, R,G,B order) and the /json/info answer.
+#include "../src/ddp.h"
+#include "check.h"
+#include <string>
+
+static unsigned be32(const ml::Bytes &p, size_t i) { return unsigned(p[i]) << 24 | unsigned(p[i + 1]) << 16 | unsigned(p[i + 2]) << 8 | p[i + 3]; }
+static unsigned be16(const ml::Bytes &p, size_t i) { return unsigned(p[i]) << 8 | p[i + 1]; }
+
+int main()
+{
+    // One small frame: a single packet, header + data, push flag
+    {
+        const uint8_t rgb[6] = {1, 2, 3, 4, 5, 6};
+        uint8_t seq = 0;
+        std::vector<ml::Bytes> out;
+        ddp::packets(rgb, 6, seq, out);
+        CHECK(out.size() == 1);
+        const ml::Bytes &p = out[0];
+        CHECK(p.size() == ddp::HEADER + 6);
+        CHECK(p[0] == (ddp::FLAG_VER1 | ddp::FLAG_PUSH));
+        CHECK(p[1] == 1 && seq == 1);           // sequence 1..15, 0 = unused
+        CHECK(p[2] == ddp::TYPE_RGB24);         // 3 channels: (type & 0x38) >> 3 != 3
+        CHECK(((p[2] & 0x38) >> 3) != 3);
+        CHECK(p[3] == ddp::DEST_DISPLAY);
+        CHECK(be32(p, 4) == 0);                 // byte offset
+        CHECK(be16(p, 8) == 6);                 // data length
+        CHECK(p[10] == 1 && p[15] == 6);
+    }
+
+    // 600 LEDs (1800 bytes): two packets, 1440 + 360 bytes, push on the last one only, same sequence
+    {
+        ml::Bytes rgb(1800);
+        for (size_t i = 0; i < rgb.size(); ++i) rgb[i] = uint8_t(i);
+        uint8_t seq = 14;
+        std::vector<ml::Bytes> out;
+        ddp::packets(rgb.data(), rgb.size(), seq, out);
+        CHECK(out.size() == 2);
+        CHECK(seq == 15);
+        CHECK(out[0][0] == ddp::FLAG_VER1);
+        CHECK(out[1][0] == (ddp::FLAG_VER1 | ddp::FLAG_PUSH));
+        CHECK(out[0][1] == 15 && out[1][1] == 15);
+        CHECK(be32(out[0], 4) == 0 && be16(out[0], 8) == 1440);
+        CHECK(be32(out[1], 4) == 1440 && be16(out[1], 8) == 360);
+        CHECK(out[1].size() == ddp::HEADER + 360);
+        CHECK(out[1][10] == uint8_t(1440));
+        // sequence wraps from 15 to 1, never 0
+        ddp::packets(rgb.data(), 3, seq, out);
+        CHECK(seq == 1 && out.size() == 1 && out[0][1] == 1);
+        // the packets' capacity is reused (no growth of the list)
+        CHECK(out[0].size() == ddp::HEADER + 3);
+        // nothing to send
+        ddp::packets(rgb.data(), 0, seq, out);
+        CHECK(out.empty());
+    }
+
+    // A frame of exactly 480 LEDs fits in one packet
+    {
+        ml::Bytes rgb(1440, 7);
+        uint8_t seq = 0;
+        std::vector<ml::Bytes> out;
+        ddp::packets(rgb.data(), rgb.size(), seq, out);
+        CHECK(out.size() == 1 && out[0][0] == (ddp::FLAG_VER1 | ddp::FLAG_PUSH));
+    }
+
+    // Strip mapping: side tables, strip start, R,G,B order, no MagicLink escaping (0xF5 stays 0xF5)
+    {
+        ml::StripLayout s;
+        s.left = 1; s.top = 2; s.right = 1; s.bottom = 0;
+        ml::SideLuts luts;
+        luts.identity();
+        for (int v = 0; v < 256; ++v) luts.lut[1][0][v] = uint8_t(v / 2); // top side: red halved
+        const uint8_t rgb[12] = {0xF5, 1, 2, 100, 11, 12, 200, 21, 22, 30, 31, 32};
+        ml::Bytes out;
+        ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
+        CHECK(out.size() == 12);
+        CHECK(out[0] == 0xF5 && out[1] == 1 && out[2] == 2);  // left
+        CHECK(out[3] == 50 && out[4] == 11 && out[5] == 12);  // top, red halved
+        CHECK(out[6] == 100 && out[7] == 21);                 // top
+        CHECK(out[9] == 30 && out[11] == 32);                 // right
+        // offset 1: logical LED i goes to physical position i + 1
+        s.offset = 1;
+        ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
+        CHECK(out[0] == 30 && out[3] == 0xF5 && out[6] == 50);
+        // same tables and order as the MagicLink path in 24 bits (G,R,B there); its curve 0 is the white balance
+        // of the original strip (green and blue at ~82 %), not applied to a WLED strip: red only is compared
+        ml::LutParams lp;
+        lp.gamma[0] = 220; lp.side[2] = 80; lp.overall = 70; lp.limit[0] = 200;
+        ml::buildLuts(luts, lp, true, 9, false);
+        ml::Bytes ml24 = ml::encodeLeds(s, luts, ml::Bytes(rgb, rgb + 12), true, 0);
+        ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
+        CHECK(ml24.size() == out.size());
+        for (size_t k = 0; k + 2 < out.size(); k += 3)
+            CHECK(ml24[k + 1] == (out[k] == ml::END ? ml::END_ESC : out[k]));
+        CHECK(out[3] < 0xF5); // red of the left LED, gamma 2.2 and 70 %: far below 0xF5
+        // too short a picture: nothing
+        ddp::mapStrip(s, luts, rgb, 9, out);
+        CHECK(out.empty());
+    }
+
+    // /json/info
+    {
+        ddp::Info i;
+        CHECK(ddp::parseInfo(R"({"ver":"0.15.3","vid":2508020,"leds":{"count":415,"pwr":1200,"maxpwr":8000},"name":"WLED","brand":"WLED"})", i));
+        CHECK(i.leds == 415 && i.version == "0.15.3" && i.name == "WLED");
+        CHECK(!ddp::parseInfo(R"({"ver":"0.15.3"})", i));      // no LED count
+        CHECK(!ddp::parseInfo("<html>not WLED</html>", i));
+        CHECK(!ddp::parseInfo(R"({"leds":{"count":-3},"ver":"x"})", i));
+        CHECK(!ddp::parseInfo(R"({"leds":{"count":100000},"ver":"x"})", i)); // beyond ddp::MAX_LEDS
+    }
+
+    return report("ddp");
+}

@@ -34,8 +34,8 @@ static const char SECTION[] = "DeviceSettings";
 #define AMBI_BOOLS(X) \
     X(userDefinedNumberOfLeds) X(blackBars) X(cameraHd) X(nightLight) X(standbyInDaylight) X(workInDark) \
     X(applyThresholdsToAllModes) X(switchToMood) X(moodAutoOff) X(pingLocal) X(pingInternet) X(autoUpdate) X(hueEnabled) \
-    X(sshEnabled) X(debugLog) X(motionAdapt)
-#define AMBI_STRINGS(X) X(hueUser) X(hueBridge) X(magicLinkAddr) X(updateUrl)
+    X(sshEnabled) X(debugLog) X(motionAdapt) X(wledEnabled)
+#define AMBI_STRINGS(X) X(hueUser) X(hueBridge) X(magicLinkAddr) X(updateUrl) X(wledAddr)
 #define AMBI_POINTS(X) X(screenTrackA) X(screenTrackB) X(screenTrackC) X(screenTrackD)
 
 // Fingerprint of everything saved: a save identical to the previous one is skipped (flash wear: every photo,

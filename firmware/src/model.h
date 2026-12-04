@@ -98,6 +98,10 @@ struct DeviceConfig {
     long magicLinkID = 0;
     int magicLinkStartupMode = 0;         // 0 = Bluetooth/serial, 1 = Wi-Fi (UDP 45450)
 
+    // WLED output (extension, ddp.h): colours sent over DDP to an ESP32 running WLED instead of the MagicLink
+    bool wledEnabled = false;
+    std::string wledAddr;                 // IPv4 of the WLED controller (kept when switching back to the MagicLink)
+
     // IR remote: two learnt codes per action (0 = none)
     int irChangeMode = 0, irChangeMode2 = 0, irChangeSubmode = 0, irChangeSubmode2 = 0, irDisable = 0, irDisable2 = 0;
     int preprevMode = MODE_CAPTURE;       // mode restored after "off"

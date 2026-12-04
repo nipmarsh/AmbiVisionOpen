@@ -97,7 +97,7 @@ Keys added by the open firmware, absent from the original:
 | ` DARK_BOOST= {0..100}\n`, ` DARK_FLOOR= {0..40}\n` | both | dark-scene boost, residual white in dark scenes |
 | ` DEVICE_TIME= {epoch} {tz} {ntp}\n` | box → remote | box clock, time zone, NTP-synced flag |
 
-See `firmware/README.md` for the maintenance keys (SSH, updates, MagicLink, debug log).
+See `firmware/README.md` for the maintenance keys (SSH, updates, MagicLink, WLED output, debug log).
 
 ## Replies from the box
 

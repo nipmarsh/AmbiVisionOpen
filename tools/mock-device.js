@@ -60,6 +60,7 @@ const s = {
     FIRMWARE_AUTO_UPDATE: 'FIRMWARE_AUTO_UPDATE={1}',
     LINK_QUALITY: 'LINK_QUALITY={3}',
     MAGIC_LINK_WIFI: 'MAGIC_LINK_WIFI= {0}',
+    WLED: 'WLED= e{0} a{} o{0} n{0} v{}', // WLED output: a fake WLED answers at any address with 415 LEDs
     MAGIC_LINK_ADDR: 'MAGIC_LINK_ADDR= {} s{1}', // no address yet: the box searches (found by mockLinkSearch)
     HUE_LIGHTS: 'HUE_LIGHTS=h{Living room left}{3}{0}{0}\nh{Living room right}{4}{0}{0}\nh{Hue Play}{7}{0}{0}',
   },
@@ -227,6 +228,14 @@ function handle(text, reply) {
           continue; // hold / release: no standby hold, nothing to simulate
         }
         const key = line.match(/^([A-Z_]+)=/)?.[1];
+        if (key === 'WLED') {
+          const cur = s.lines.WLED;
+          const g = (src, k) => (src.match(new RegExp(`\\b${k}\\{([^}]*)\\}`)) || [])[1];
+          const addr = g(line, 'a') ?? g(cur, 'a') ?? '';
+          const on = (g(line, 'e') ?? g(cur, 'e')) === '1' && !!addr;
+          s.lines.WLED = on ? `WLED= e{1} a{${addr}} o{1} n{415} v{0.15.3}` : `WLED= e{0} a{${addr}} o{0} n{0} v{}`;
+          continue;
+        }
         if (key === 'MAGIC_LINK_ADDR') {
           const a = (line.match(/\{([0-9A-Fa-f:]{17})?\}/) || [])[1];
           if (a !== undefined) s.lines.MAGIC_LINK_ADDR = `MAGIC_LINK_ADDR= {${a.toUpperCase()}}`;

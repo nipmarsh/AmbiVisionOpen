@@ -421,6 +421,47 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(z, rt).find(" MAGIC_LINK_ADDR= {} s{1}\n") != std::string::npos);
     }
 
+    // WLED= e{0|1} a{IPv4}: WLED output (DDP) instead of the MagicLink; sent back with the live state
+    {
+        DeviceConfig z;
+        CHECK(settingsFrame(z, Runtime()).find(" WLED= e{0} a{} o{0} n{0} v{}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1} a{192.168.1.50}\n").settings, z);
+        CHECK(ch.magicLink); CHECK(ch.any()); CHECK(ch.ignored.empty());
+        CHECK(z.wledEnabled); CHECK(z.wledAddr == "192.168.1.50");
+        // only e{}: the address is kept (switching back to the MagicLink and again to WLED)
+        ch = rp::apply(parse("AmbiVision4 WLED= e{0}\n").settings, z);
+        CHECK(!z.wledEnabled); CHECK(z.wledAddr == "192.168.1.50");
+        // invalid address: refused, nothing changed; enabling without any address: refused
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1} a{wled.local}\n").settings, z);
+        CHECK(!ch.magicLink); CHECK_EQ(ch.ignored.size(), size_t(1)); CHECK(!z.wledEnabled);
+        DeviceConfig y;
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1}\n").settings, y);
+        CHECK(!y.wledEnabled); CHECK_EQ(ch.ignored.size(), size_t(1));
+        // LED ceiling: 511 with the MagicLink, ddp::MAX_LEDS (2048) with WLED
+        ch = rp::apply(parse("AmbiVision4 LEDS_COUNT= u{1} l{120} t{215} r{120} b{215} o{0}\n").settings, z);
+        CHECK(!ch.leds);
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1}\n LEDS_COUNT= u{1} l{120} t{215} r{120} b{215} o{0}\n").settings, z);
+        CHECK(ch.leds); CHECK_EQ(z.cTopLED, 215);
+        ch = rp::apply(parse("AmbiVision4 LEDS_COUNT= u{1} l{600} t{600} r{600} b{600} o{0}\n").settings, z);
+        CHECK(!ch.leds);
+        // the sanitizer keeps a 670-LED WLED layout
+        rp::sanitize(z);
+        CHECK_EQ(z.cTopLED, 215);
+        Runtime rt;
+        rt.wledOnline = true; rt.wledLeds = 670; rt.wledVersion = "0.15.3";
+        CHECK(settingsFrame(z, rt).find(" WLED= e{1} a{192.168.1.50} o{1} n{670} v{0.15.3}\n") != std::string::npos);
+        // back to the MagicLink with 670 LEDs: its 511 maximum spread over the sides, address kept
+        ch = rp::apply(parse("AmbiVision4 WLED= e{0}\n").settings, z);
+        CHECK(ch.magicLink); CHECK(ch.leds); CHECK(!z.wledEnabled);
+        CHECK_EQ(rp::ledTotal(z), 511);
+        CHECK(z.wledAddr == "192.168.1.50");
+        // a settings file with WLED off and too many LEDs (edited by hand): brought back under 511 at load
+        DeviceConfig x;
+        x.cLeftLED = x.cRightLED = 200; x.cTopLED = x.cBottomLED = 300;
+        rp::sanitize(x);
+        CHECK(rp::ledTotal(x) <= 511 && rp::ledTotal(x) > 0);
+    }
+
     // DEBUG_LOG: persistent detailed log (0/1), sent back by "5" with the effective state a{...}
     {
         DeviceConfig z;

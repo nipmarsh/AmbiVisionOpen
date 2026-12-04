@@ -2,7 +2,7 @@
 // (wire format reference for interoperability).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { build, frame, parsePayload, autoDistributeLeds, mergeState, WALL_COLORS, normalizeBtAddr } from '../public/protocol.js';
+import { build, frame, parsePayload, autoDistributeLeds, mergeState, WALL_COLORS, normalizeBtAddr, normalizeIPv4 } from '../public/protocol.js';
 
 test('frame = AmbiVision prefix + payload', () => {
   assert.equal(frame(build.setMode(1)), 'AmbiVision21');
@@ -237,6 +237,23 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(countAcks('Ok'), 1);
   assert.equal(countAcks('AmbiVision4 NETWORK_NAME= {Ok}\n'), 0);
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
+});
+
+test('WLED output: WLED= line of "5" and sending', () => {
+  // Line written by the firmware (tests/test_remote.cpp, same text)
+  assert.deepEqual(parsePayload('5 WLED= e{1} a{192.168.1.50} o{1} n{670} v{0.15.3}\n').state.wled,
+    { enabled: true, addr: '192.168.1.50', online: true, leds: 670, version: '0.15.3' });
+  assert.deepEqual(parsePayload('5 WLED= e{0} a{} o{0} n{0} v{}\n').state.wled,
+    { enabled: false, addr: '', online: false, leds: 0, version: '' });
+  // Firmware without WLED: no state
+  assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {0}\n').state.wled, undefined);
+  // Sending: strict IPv4 (trimmed); switching back to the MagicLink keeps the address
+  assert.equal(build.wled(true, ' 192.168.1.50 '), '4 WLED= e{1} a{192.168.1.50}\n');
+  assert.equal(build.wled(false), '4 WLED= e{0}\n');
+  for (const bad of ['', 'wled.local', '192.168.1', '192.168.1.256', '1.2.3.4}{x', '01.2.3.4.5']) {
+    assert.equal(normalizeIPv4(bad), null);
+    assert.throws(() => build.wled(true, bad));
+  }
 });
 
 test('MagicLink: controller address (state of "5", address entered by hand)', () => {

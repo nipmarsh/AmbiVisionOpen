@@ -1,6 +1,6 @@
 import {
   MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
-  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr,
+  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
 import { t, LANG, setLang, applyI18n } from './i18n.js';
@@ -442,6 +442,12 @@ $('#ledApply').addEventListener('click', async () => {
     return;
   }
   const l = readLeds();
+  // Ceiling of the output in use (the device ignores a larger layout): MagicLink 511, WLED 2048
+  const max = S.wled?.enabled ? 2048 : 511;
+  if (l.left + l.top + l.right + l.bottom > max) {
+    toast(t('At most {n} LEDs with {out}', { n: max, out: S.wled?.enabled ? 'WLED' : 'MagicLink' }));
+    return;
+  }
   S.ledsCount = l;
   // Our firmware (it reports a build) reconfigures the strip live: no need to switch off. The original
   // app switched the device off first (original firmware); there it is switched back to its mode after.
@@ -1111,6 +1117,13 @@ async function factoryReset() {
 
 // State of the strip controller (MagicLink), from the ping answer every 5 s
 function linkLine(d) {
+  // Active device with the WLED output: its state comes from "5" (the ping only speaks of the MagicLink)
+  const w = d.ip === status.ip ? S.wled : null;
+  if (w?.enabled) {
+    return h('small', { class: `link ${w.online ? 'ok' : 'ko'}` }, w.online
+      ? t('LED strip: WLED {a} ({n} LEDs, version {v})', { a: w.addr, n: w.leds, v: w.version || '?' })
+      : t('LED strip: WLED {a} not answering', { a: w.addr }));
+  }
   const ml = d.magicLink;
   if (!ml) return null;
   return h('small', { class: `link ${ml.connected ? 'ok' : 'ko'}` }, ml.connected
@@ -1480,6 +1493,53 @@ $('#forgetMlAddr').addEventListener('click', () => {
   if (confirm(t('Forget the strip controller address? The LEDs stop until the device finds it again (it tries the nearby Bluetooth devices).'))) setMagicLinkAddr('');
 });
 
+// --- Strip output: MagicLink or WLED ----------------------------------------------------------------------
+// Shown from the state the device reports. "WLED" with no WLED state = firmware without WLED: choice hidden.
+let stripPick = null; // output picked in the remote but not applied yet (WLED needs an address first)
+function renderWled() {
+  const w = S.wled;
+  $('#stripOut').hidden = !w;
+  const out = stripPick ?? (w?.enabled ? 'wled' : 'magiclink');
+  setStripOut(out);
+  $('#wledBox').hidden = out !== 'wled';
+  $('#mlBox').hidden = out === 'wled';
+  if (!w) return;
+  if (!isEditing('wledAddr') && document.activeElement !== $('#wledAddrIn') && w.addr) $('#wledAddrIn').value = w.addr;
+  $('#wledState').textContent = !w.enabled ? t('WLED not in use: the MagicLink drives the strip.')
+    : w.online ? t('WLED {a} answers: {n} LEDs, version {v}.', { a: w.addr, n: w.leds, v: w.version || '?' })
+    : t('WLED {a} does not answer (checked every 10 s): is it on, on the same Wi-Fi, at this address?', { a: w.addr });
+}
+const setStripOut = segmented($('#stripOut'), async (v) => {
+  if (!S.wled) return;
+  if (v === 'wled') {
+    // the address is sent with "Use WLED at this address"; an address already known is used right away
+    stripPick = 'wled';
+    if (!S.wled.enabled && S.wled.addr) await setWled(true, S.wled.addr);
+    renderWled();
+    return;
+  }
+  stripPick = null;
+  if (S.wled.enabled) await setWled(false);
+  renderWled();
+});
+async function setWled(on, addr) {
+  const j = job(on ? t('Switching the strip output to WLED {a}…', { a: addr }) : t('Switching the strip output to the MagicLink…'));
+  let r;
+  try { r = await cmd('wled', on, addr); } catch (e) { return j.end(e.message); }
+  if (!confirmed(r)) return j.end();
+  const seen = await readState() && !!S.wled?.enabled === on && (!on || S.wled.addr === addr);
+  stripPick = null;
+  renderWled();
+  if (!seen) return j.end(t('The device did not report the new output: check it in a moment'));
+  j.end(on ? t('WLED output in use: {a}', { a: addr }) : t('MagicLink output in use'));
+}
+$('#sendWled').addEventListener('click', () => {
+  const a = normalizeIPv4($('#wledAddrIn').value);
+  if (!a) return toast(t('Invalid IP address (expected: 192.168.1.50)'));
+  setWled(true, a);
+});
+$('#wledAddrIn').addEventListener('input', () => touch('wledAddr'));
+
 function renderSync() {
   const st = S.syncStats;
   $('#syncStats').textContent = st
@@ -1598,6 +1658,7 @@ function renderSettings() {
   renderSsh();
   renderSync();
   renderMagicLink();
+  renderWled();
   pingLocal.set(S.networkOptions.pingLocally);
   pingNet.set(S.networkOptions.pingInternet);
   autoUpd.set(S.updateAutomatically);

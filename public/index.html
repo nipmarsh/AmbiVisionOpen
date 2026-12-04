@@ -83,15 +83,15 @@
       <div class="card">
         <div class="row-title"><span data-i18n>Number of LEDs</span><output id="ledTotalOut"></output></div>
         <div class="tv-layout">
-          <label class="pos top"><span data-i18n>Top</span><input type="number" min="0" max="400" id="led-top"></label>
-          <label class="pos left"><span data-i18n>Left</span><input type="number" min="0" max="400" id="led-left"></label>
+          <label class="pos top"><span data-i18n>Top</span><input type="number" min="0" max="2048" id="led-top"></label>
+          <label class="pos left"><span data-i18n>Left</span><input type="number" min="0" max="2048" id="led-left"></label>
           <div class="tv"><span data-i18n>Screen</span></div>
-          <label class="pos right"><span data-i18n>Right</span><input type="number" min="0" max="400" id="led-right"></label>
-          <label class="pos bottom"><span data-i18n>Bottom</span><input type="number" min="0" max="400" id="led-bottom"></label>
+          <label class="pos right"><span data-i18n>Right</span><input type="number" min="0" max="2048" id="led-right"></label>
+          <label class="pos bottom"><span data-i18n>Bottom</span><input type="number" min="0" max="2048" id="led-bottom"></label>
         </div>
-        <label class="field"><span data-i18n>Start offset (LEDs)</span><input type="number" min="0" max="400" id="led-offset"></label>
+        <label class="field"><span data-i18n>Start offset (LEDs)</span><input type="number" min="0" max="2048" id="led-offset"></label>
         <div class="auto">
-          <label class="field grow"><span data-i18n>Auto-distribute a total</span><input type="number" min="10" max="1000" id="led-total" placeholder="e.g. 108" data-i18n-attr="placeholder"></label>
+          <label class="field grow"><span data-i18n>Auto-distribute a total</span><input type="number" min="10" max="2048" id="led-total" placeholder="e.g. 108" data-i18n-attr="placeholder"></label>
           <div class="segmented small" id="ledStart"><button data-v="left" data-i18n>Start on the left</button><button data-v="middle" data-i18n>Start in the middle</button></div>
           <button class="btn" id="ledAuto" data-i18n>Distribute</button>
         </div>
@@ -209,12 +209,21 @@
       </details>
 
       <details class="card" id="syncCard">
-        <summary data-i18n>LED sync (MagicLink)</summary>
+        <summary data-i18n>LED strip output</summary>
+        <div class="segmented small" id="stripOut"><button data-v="magiclink">MagicLink</button><button data-v="wled">WLED</button></div>
+        <div id="wledBox" hidden>
+          <p class="hint" id="wledState"></p>
+          <p class="hint" data-i18n>WLED controller (ESP32) on the same Wi-Fi: the colours go to it over DDP (UDP 4048). Give it a fixed IP address in your router. Its LED count (WLED LED preferences) is adopted and spread over the sides.</p>
+          <label class="field"><span data-i18n>WLED IP address</span><input id="wledAddrIn" autocomplete="off" inputmode="decimal" spellcheck="false" placeholder="192.168.1.50"></label>
+          <button class="btn primary wide" id="sendWled" data-i18n>Use WLED at this address</button>
+        </div>
+        <div id="mlBox">
         <p class="hint" id="mlAddr"></p>
         <p class="hint" data-i18n>Without a known address, the device looks for its strip controller by itself: it tries the nearby Bluetooth devices until one answers like a MagicLink (about every 2 minutes, until it is found). You can also enter the address by hand.</p>
         <label class="field"><span data-i18n>Strip controller Bluetooth address</span><input id="mlAddrIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AA:BB:CC:DD:EE:FF"></label>
         <button class="btn primary wide" id="sendMlAddr" data-i18n>Use this address</button>
         <button class="btn wide" id="forgetMlAddr" data-i18n>Forget the address and search again</button>
+        </div>
         <p class="hint" id="syncStats"></p>
       </details>
 

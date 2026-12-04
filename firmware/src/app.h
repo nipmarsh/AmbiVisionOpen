@@ -15,6 +15,7 @@
 
 class Engine;
 class MagicLink;
+class Wled;
 class Hue;
 class AudioInput;
 class IrReceiver;
@@ -53,6 +54,7 @@ private:
     void logCommand(const rp::Command &cmd) const;
     void applyConfig();
     void adoptLinkLedCount(int firmware, int hwLeds); // strip (re)connected: its LED count is authoritative
+    void adoptWledLedCount(int leds);                 // WLED answered /json/info: same rule, on a new count
     // Strip controller search (no Bluetooth address known, see bt_finder.h)
     bool linkSearchWanted() const;
     void linkSearchTick();
@@ -79,6 +81,7 @@ private:
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<MagicLink> link_;
     std::unique_ptr<Hue> hue_;
+    std::unique_ptr<Wled> wled_;            // WLED output (DDP) instead of the MagicLink when enabled
     std::unique_ptr<AudioInput> audio_;
     std::unique_ptr<IrReceiver> ir_;
     std::unique_ptr<Updater> updater_;
@@ -119,6 +122,7 @@ private:
     // Last configuration sent to the MagicLink (avoids resending the tables on every setting)
     std::vector<int> linkSig_;
     std::string linkSigText_;
+    int wledSeenLeds_ = 0;                  // last LED count announced by WLED (0: none since enabled)
     btf::Finder linkFinder_;                // strip controller search (empty magicLinkAddr)
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true); // async callbacks after destruction
 };

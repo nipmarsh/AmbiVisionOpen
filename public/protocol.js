@@ -204,6 +204,14 @@ export const build = {
     if (a == null) throw new Error('Invalid Bluetooth address (expected: AA:BB:CC:DD:EE:FF)');
     return settings(` MAGIC_LINK_ADDR={${a}} \n`);
   },
+  // WLED output (ESP32 running WLED, DDP over Wi-Fi) instead of the MagicLink. wled(false) switches back to
+  // the MagicLink and keeps the address on the device.
+  wled: (enabled, addr) => {
+    if (!enabled) return settings(' WLED= e{0}\n');
+    const a = normalizeIPv4(addr);
+    if (!a) throw new Error('Invalid IP address (expected: 192.168.1.50)');
+    return settings(` WLED= e{1} a{${a}}\n`);
+  },
   factoryReset: () => settings(' SET_DEFAULT\n'),
   sendDumpFiles: () => settings(' SEND_DUMP_FILES={}\n'),
   debugOutputsOn: () => settings(' DEBUG_OUTPUTS_ON_NOW\n'),
@@ -265,6 +273,13 @@ export function normalizeBtAddr(s) {
   const t = String(s ?? '').trim().replace(/-/g, ':').toUpperCase();
   if (t === '') return '';
   return /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(t) ? t : null;
+}
+
+/** Strict IPv4 "a.b.c.d" (spaces around ignored) -> the address; null if invalid. */
+export function normalizeIPv4(s) {
+  const t = String(s ?? '').trim();
+  const m = t.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  return m && m.slice(1).every((n) => +n <= 255) ? t : null;
 }
 
 export function cleanNetText(s) {
@@ -449,6 +464,14 @@ export function parsePayload(text) {
   // the device searches for its controller)
   get('MAGIC_LINK_WIFI=', (n) => { (state.magicLink ??= {}).wifi = n[0] === 1; });
   { const l = lineOf(text, 'MAGIC_LINK_ADDR='); if (l != null) Object.assign(state.magicLink ??= {}, { addr: (l.match(/\{([^}]*)\}/) || [])[1] || '', searching: /\bs\{1\}/.test(l) }); }
+  // WLED output: "WLED= e{enabled} a{IPv4} o{answers} n{its LED count} v{its version}" (firmware with WLED only)
+  {
+    const l = lineOf(text, 'WLED=');
+    if (l != null) {
+      const g = (k) => (l.match(new RegExp(`\\b${k}\\{([^}]*)\\}`)) || [])[1] ?? '';
+      state.wled = { enabled: g('e') === '1', addr: g('a'), online: g('o') === '1', leds: +g('n') || 0, version: g('v') };
+    }
+  }
   { const l = lineOf(text, 'UPDATE_STATE='); if (l != null) state.updateState = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   const net = lineOf(text, 'NETWORK_NAME');
   if (net) {

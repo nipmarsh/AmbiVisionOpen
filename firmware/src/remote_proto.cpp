@@ -272,7 +272,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         } else if (k == "LEDS_COUNT") {
             const int l = e.byLabel('l', c.cLeftLED), t = e.byLabel('t', c.cTopLED);
             const int r = e.byLabel('r', c.cRightLED), b = e.byLabel('b', c.cBottomLED);
-            if (l >= 0 && t >= 0 && r >= 0 && b >= 0 && l + t + r + b <= 511) {
+            if (l >= 0 && t >= 0 && r >= 0 && b >= 0 && l + t + r + b <= maxLeds(c)) {
                 c.userDefinedNumberOfLeds = e.byLabel('u', 1) != 0;
                 c.cLeftLED = l; c.cTopLED = t; c.cRightLED = r; c.cBottomLED = b;
                 c.cOffsetLED = clampi(e.byLabel('o', 0), 0, std::max(0, l + t + r + b - 1));
@@ -449,6 +449,29 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             for (size_t i = 0; ok && i < a.size(); ++i) ok = (i % 3 == 2) ? a[i] == ':' : std::isxdigit((unsigned char)a[i]) != 0;
             if (ok || a.empty()) { c.magicLinkAddr = a; ch.magicLink = true; }
             else ch.ignored.push_back(k + " (adresse invalide)");
+        } else if (k == "WLED") {
+            // e{0|1} a{IPv4}: each group optional; an address is required to enable
+            std::string a = c.wledAddr;
+            bool addrOk = true;
+            for (const Group &g : e.groups)
+                if (g.label == 'a') {
+                    uint32_t ip = 0;
+                    addrOk = g.value.empty() || validIPv4(g.value, ip);
+                    a = g.value;
+                }
+            const bool en = e.byLabel('e', c.wledEnabled ? 1 : 0) != 0;
+            if (!addrOk) ch.ignored.push_back(k + " (IPv4 address expected)");
+            else if (en && a.empty()) ch.ignored.push_back(k + " (no address)");
+            else {
+                c.wledAddr = a;
+                c.wledEnabled = en;
+                // back to the MagicLink with more LEDs than it can drive: spread its maximum over the sides
+                if (!en && ledTotal(c) > int(MAGICLINK_MAX_LEDS)) {
+                    autoDistributeLeds(c, MAGICLINK_MAX_LEDS, c.cOffsetLED > 0);
+                    ch.leds = true;
+                }
+                ch.magicLink = true;
+            }
         } else if (k == "IR_CLEAR") {
             c.irChangeMode = c.irChangeMode2 = c.irChangeSubmode = c.irChangeSubmode2 = c.irDisable = c.irDisable2 = 0;
             ch.maintenance = true;
@@ -552,6 +575,8 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " UPDATE_STATE= {" << (rt.updateState.empty() ? std::string("idle") : clean(rt.updateState)) << "}\n";
     o << " MAGIC_LINK_WIFI= {" << c.magicLinkStartupMode << "}\n";
     o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}" << (rt.magicLinkSearch ? " s{1}" : "") << "\n";
+    o << " WLED= e{" << b(c.wledEnabled) << "} a{" << clean(c.wledAddr) << "} o{" << b(rt.wledOnline) << "} n{"
+      << std::max(0, rt.wledLeds) << "} v{" << clean(rt.wledVersion) << "}\n";
     o << " DEBUG_LOG= {" << b(c.debugLog) << "} a{" << b(rt.debugActive) << "}\n";
     if (rt.syncValid)
         o << " SYNC_STATS= m{" << std::max(0, rt.syncFps) << "}{" << std::max(0, rt.syncFrameMs) << "}{"
@@ -628,6 +653,30 @@ bool autoDistributeLeds(DeviceConfig &c, int total, bool startsFromMiddle)
     return changed;
 }
 
+bool validIPv4(const std::string &s, uint32_t &ip)
+{
+    // strict a.b.c.d: 4 decimal parts of 1 to 3 digits, each <= 255
+    uint32_t v = 0;
+    int parts = 0;
+    size_t i = 0;
+    while (parts < 4) {
+        size_t j = i;
+        unsigned n = 0;
+        while (j < s.size() && j - i < 3 && s[j] >= '0' && s[j] <= '9') n = n * 10 + unsigned(s[j++] - '0');
+        if (j == i || n > 255) return false;
+        v = v << 8 | n;
+        ++parts;
+        i = j;
+        if (parts < 4) {
+            if (i >= s.size() || s[i] != '.') return false;
+            ++i;
+        }
+    }
+    if (i != s.size()) return false;
+    ip = v;
+    return true;
+}
+
 void sanitize(DeviceConfig &c)
 {
     const DeviceConfig d;
@@ -642,8 +691,11 @@ void sanitize(DeviceConfig &c)
     pick(c.audioMode, 1, 5, d.audioMode);
     cl(c.currentMoodColorR, 0, 255); cl(c.currentMoodColorG, 0, 255); cl(c.currentMoodColorB, 0, 255);
     cl(c.moodSpeed, 0, 200);
-    cl(c.cLeftLED, 0, 511); cl(c.cTopLED, 0, 511); cl(c.cRightLED, 0, 511); cl(c.cBottomLED, 0, 511);
-    const int total = c.cLeftLED + c.cTopLED + c.cRightLED + c.cBottomLED;
+    const int maxl = maxLeds(c);
+    cl(c.cLeftLED, 0, maxl); cl(c.cTopLED, 0, maxl); cl(c.cRightLED, 0, maxl); cl(c.cBottomLED, 0, maxl);
+    if (ledTotal(c) > maxl) autoDistributeLeds(c, maxl, c.cOffsetLED > 0);
+    if (ledTotal(c) > maxl) c.cLeftLED = c.cTopLED = c.cRightLED = c.cBottomLED = 0; // not distributable: none
+    const int total = ledTotal(c);
     cl(c.cOffsetLED, 0, std::max(0, total - 1));
     pick(c.cLEDtype, 1, 2, d.cLEDtype);
     cl(c.cLeftBrightness, 0, 100); cl(c.cTopBrightness, 0, 100); cl(c.cRightBrightness, 0, 100); cl(c.cBottomBrightness, 0, 100);

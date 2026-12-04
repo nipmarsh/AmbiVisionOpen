@@ -5,6 +5,7 @@
 #include "ir.h"
 #include "log.h"
 #include "magiclink.h"
+#include "wled.h"
 #include "seal.h"
 #include "core/sha256.h"
 #include "settings_store.h"
@@ -30,7 +31,7 @@ constexpr int IR_FLASH_MS = 150;          // flash at each IR code received
 constexpr int TCP_IDLE_MS = 50, TCP_INCOMPLETE_MS = 2000;
 
 App::App(const std::string &settingsPath, core::Loop *loop)
-    : loop_(loop), path_(settingsPath), engine_(new Engine(loop)), link_(new MagicLink), hue_(new Hue(loop)), ir_(new IrReceiver(loop)),
+    : loop_(loop), path_(settingsPath), engine_(new Engine(loop)), link_(new MagicLink), hue_(new Hue(loop)), wled_(new Wled(loop)), ir_(new IrReceiver(loop)),
       updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop), linkSearchTimer_(loop)
 {
     cfg_ = store::load(path_);
@@ -70,9 +71,11 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     // (latency). MagicLink::submit and Hue::onLeds only copy the last picture under a lock into their
     // buffers; Hue sends at its own pace (≤ 10 req/s).
     engine_->onLeds([this](const uint8_t *rgb, size_t n) {
-        link_->submit(rgb, n);
+        if (wled_->enabled()) wled_->submit(rgb, n);
+        else link_->submit(rgb, n);
         hue_->onLeds(rgb, n);
     });
+    wled_->onInfo([this](const Wled::Info &i) { adoptWledLedCount(i.leds); });
     hue_->onPaired([this](const std::string &bridge, const std::string &user) {
         cfg_.hueBridge = bridge;
         cfg_.hueUser = user;
@@ -323,6 +326,15 @@ rp::Runtime App::runtime() const
     rt.syncAgeMs = st.ageMs;
     rt.syncPacketPause = st.packetPause;
     const Engine::CaptureStats cs = engine_->captureStats();
+    if (cfg_.wledEnabled) {
+        // WLED output: frames/s sent; no write duration, age or packet pause (one UDP send per frame)
+        rt.syncFps = int(std::lround(wled_->fps()));
+        rt.syncFrameMs = rt.syncAgeMs = rt.syncPacketPause = 0;
+    }
+    const Wled::Info wi = wled_->info();
+    rt.wledOnline = wi.online;
+    rt.wledLeds = wi.leds;
+    rt.wledVersion = wi.version;
     rt.camFps = int(std::lround(cs.cameraFps));
     rt.camProcMs10 = int(std::lround(cs.procMs * 10));
     rt.camAgeMs = cs.ageMs < 0 ? -1 : int(std::lround(cs.ageMs));
@@ -391,7 +403,9 @@ void App::applyConfig()
     if (!magicLinkDev_.empty()) s.device = magicLinkDev_;
     s.btAddr = cfg_.magicLinkAddr;
     s.wifi = cfg_.magicLinkStartupMode == 1;
-    if (linkSearchWanted()) {
+    if (cfg_.wledEnabled) {
+        s.hold = true; // WLED output: MagicLink port kept closed (Bluetooth free, no reconnection attempts)
+    } else if (linkSearchWanted()) {
         // No known address: the device being tried, or the port kept closed (scan, between two rounds)
         s.btAddr = linkFinder_.target();
         s.hold = s.btAddr.empty();
@@ -421,7 +435,33 @@ void App::applyConfig()
         linkSigText_ = sigText;
         link_->configure(s);
     }
+    // WLED output: same tables as the MagicLink; cheap (tables only), done at every applyConfig
+    Wled::Setup w;
+    w.enabled = cfg_.wledEnabled;
+    w.addr = cfg_.wledAddr;
+    w.layout = s.layout;
+    w.luts = s.luts;
+    for (int i = 0; i < 4; ++i)
+        for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
+    wled_->configure(w);
+    if (!cfg_.wledEnabled) wledSeenLeds_ = 0;
     updateHueDriving(); // hueEnabled/mode ont pu changer
+}
+
+// WLED knows its strip length (LED preferences): a NEW count (first answer since enabled / the box started,
+// or changed in WLED) is adopted and distributed over the sides, like the MagicLink's; the same count seen
+// again changes nothing, so a layout set by hand in the remote stays until WLED's count changes.
+void App::adoptWledLedCount(int leds)
+{
+    if (!cfg_.wledEnabled || leds == wledSeenLeds_) return;
+    wledSeenLeds_ = leds;
+    const int total = rp::ledTotal(cfg_);
+    if (leds <= 0 || leds == total || leds > int(rp::WLED_MAX_LEDS)) return;
+    if (!rp::autoDistributeLeds(cfg_, leds, cfg_.cOffsetLED > 0)) return;
+    logw("WLED: strip with %d LEDs (setting: %d): count adopted and saved, left %d top %d right %d bottom %d, offset %d",
+         leds, total, cfg_.cLeftLED, cfg_.cTopLED, cfg_.cRightLED, cfg_.cBottomLED, cfg_.cOffsetLED);
+    saveTimer_.start();
+    applyConfig();
 }
 
 // Hue sync drives the lights only in capture mode, with a moving picture and the camera ready. On change,
@@ -439,7 +479,7 @@ void App::updateHueDriving()
 // settings file). An address entered by hand (MAGIC_LINK_ADDR) ends it.
 bool App::linkSearchWanted() const
 {
-    return cfg_.magicLinkAddr.empty() && cfg_.magicLinkStartupMode != 1 &&
+    return !cfg_.wledEnabled && cfg_.magicLinkAddr.empty() && cfg_.magicLinkStartupMode != 1 &&
            (magicLinkDev_.empty() || magicLinkDev_.compare(0, 11, "/dev/rfcomm") == 0);
 }
 
@@ -549,7 +589,8 @@ void App::ledTick()
 
 void App::updateLeds()
 {
-    const bool issue = !engine_->cameraOk() || (!link_->connected() && cfg_.currentMode != MODE_OFF);
+    const bool stripOk = cfg_.wledEnabled ? wled_->info().online : link_->connected();
+    const bool issue = !engine_->cameraOk() || (!stripOk && cfg_.currentMode != MODE_OFF);
     bool red = issue;
     if (irProgramming_) red = ledPhase_;
     if (nowMs() < irFlashUntil_) red = !red;

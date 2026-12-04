@@ -1,0 +1,62 @@
+#include "ddp.h"
+#include "core/json.h"
+#include <algorithm>
+
+namespace ddp {
+
+void packets(const uint8_t *rgb, size_t len, uint8_t &seq, std::vector<ml::Bytes> &out)
+{
+    seq = seq >= 15 ? 1 : uint8_t(seq + 1);
+    const size_t count = (len + MAX_DATA - 1) / MAX_DATA;
+    out.resize(count);
+    for (size_t k = 0; k < count; ++k) {
+        const size_t off = k * MAX_DATA, n = std::min(MAX_DATA, len - off);
+        ml::Bytes &p = out[k];
+        p.resize(HEADER + n);
+        p[0] = uint8_t(FLAG_VER1 | (k + 1 == count ? FLAG_PUSH : 0));
+        p[1] = seq;
+        p[2] = TYPE_RGB24;
+        p[3] = DEST_DISPLAY;
+        p[4] = uint8_t(off >> 24); p[5] = uint8_t(off >> 16); p[6] = uint8_t(off >> 8); p[7] = uint8_t(off);
+        p[8] = uint8_t(n >> 8); p[9] = uint8_t(n);
+        std::copy(rgb + off, rgb + off + n, p.begin() + HEADER);
+    }
+}
+
+void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t *rgb, size_t rgbLen, ml::Bytes &out)
+{
+    out.clear();
+    const unsigned n = s.total();
+    if (n == 0 || rgbLen < size_t(n) * 3) return;
+    // physical position j shows logical LED (j - offset) mod n (same convention as ml::encodeLeds)
+    const unsigned b0 = s.left, b1 = s.left + s.top, b2 = s.left + s.top + s.right;
+    const unsigned shift = n - s.offset % n;
+    out.resize(size_t(n) * 3);
+    uint8_t *o = out.data();
+    for (unsigned j = 0; j < n; ++j, o += 3) {
+        unsigned i = j + shift;
+        if (i >= n) i -= n;
+        const unsigned side = unsigned(i >= b0) + unsigned(i >= b1) + unsigned(i >= b2);
+        const uint8_t(*lut)[256] = luts.lut[side];
+        const uint8_t *p = rgb + size_t(i) * 3;
+        o[0] = lut[0][p[0]];
+        o[1] = lut[1][p[1]];
+        o[2] = lut[2][p[2]];
+    }
+}
+
+bool parseInfo(const std::string &json, Info &out)
+{
+    core::Json j;
+    if (!core::Json::parse(json, j) || !j.isObject()) return false;
+    const core::Json &count = j["leds"]["count"];
+    if (!count.isNumber()) return false;
+    const long long n = count.toInt();
+    if (n < 1 || n > MAX_LEDS) return false;
+    out.leds = int(n);
+    out.version = j["ver"].toString();
+    out.name = j["name"].toString();
+    return true;
+}
+
+} // namespace ddp

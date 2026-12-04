@@ -35,6 +35,7 @@ sh tools/build-firmware.sh clean all         # make targets are passed through
 
 sh tools/make-armbian-sd.sh [emmc]           # SD image, or eMMC installer image (~/.ambi-armbian/)
 sh tools/test-emmc-installer.sh              # installer against a fake eMMC and fake LEDs (Docker)
+sh tools/smoke-wled.sh [leds]                # WLED output end to end: firmware in emulated armhf + fake WLED
 sudo sh tools/write-sd.sh <disk> [sd|emmc|file.img.xz]
 sh tools/bump-build.sh                       # BUILD + 1 in firmware/src/updater.h, committed
 sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo); refuses a released build
@@ -106,7 +107,7 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 
 **Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
 `remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit`,
-`hue_state` and `seal`. Keep new algorithms in this form whenever possible.
+`hue_state`, `seal` and `ddp`. Keep new algorithms in this form whenever possible.
 
 **Threads and ownership**:
 - `App` (`app.cpp`): main `core::Loop`, the 45457 server, and the glue between the modules (MagicLink,
@@ -126,6 +127,10 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   - Identical frames are resent only as a keep-alive.
   - The Bluetooth link caps at about 11 frames/s for 209 LEDs in 24 bits (~7 kB/s, measured with no pause
     at all): the limit is the radio module, not the STM32 code.
+- `Wled` (`wled.cpp`, packets in the pure `ddp.cpp`) is the alternative output (`WLED= e{1} a{ip}`): DDP over
+  UDP 4048 to an ESP32 running WLED, sent straight from the capture thread with the MagicLink's side tables
+  (no output curve, colour order or escaping). While it is enabled the MagicLink is held closed. LED ceiling:
+  511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). `sh tools/smoke-wled.sh` runs it end to end.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.
