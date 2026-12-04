@@ -410,6 +410,13 @@ void Hue::tick()
     // Bridge lights not read yet (or failure): new attempt every 10 s at most
     if (!lightsFetched_ && !fetchingLights_ && (lastLightsTry_ < 0 || core::nowMs() - lastLightsTry_ > 10000)) fetchLights();
     if (!driving_) return; // outside sync: the lights keep the restored state (no colour sent)
+    // No colour before the state of every light is read: a light switched off by a dark picture would be
+    // saved as off, and left off after sync (a light on before sync must stay on). Reading not started
+    // (bridge unknown at the start of sync): started here.
+    if (armed_ && !haveSnapshot_) {
+        if (fetchPending_ == 0) fetchStates();
+        return;
+    }
     if (cfg_.hueLights.empty() || inFlight_ >= MAX_IN_FLIGHT) return;
     {
         std::lock_guard<std::mutex> lock(rgbMutex_);

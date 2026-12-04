@@ -32,14 +32,22 @@ struct FakeBridge {
     std::map<int, std::string> state;           // JSON body of GET /lights/<id>
     std::map<int, std::vector<std::string>> puts; // PUT /lights/<id>/state received, in order
     int gets = 0;
+    std::vector<int> getsAtPut; // number of GETs answered when each PUT arrived
+    int getDelayMs = 300; // state answers arrive late, as from a busy bridge (sync must wait for them)
+    std::vector<std::unique_ptr<Timer>> timers;
+    static void reply(const TcpConn::Ptr &c, const std::string &out)
+    {
+        c->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(out.size()) +
+                 "\r\n\r\n" + out);
+    }
     explicit FakeBridge(Loop *l) : srv(l)
     {
         state[3] = R"({"state":{"on":true,"bri":144,"xy":[0.4,0.41],"colormode":"xy","reachable":true,"effect":"none"},"name":"Spot"})";
         state[4] = R"({"state":{"on":false,"bri":10,"ct":300,"colormode":"ct","reachable":true},"name":"Play"})";
-        srv.onAccept([this](TcpConn::Ptr c) {
+        srv.onAccept([this, l](TcpConn::Ptr c) {
             keep.push_back(c);
             auto buf = std::make_shared<std::string>();
-            c->onData([this, c, buf](const char *d, size_t n) {
+            c->onData([this, c, buf, l](const char *d, size_t n) {
                 buf->append(d, n);
                 for (;;) {
                     const size_t he = buf->find("\r\n\r\n");
@@ -59,15 +67,22 @@ struct FakeBridge {
                     } else if (path.compare(0, pre.size() + 1, pre + "/") == 0) {
                         const int id = std::atoi(path.c_str() + pre.size() + 1);
                         if (method == "GET") {
-                            ++gets;
-                            out = state.count(id) ? state[id] : "[]";
+                            auto t = std::make_unique<Timer>(l);
+                            t->setSingleShot(true);
+                            t->setCallback([this, c, id]() {
+                                ++gets;
+                                reply(c, state.count(id) ? state[id] : "[]");
+                            });
+                            t->start(getDelayMs);
+                            timers.push_back(std::move(t));
+                            continue;
                         } else if (method == "PUT") {
                             puts[id].push_back(body);
+                            getsAtPut.push_back(gets);
                             out = "[{\"success\":{}}]";
                         }
                     }
-                    c->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(out.size()) +
-                             "\r\n\r\n" + out);
+                    reply(c, out);
                 }
             });
         });
@@ -109,6 +124,9 @@ int main()
         CHECK(spin(l, [&]() { return !br.puts[3].empty() && !br.puts[4].empty(); })); // colours sent
         CHECK(has(br.puts[3].back(), "\"xy\""));
         CHECK(has(br.puts[3].back(), "\"on\":true"));
+        // no colour before the state of every light is read: otherwise a light switched off by a dark
+        // picture would be saved as off, and left off after sync
+        for (int g : br.getsAtPut) CHECK(g >= 2);
         const size_t n3 = br.puts[3].size(), n4 = br.puts[4].size();
         h.setDriving(false);
         CHECK(spin(l, [&]() { return !h.restorePending() && br.puts[3].size() > n3 && br.puts[4].size() > n4; }));
@@ -131,6 +149,7 @@ int main()
         CHECK(spin(l, [&]() { return br.gets == 4; }));
         CHECK(spin(l, [&]() { return br.puts[3].size() > a3; }));
         CHECK(has(br.puts[3].back(), "\"xy\""));
+        CHECK(br.getsAtPut.back() >= 4); // colours only after the new reading
 
         // 3. Hue disabled during sync -> previous state restored
         const size_t b3 = br.puts[3].size();
