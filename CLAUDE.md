@@ -42,6 +42,8 @@ sh tools/release-firmware.sh                 # signed .ambi update (key outside 
 sh tools/package-release.sh                  # images + signed update + licence notices for a GitHub release
 
 cd desktop && npm install && npm start       # Electron (npm run dist:mac|win|linux to package)
+git tag v<desktop version> && git push origin v<desktop version>   # CI attaches installers + latest*.yml (ask first)
+AMBI_UPDATE_FEED=http://127.0.0.1:8099/ <app binary>   # desktop updater against a local folder, not GitHub
 cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
 ```
 
@@ -75,6 +77,13 @@ browser / Electron / Capacitor WebView
   routes as `server/index.js`. As a result, **`app.js` runs unchanged on every platform**. When you add
   an API route to the server, add it to `bridge.js` too, or explain why it is desktop-only (example:
   firmware upload, because the box downloads updates over HTTP from the sender).
+- Desktop updates (`desktop/updater.js`, `electron-updater`, `github` provider): checked at start-up and
+  every 4 h. The state reaches `app.js` through `desktop/preload.cjs` (`window.ambiDesktop.update`), which
+  shows the download progress and the "Restart now" banner. In-place install only on Windows and Linux
+  AppImage: the macOS build is unsigned (no Developer ID), so macOS and `.deb` only open the release page.
+  The updater reads `latest*.yml` from the **latest** GitHub release; `.github/workflows/desktop.yml`
+  attaches them for a tag `v<desktop/package.json version>` and refuses any other tag. Owner/repo come from
+  `desktop/electron-builder.config.cjs` (GITHUB_REPOSITORY, AMBI_GITHUB_REPO or the git remote).
 - `mobile/prepare.js` and `desktop/prepare.js` copy `public/` into the app. `mobile/www/` is generated:
   never edit it.
 - The UI is vanilla JS with no framework and no npm dependencies (keep it that way for `server/` and
