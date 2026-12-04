@@ -322,7 +322,7 @@ void MagicLink::handleStatus(const ml::Status &st)
              st.color24bit ? "24 bits" : "16 bits", st.halving);
         if (statusChanged_) statusChanged_(true, st.firmware, int(st.ledCount), udp_ ? std::string() : openLink_.btAddr);
     }
-    // Original pacing: DelayAnalyzer
+    // Pacing: DelayAnalyzer (gap before each frame)
     const int before = delay_.pause;
     if (delay_.update(now / 1000, st.delay, st.firmware, flag40) && delay_.pause != before)
         logd("MagicLink : pause %d -> %d ms (compteur d'incidents +%u)", before, delay_.pause, delay_.lastDelta);
@@ -448,7 +448,7 @@ bool MagicLink::drainOut(int maxMs)
     return true;
 }
 
-// Sends a frame with the original pacing and sets the opening of the next slot:
+// Sends a frame with the pacing plan and sets the opening of the next slot:
 // end of write + pause of the last packet + silence before the frame.
 //
 // Slow link (RFCOMM credits exhausted): a frame started then abandoned midway is lost anyway (the
@@ -460,7 +460,7 @@ bool MagicLink::drainOut(int maxMs)
 MagicLink::Result MagicLink::transmit(const ml::Bytes &f, unsigned leds)
 {
     (void)leds;
-    ml::planOrigin(plan_, f.size(), delay_.pause, udp_);
+    ml::planPacing(plan_, f.size(), delay_.pause, udp_);
     const ml::PacingPlan &plan = plan_;
     if (udp_) {
         // Wi-Fi: one frame = one datagram, after (pause + 15) ms

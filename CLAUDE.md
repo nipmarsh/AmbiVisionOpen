@@ -120,9 +120,12 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   - Sensor gain writes over I²C run on their own gain thread.
 - `MagicLink` (`magiclink.cpp`) is the transport thread to the strip controller (STM32 behind Bluetooth
   RFCOMM at 921600 baud, or UDP 45450 over Wi-Fi).
-  - Pacing follows the original plan; "last frame wins": a frame is encoded only when its slot opens.
+  - Pacing: a fixed 5 ms pause per 127-byte packet (the original's cumulative pauses halved the rate) and a
+    gap before each frame widened by the controller's error counter; "last frame wins": a frame is encoded
+    only when its slot opens.
   - Identical frames are resent only as a keep-alive.
-  - Bluetooth limits output to about 7.6 frames/s.
+  - The Bluetooth link caps at about 11 frames/s for 209 LEDs in 24 bits (~7 kB/s, measured with no pause
+    at all): the limit is the radio module, not the STM32 code.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.

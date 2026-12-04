@@ -1,5 +1,5 @@
 // MagicLink transport: RFCOMM serial port (/dev/rfcomm0, bound to the Bluetooth address of the controller)
-// at 921600 baud, 8N1, or MagicLink Wi-Fi (UDP 45450). Dedicated thread: paced writes (original pacing, see ml::PacingPlan),
+// at 921600 baud, 8N1, or MagicLink Wi-Fi (UDP 45450). Dedicated thread: paced writes (fixed pause per packet, see ml::PacingPlan),
 // reading of the "04 CA" status frames
 // including during the pauses.
 //

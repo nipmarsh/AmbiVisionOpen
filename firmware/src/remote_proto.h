@@ -158,7 +158,7 @@ struct Runtime {
     std::string wifiSeal;        // device public key for CONNECTION_SEALED (64 hex): "WIFI_SEAL= {…}"
     // MagicLink sync diagnostics (MagicLink::stats(), last ~30 s period), rounded integers:
     // line "SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{packetPause}" if syncValid (the 4th field, the former auto
-    // pacing level, stays 0: original pacing only, format unchanged)
+    // pacing level, stays 0: a single pacing, format unchanged)
     bool syncValid = false;
     // No strip controller address, the device searches for it (bt_finder.h): "MAGIC_LINK_ADDR= {} s{1}"
     bool magicLinkSearch = false;

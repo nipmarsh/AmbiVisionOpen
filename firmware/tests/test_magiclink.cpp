@@ -138,8 +138,8 @@ static void testOptimized()
     PacingPlan p;
     for (size_t bytes : {size_t(10), size_t(429), size_t(639), size_t(1542)})
         for (int wifi = 0; wifi < 2; ++wifi) {
-            planOrigin(p, bytes, 8, wifi != 0);
-            CHECK(p.pauses == planOrigin(bytes, 8, wifi != 0).pauses && p.preGapMs == planOrigin(bytes, 8, wifi != 0).preGapMs);
+            planPacing(p, bytes, 8, wifi != 0);
+            CHECK(p.pauses == planPacing(bytes, 8, wifi != 0).pauses && p.preGapMs == planPacing(bytes, 8, wifi != 0).preGapMs);
         }
 }
 
@@ -367,14 +367,17 @@ int main()
         CHECK_EQ(g5.lut[0][0][255], 31);
     }
 
-    // --- Original pacing: 210 LEDs in 16 bits = 4 + 420 + 4 + 1 = 429 bytes -> 4 packets
+    // --- Pacing: 210 LEDs in 16 bits = 4 + 420 + 4 + 1 = 429 bytes -> 4 packets
     {
-        PacingPlan o = planOrigin(429, 8, false);
+        // Fixed pause after each packet (the original's cumulative 15, 30, 45... ms halved the frame rate
+        // for nothing: measured on the device, 209 LEDs 24 bits, 6.4 -> 10.7 frames/s, no controller error)
+        PacingPlan o = planPacing(429, 8, false);
         CHECK_EQ(o.preGapMs, 23);
-        CHECK(o.pauses == std::vector<int>({15, 30, 45, 60}));
-        CHECK_EQ(o.cycleMs(), 173); // ≈ 5.8 frames/s, as measured
-        CHECK_EQ(planOrigin(639, 8, false).cycleMs(), 23 + 15 + 30 + 45 + 60 + 75 + 90); // 24 bits: ≈ 3 /s
-        PacingPlan w = planOrigin(639, 8, true);
+        CHECK(o.pauses == std::vector<int>({5, 5, 5, 5}));
+        CHECK_EQ(o.cycleMs(), 43);
+        CHECK_EQ(planPacing(639, 8, false).cycleMs(), 23 + 5 * 6); // 24 bits, 6 packets
+        CHECK_EQ(planPacing(639, 30, false).preGapMs, 45);          // errors: DelayAnalyzer still widens the gap
+        PacingPlan w = planPacing(639, 8, true);
         CHECK_EQ(w.preGapMs, 23);
         CHECK(w.pauses.empty());
     }

@@ -55,17 +55,21 @@ const size_t PACKET = 127;
 std::vector<Bytes> chunks(const Bytes &frame, size_t size = PACKET);
 
 // --- Pacing ------------------------------------------------------------------------------------
-// Original pacing: for each frame, sleep(pause + 15) then the current frame is written in 127-byte packets,
-// each packet followed by a CUMULATIVE pause of 15, 30, 45... ms (reset at each frame). `pause` starts at 8
-// on connection and is adjusted by DelayAnalyzer. Wi-Fi: sleep(pause + 15) then one datagram.
+// Pacing: for each frame, sleep(pause + 15) then the current frame is written in 127-byte packets, each
+// packet followed by a FIXED pause of PACKET_PAUSE_MS. `pause` starts at 8 on connection and is adjusted by
+// DelayAnalyzer (the controller's error counter). Wi-Fi: sleep(pause + 15) then one datagram.
+// The original used CUMULATIVE pauses (15, 30, 45... ms, reset at each frame). Measured on a device (209
+// LEDs, 24 bits, Bluetooth): 6.4 frames/s with them, 10.7 with 5 ms fixed and no controller error; the
+// Bluetooth link itself caps at about 11 frames/s (~7 kB/s), even with no pause at all.
+constexpr int PACKET_PAUSE_MS = 5;
 struct PacingPlan {
     int preGapMs = 0;        // minimum silence before the frame (after the pause of the last packet)
     std::vector<int> pauses; // pause after each packet, the last one included (empty on Wi-Fi)
     int cycleMs() const;     // minimum duration of a frame + pauses cycle
 };
-// Original pacing plan, written into `p` (capacity reused: no allocation per frame)
-void planOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi);
-PacingPlan planOrigin(size_t frameBytes, int packetPause, bool wifi);
+// Pacing plan, written into `p` (capacity reused: no allocation per frame)
+void planPacing(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi);
+PacingPlan planPacing(size_t frameBytes, int packetPause, bool wifi);
 
 // The "delay" byte of the status frame is an 8-bit COUNTER of the controller — most likely rejected frames /
 // receive overruns. If, since the previous analysis, it increased by at least `errorThreshold` (6; 4 for

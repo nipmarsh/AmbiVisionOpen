@@ -180,18 +180,17 @@ static void fillOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool w
 {
     p.preGapMs = std::max(0, packetPause) + 15;
     p.pauses.clear();
-    if (!wifi)
-        for (size_t i = 0; i < packetCount(frameBytes); ++i) p.pauses.push_back(15 * int(i + 1));
+    if (!wifi) p.pauses.assign(packetCount(frameBytes), PACKET_PAUSE_MS);
 }
 
-PacingPlan planOrigin(size_t frameBytes, int packetPause, bool wifi)
+PacingPlan planPacing(size_t frameBytes, int packetPause, bool wifi)
 {
     PacingPlan p;
     fillOrigin(p, frameBytes, packetPause, wifi);
     return p;
 }
 
-void planOrigin(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi)
+void planPacing(PacingPlan &p, size_t frameBytes, int packetPause, bool wifi)
 {
     fillOrigin(p, frameBytes, packetPause, wifi);
 }

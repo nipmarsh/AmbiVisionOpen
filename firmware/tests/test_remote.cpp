@@ -380,7 +380,7 @@ int main(int argc, char **argv)
         CHECK(f.find("MOTION_LIVE") < f.find("HUE_LIGHTS="));
     }
 
-    // MAGIC_LINK_PACING (removed: original pacing only): ignored, no longer sent back by "5"
+    // MAGIC_LINK_PACING (removed: a single pacing): ignored, no longer sent back by "5"
     {
         DeviceConfig z;
         CHECK(settingsFrame(z, Runtime()).find("MAGIC_LINK_PACING") == std::string::npos);
