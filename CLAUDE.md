@@ -36,7 +36,8 @@ sh tools/build-firmware.sh clean all         # make targets are passed through
 sh tools/make-armbian-sd.sh [emmc]           # SD image, or eMMC installer image (~/.ambi-armbian/)
 sh tools/test-emmc-installer.sh              # installer against a fake eMMC and fake LEDs (Docker)
 sudo sh tools/write-sd.sh <disk> [sd|emmc|file.img.xz]
-sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo)
+sh tools/bump-build.sh                       # BUILD + 1 in firmware/src/updater.h, committed
+sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo); refuses a released build
 sh tools/package-release.sh                  # images + signed update + licence notices for a GitHub release
 
 cd desktop && npm install && npm start       # Electron (npm run dist:mac|win|linux to package)

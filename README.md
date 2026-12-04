@@ -351,7 +351,7 @@ calibration runs.
 an update…*):
 
 ```bash
-sh tools/build-firmware.sh && sh tools/release-firmware.sh   # -> firmware/release/ambivision-<version>-<build>.ambi
+sh tools/bump-build.sh && sh tools/release-firmware.sh       # -> firmware/release/ambivision-<version>-<build>.ambi
 ```
 
 The remote follows the update: download progress, signature check, installation, restart, then

@@ -49,6 +49,7 @@ make -C firmware/tests                 # pure modules on the host (native compil
 make -C firmware/tests/core portable   # core: INI, JSON, SHA-256 on the host
 sh tools/test-firmware.sh              # all tests in an emulated armhf Debian trixie (Docker)
 sh tools/deploy-firmware.sh <ip>       # push to a running box over SSH
+sh tools/bump-build.sh                 # next build number (Updater::BUILD), committed
 sh tools/release-firmware.sh           # signed .ambi release in firmware/release/
 ```
 

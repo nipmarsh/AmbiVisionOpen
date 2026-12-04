@@ -1,9 +1,9 @@
 #!/bin/sh
 # Produces a signed firmware release for device updates.
 # Usage: sh tools/release-firmware.sh [output folder]   (default firmware/release)
-# The build number goes up by itself: when ambivision_<BUILD> already exists in the output folder,
-# Updater::BUILD (firmware/src/updater.h) is increased before building (commit it afterwards).
-# AMBI_KEEP_BUILD=1 rebuilds the same number instead (the device only installs a higher one).
+# New release: raise the build number first with tools/bump-build.sh (this script never edits the sources).
+# It stops when ambivision_<BUILD> already exists in the output folder (the device only installs a higher
+# build); AMBI_KEEP_BUILD=1 rebuilds the same number anyway.
 # Result: firmware/release/ambivision-<version>-<build>.ambi, to install from the remote
 # (Settings > Install an update...). The folder can also be served over HTTP and set as UPDATE_URL.
 #
@@ -28,11 +28,9 @@ UPD="$ROOT/firmware/src/updater.h"
 BUILD=$(sed -n 's/.*int BUILD = \([0-9]*\);.*/\1/p' "$UPD")
 [ -n "$BUILD" ] || { echo "Updater::BUILD not found in $UPD" >&2; exit 1; }
 if [ -e "$OUT/ambivision_$BUILD" ] && [ "${AMBI_KEEP_BUILD:-0}" != 1 ]; then
-    NEXT=$((BUILD + 1))
-    sed "s/int BUILD = $BUILD;/int BUILD = $NEXT;/" "$UPD" > "$UPD.tmp" && mv "$UPD.tmp" "$UPD"
-    grep -q "int BUILD = $NEXT;" "$UPD" || { echo "Could not set BUILD = $NEXT in $UPD" >&2; exit 1; }
-    echo "Build $BUILD already released: build number set to $NEXT ($UPD)"
-    BUILD=$NEXT
+    echo "Build $BUILD is already released in $OUT: run tools/bump-build.sh first" >&2
+    echo "(or AMBI_KEEP_BUILD=1 to rebuild build $BUILD; a device already on it will not install it)" >&2
+    exit 1
 fi
 VERSION=$(sed -n 's/^static constexpr char VERSION\[\] = "\([^"]*\)".*/\1/p' "$ROOT/firmware/src/app.cpp")
 sh "$ROOT/tools/build-firmware.sh" >/dev/null
@@ -48,6 +46,3 @@ PKG="ambivision-$VERSION-$BUILD.ambi"
 echo "Version $VERSION (build $BUILD) ready in $OUT:"
 ls -l "$OUT"
 echo "File to install from the remote: $OUT/$PKG"
-if ! git -C "$ROOT" diff --quiet -- firmware/src/updater.h 2>/dev/null; then
-    echo "Build number changed: commit firmware/src/updater.h (\"Firmware build $BUILD\")."
-fi
