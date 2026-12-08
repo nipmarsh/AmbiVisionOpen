@@ -115,6 +115,7 @@ calibration keys):
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
+| `LED_WHITE= r{} g{} b{}` | white balance of the strip of the output in use, % per channel (0..100, gain applied in the LED tables); one value for the MagicLink strip, one for the WLED strip; sent back by `5` |
 | `WLED= e{0/1} a{a.b.c.d}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |

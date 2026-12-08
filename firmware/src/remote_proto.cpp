@@ -295,6 +295,13 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             c.reductionGreen = clampi(e.byLabel('g', c.reductionGreen), 0, 255);
             c.reductionBlue = clampi(e.byLabel('b', c.reductionBlue), 0, 255);
             ch.colors = true;
+        } else if (k == "LED_WHITE") {
+            // Extension: white balance of the strip of the output in use, r{} g{} b{} in % (missing: kept)
+            int *w = c.ledWhite[c.wledEnabled ? 1 : 0];
+            w[0] = clampi(e.byLabel('r', w[0]), 0, 100);
+            w[1] = clampi(e.byLabel('g', w[1]), 0, 100);
+            w[2] = clampi(e.byLabel('b', w[2]), 0, 100);
+            ch.colors = true;
         } else if (k == "ZONE_GAINS") {
             // Extension: l{r}{g}{b} t{...}{...}{...} r{...} b{...} in %, applied per side
             const char sides[4] = {'l', 't', 'r', 'b'};
@@ -507,6 +514,10 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " BRIGHTNESS= l{" << c.cLeftBrightness << "} t{" << c.cTopBrightness << "} r{" << c.cRightBrightness << "} b{" << c.cBottomBrightness << "}\n";
     o << " GAMMAS= r{" << c.gammaRed << "} g{" << c.gammaGreen << "} b{" << c.gammaBlue << "}\n";
     o << " SCALE= r{" << c.reductionRed << "} g{" << c.reductionGreen << "} b{" << c.reductionBlue << "}\n";
+    {
+        const int *w = c.ledWhite[c.wledEnabled ? 1 : 0];
+        o << " LED_WHITE= r{" << w[0] << "} g{" << w[1] << "} b{" << w[2] << "}\n";
+    }
     o << " ZONE_GAINS=";
     const char sides[4] = {'l', 't', 'r', 'b'};
     for (int s = 0; s < 4; ++s) o << " " << sides[s] << "{" << c.zoneGain[s][0] << "}{" << c.zoneGain[s][1] << "}{" << c.zoneGain[s][2] << "}";
@@ -704,6 +715,8 @@ void sanitize(DeviceConfig &c)
     cl(c.reductionRed, 0, 255); cl(c.reductionGreen, 0, 255); cl(c.reductionBlue, 0, 255);
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
+    for (auto &out : c.ledWhite)
+        for (int &v : out) cl(v, 0, 100);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);
     for (Point *pt : {&c.screenTrackA, &c.screenTrackB, &c.screenTrackC, &c.screenTrackD}) {

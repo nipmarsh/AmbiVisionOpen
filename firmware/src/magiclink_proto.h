@@ -113,6 +113,7 @@ struct LutParams {
     int side[4] = {50, 50, 50, 50};    // brightness per side left, top, right, bottom (50 = neutral)
     int overall = 100;                 // OVERALL_BRIGHTNESS in %
     int limit[3] = {255, 255, 255};    // SCALE r g b (ceiling per channel)
+    int white[3] = {100, 100, 100};    // LED_WHITE r g b in % (white balance of the strip; gain, not ceiling)
 };
 // color24bit && firmware >= 5: 8-bit values; otherwise 5-bit values (shifted by 3).
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw);

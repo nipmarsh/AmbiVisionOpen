@@ -108,6 +108,25 @@ int main(int argc, char **argv)
     CHECK(ch.factoryReset);
     ch = rp::apply(parse("AmbiVision4 ZONE_GAINS= l{90}{100}{110} b{100}{95}{80}\n").settings, cfg);
     CHECK_EQ(cfg.zoneGain[0][2], 110); CHECK_EQ(cfg.zoneGain[3][1], 95); CHECK_EQ(cfg.zoneGain[1][0], 100);
+    // LED_WHITE= r{} g{} b{} (%, 0..100): white balance of the strip of the output in use (MagicLink or WLED,
+    // kept apart: each strip has its own LEDs)
+    {
+        DeviceConfig w;
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{100}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= r{100} g{88} b{72}\n").settings, w);
+        CHECK(ch.colors); CHECK(ch.ignored.empty());
+        CHECK_EQ(w.ledWhite[0][1], 88); CHECK_EQ(w.ledWhite[0][2], 72); CHECK_EQ(w.ledWhite[1][2], 100);
+        w.wledEnabled = true; w.wledAddr = "192.168.1.18";
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{100}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= b{60}\n").settings, w); // missing channels kept
+        CHECK_EQ(w.ledWhite[1][2], 60); CHECK_EQ(w.ledWhite[1][0], 100); CHECK_EQ(w.ledWhite[0][2], 72);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{60}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= r{150} g{-5}\n").settings, w); // clamped to 0..100
+        CHECK_EQ(w.ledWhite[1][0], 100); CHECK_EQ(w.ledWhite[1][1], 0);
+        w.ledWhite[0][0] = 300;
+        rp::sanitize(w);
+        CHECK_EQ(w.ledWhite[0][0], 100);
+    }
     ch = rp::apply(parse("AmbiVision4 BEZIER_CURVE_RED= F{1} S{2}\n").settings, cfg);
     CHECK_EQ(ch.ignored.size(), size_t(1));
 

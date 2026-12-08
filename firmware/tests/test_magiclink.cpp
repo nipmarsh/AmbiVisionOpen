@@ -230,6 +230,15 @@ int main()
     buildLuts(l, lp, true, 6, false);
     CHECK_EQ(l.lut[1][2][255], 100);
     CHECK_EQ(l.lut[3][0][200], 100);
+    // White balance of the strip (LED_WHITE): gain per channel, before the SCALE ceiling, every side
+    LutParams wb;
+    wb.white[2] = 70; wb.white[1] = 90;
+    buildLuts(l, wb, true, 6, false);
+    CHECK_EQ(l.lut[0][0][200], 200);
+    CHECK_EQ(l.lut[2][1][200], 180);
+    CHECK_EQ(l.lut[3][2][200], 140);
+    CHECK_EQ(l.lut[1][2][255], 178); // int(255 × 0.7)
+    CHECK_EQ(l.lut[1][2][0], 0);
 
     // Controller statuses
     uint8_t st[10] = {0x04, 0xCA, 7, 0x01, 120, 0x32, 0x85, 9, 0, 0};

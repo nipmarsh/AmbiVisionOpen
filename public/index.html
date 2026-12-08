@@ -101,6 +101,12 @@
         <div class="row-title"><span data-i18n>Brightness per side</span></div>
         <div class="sides" id="sides"></div>
       </div>
+      <div class="card" id="whiteCard" hidden>
+        <div class="row-title"><span data-i18n>White balance of the strip</span></div>
+        <p class="hint" data-i18n>Each strip has its own white: lower the channel that dominates (often blue) until a white picture gives a neutral white on the wall. Kept apart for the MagicLink strip and the WLED strip.</p>
+        <div id="whiteSliders"></div>
+        <button class="btn wide" id="showWhite" data-i18n>Show white on the strip</button>
+      </div>
       <div class="card">
         <div class="row-title"><span data-i18n>Wall colour</span><output id="wallOut"></output></div>
         <div class="walls" id="walls"></div>

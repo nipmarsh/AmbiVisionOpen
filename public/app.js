@@ -485,7 +485,46 @@ for (const w of WALL_COLORS) {
   }));
 }
 
+// White balance of the strip (LED_WHITE, firmware with it only): one gain per channel, by eye, on a white strip
+const whiteSliders = {};
+for (const [k, label] of [['r', t('Red')], ['g', t('Green')], ['b', t('Blue')]]) {
+  whiteSliders[k] = slider({
+    key: `white-${k}`, label, min: 40, max: 100, fmt: (v) => `${v} %`,
+    onChange: (v) => { S.ledWhite = { ...S.ledWhite, [k]: v }; cmd('ledWhite', S.ledWhite); },
+  });
+  $('#whiteSliders').append(whiteSliders[k].el);
+}
+// "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
+let whiteShow = null; // state saved while the strip shows white
+$('#showWhite').addEventListener('click', async () => {
+  touch('mode'); touch('color');
+  if (!whiteShow) {
+    const saved = { mode: S.currentMode, moodMode: S.moodMode, color: { ...S.moodColor } };
+    const r = await batch(['setMode', MODE.MOOD], ['setSubmode', SM.MANUAL], ['setColor', { r: 255, g: 255, b: 255 }]);
+    if (!confirmed(r)) return;
+    whiteShow = saved;
+    Object.assign(S, { currentMode: MODE.MOOD, moodMode: SM.MANUAL, moodColor: { r: 255, g: 255, b: 255 } });
+  } else {
+    const w = whiteShow;
+    const steps = [['setColor', w.color], ['setSubmode', w.moodMode]];
+    if (w.mode !== MODE.MOOD) steps.push(['setMode', w.mode], ...(w.mode !== MODE.TURN_OFF ? [['setSubmode', S[subKey[w.mode]]]] : []));
+    const r = await batch(...steps);
+    if (!confirmed(r)) return;
+    whiteShow = null;
+    Object.assign(S, { currentMode: w.mode, moodMode: w.moodMode, moodColor: w.color });
+  }
+  renderWhite();
+  renderHome();
+});
+function renderWhite() {
+  $('#whiteCard').hidden = !S.ledWhite;
+  if (S.ledWhite) for (const k of Object.keys(whiteSliders)) whiteSliders[k].set(S.ledWhite[k]);
+  $('#showWhite').textContent = whiteShow ? t('Stop showing white (back to the previous mode)') : t('Show white on the strip');
+  $('#showWhite').classList.toggle('primary', !!whiteShow);
+}
+
 function renderLeds() {
+  renderWhite();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
   if (!isEditing('leds')) {
     const l = S.ledsCount;

@@ -239,6 +239,13 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
 });
 
+test('LED white balance: LED_WHITE= (output in use)', () => {
+  assert.deepEqual(parsePayload('5 LED_WHITE= r{100} g{88} b{72}\n').state.ledWhite, { r: 100, g: 88, b: 72 });
+  assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {0}\n').state.ledWhite, undefined); // firmware without it
+  assert.equal(build.ledWhite({ r: 100, g: 88.4, b: 72 }), '4 LED_WHITE= r{100} g{88} b{72}\n');
+  assert.equal(build.ledWhite({ r: 130, g: -4, b: 50 }), '4 LED_WHITE= r{100} g{0} b{50}\n');
+});
+
 test('WLED output: WLED= line of "5" and sending', () => {
   // Line written by the firmware (tests/test_remote.cpp, same text)
   assert.deepEqual(parsePayload('5 WLED= e{1} a{192.168.1.50} o{1} n{670} v{0.15.3}\n').state.wled,

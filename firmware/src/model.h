@@ -39,6 +39,8 @@ struct DeviceConfig {
     int wallMode = 0, wallManualColor = 0;
     int colorsStabilization = 0;
     // Extension: gain per side and per channel in % (left, top, right, bottom × R, G, B)
+    // White balance of the strip, % per channel R, G, B (LED_WHITE): [0] MagicLink strip, [1] WLED strip
+    int ledWhite[2][3] = {{100, 100, 100}, {100, 100, 100}};
     int zoneGain[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
 
     // Screen and capture

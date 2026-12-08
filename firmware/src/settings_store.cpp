@@ -51,6 +51,7 @@ static std::string fingerprint(const DeviceConfig &c)
     AMBI_POINTS(FP_PT)
     o << c.magicLinkID << "\n";
     for (int i = 0; i < 12; ++i) o << c.zoneGain[i / 3][i % 3] << ",";
+    for (int i = 0; i < 6; ++i) o << c.ledWhite[i / 3][i % 3] << ",";
     for (const HueLight &h : c.hueLights) o << "\n" << h.name << "\t" << h.id << "\t" << h.from << "\t" << h.to << "\t" << h.x << "\t" << h.y;
     return o.str();
 }
@@ -101,6 +102,9 @@ DeviceConfig load(const std::string &path)
     const std::vector<std::string> g = split(s.getString(SECTION, "zoneGains"), ',', true);
     if (g.size() == 12)
         for (int i = 0; i < 12; ++i) c.zoneGain[i / 3][i % 3] = strToInt(g[size_t(i)]);
+    const std::vector<std::string> wb = split(s.getString(SECTION, "ledWhite"), ',', true);
+    if (wb.size() == 6)
+        for (int i = 0; i < 6; ++i) c.ledWhite[i / 3][i % 3] = strToInt(wb[size_t(i)]);
     for (const std::string &l : s.getStringList(SECTION, "hueLightsV2")) {
         const std::vector<std::string> f = split(l, '\t', false);
         if (f.size() < 6) continue;
@@ -135,6 +139,9 @@ static bool writeIni(const std::string &tmp, const DeviceConfig &c)
     std::string g;
     for (int i = 0; i < 12; ++i) g += (i ? "," : "") + std::to_string(c.zoneGain[i / 3][i % 3]);
     s.setString(SECTION, "zoneGains", g);
+    std::string w;
+    for (int i = 0; i < 6; ++i) w += (i ? "," : "") + std::to_string(c.ledWhite[i / 3][i % 3]);
+    s.setString(SECTION, "ledWhite", w);
     std::vector<std::string> lights;
     lights.reserve(c.hueLights.size());
     for (const HueLight &h : c.hueLights)

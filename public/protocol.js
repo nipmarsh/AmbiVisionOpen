@@ -122,6 +122,11 @@ export const build = {
   // 1280×720 capture (16:9 band of the field at double resolution) or 640×480
   cameraHd: (on) => settings(` CAMERA_HD={${b(on)}}\n`),
   // Per-side LED output gains, in % (100 = neutral): { l:[r,g,b], t, r, b }
+  // White balance of the strip in use (MagicLink or WLED, stored apart by the box), % per channel 0..100
+  ledWhite: ({ r: R, g: G, b: B }) => {
+    const p = (v) => Math.max(0, Math.min(100, Math.round(v)));
+    return settings(` LED_WHITE= r{${p(R)}} g{${p(G)}} b{${p(B)}}\n`);
+  },
   zoneGains: (z) => settings(` ZONE_GAINS=${['l', 't', 'r', 'b'].map((s) => ` ${s}{${r(z[s][0])}}{${r(z[s][1])}}{${r(z[s][2])}}`).join('')}\n`),
   // Lens (lens.js, division model): k{1000 + k·1000} (k ∈ [−1, 0.3]), optical centre in tenths of a
   // logical pixel x{cx·10} y{cy·10}; a plain number sends only k (centre unchanged)
@@ -374,6 +379,7 @@ export function parsePayload(text) {
   // Box-driven calibration: prompt when it waits for the user, last log lines
   { const l = lineOf(text, 'CALIBRATION_ASK='); if (l != null) state.calibrationAsk = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   { const l = lineOf(text, 'CALIBRATION_LOG='); if (l != null) state.calibrationLog = ((l.match(/\{([^}]*)\}/) || [])[1] || '').split('|').filter(Boolean); }
+  { const l = lineOf(text, 'LED_WHITE='); if (l != null) { const g = (k) => +((l.match(new RegExp(`\\b${k}\\{(\\d+)\\}`)) || [])[1] ?? 100); state.ledWhite = { r: g('r'), g: g('g'), b: g('b') }; } }
   get('ZONE_GAINS=', (n) => { if (n.length >= 12) state.zoneGains = { l: n.slice(0, 3), t: n.slice(3, 6), r: n.slice(6, 9), b: n.slice(9, 12) }; });
   get('TRACKING_POINTS', (n) => {
     if (n.length >= 9) {

@@ -415,8 +415,9 @@ a WS281x strip needs 30 µs per LED).
 **In the remote:** *Settings → LED strip output → WLED*, enter the controller's IP address, *Use WLED at this
 address*. The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
-type is not used with WLED: the colour order is set in WLED). Redo *4. Colour calibration* for the new
-strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
+type is not used with WLED: the colour order is set in WLED). WS2815 whites tend to look blue: in the **LED**
+tab, *White balance of the strip* shows white on the strip and lowers blue (or green) until it looks
+neutral. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 
 ## 9. Updates, SSH, factory reset
