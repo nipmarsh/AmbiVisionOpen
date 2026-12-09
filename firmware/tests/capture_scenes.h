@@ -10,7 +10,7 @@
 // Real corners measured on a device (A, B, C, D sorted: bottom-left, top-left, top-right, bottom-right)
 static const cv::Point CORNERS[4] = {{78, 322}, {173, 173}, {475, 121}, {620, 278}};
 
-enum Content { GRADIENT, SIDES, MIRE, BLOBS, LETTERBOX, PILLARBOX, BLACK_SCREEN, WHITE_SCREEN };
+enum Content { GRADIENT, SIDES, MIRE, BLOBS, LETTERBOX, PILLARBOX, BLACK_SCREEN, WHITE_SCREEN, LETTERBOX_LOGO };
 
 // Solid colours per side (BGR): left red, top green, right blue, bottom yellow; grey centre
 static const cv::Scalar SIDE_BGR[4] = {cv::Scalar(30, 30, 220), cv::Scalar(40, 200, 40), cv::Scalar(210, 60, 20), cv::Scalar(20, 200, 220)};
@@ -59,6 +59,11 @@ static cv::Mat makeContent(Content kind, int seed)
         m = makeContent(BLOBS, seed);
         cv::rectangle(m, cv::Rect(0, 0, 160, CH), cv::Scalar(0, 0, 0), -1);
         cv::rectangle(m, cv::Rect(CW - 160, 0, 160, CH), cv::Scalar(0, 0, 0), -1);
+        break;
+    case LETTERBOX_LOGO: // the same, with a white channel logo in the top bar and a subtitle line in the bottom one
+        m = makeContent(LETTERBOX, seed);
+        cv::rectangle(m, cv::Rect(CW - 150, 20, 110, 55), cv::Scalar(240, 240, 240), -1);
+        for (int x = CW / 2 - 160; x < CW / 2 + 160; x += 12) cv::rectangle(m, cv::Rect(x, CH - 60, 4, 26), cv::Scalar(240, 240, 240), -1); // a short line of text
         break;
     case BLACK_SCREEN: break;
     case WHITE_SCREEN: m.setTo(cv::Scalar(235, 235, 235)); break;

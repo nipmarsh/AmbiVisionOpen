@@ -178,6 +178,21 @@ static void testBlackBars()
         for (int k = 0; k < 4; ++k) CHECK(std::fabs(a[k] - b[k]) <= 1.5f);
         CHECK(a[2] > 20 && a[3] > 20);
     }
+    {   // a channel logo in the top bar and subtitles in the bottom one: the bars stay those of the film
+        const DeviceConfig c = captureConfig(40, 65, 40, 65);
+        LedMapper m, plain;
+        ReferenceLedMapper o;
+        m.configure(c);
+        plain.configure(c);
+        o.configure(c);
+        run("letterbox + logo + subtitles", c, LETTERBOX_LOGO, 3, 1, 150, &m, &o);
+        run("letterbox (comparison)", c, LETTERBOX, 3, 1, 150, &plain, nullptr);
+        const cv::Vec4f a = m.blackBars(), b = o.blackBars(), p = plain.blackBars();
+        std::printf("  bars with logo: new %.1f %.1f %.1f %.1f / reference %.1f %.1f %.1f %.1f / without logo %.1f %.1f\n",
+                    a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], p[0], p[1]);
+        for (int k = 0; k < 4; ++k) CHECK(std::fabs(a[k] - b[k]) <= 1.5f);
+        CHECK(std::fabs(a[0] - p[0]) <= 1.f && std::fabs(a[1] - p[1]) <= 1.f);
+    }
 }
 
 static void testEdgeCases()

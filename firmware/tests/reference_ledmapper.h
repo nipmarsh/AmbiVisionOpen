@@ -101,28 +101,36 @@ private:
 
     void updateBlackBars()
     {
-        cv::Mat rows, cols;
-        cv::reduce(gray_, rows, 1, cv::REDUCE_AVG, CV_32F);
+        // share of each row/column above black (a logo in a bar does not make it picture)
+        cv::Mat lit, rows, cols;
+        cv::threshold(gray_, lit, 12, 1, cv::THRESH_BINARY);
+        lit.convertTo(lit, CV_32F);
+        // a tenth at each end of a line left out (wall near the corners, channel logos)
+        cv::reduce(lit.colRange(W / 10, W - W / 10), rows, 1, cv::REDUCE_AVG, CV_32F);
+        cv::Mat grayF, rowMean, colMean;
+        gray_.convertTo(grayF, CV_32F);
+        cv::reduce(grayF.colRange(W / 10, W - W / 10), rowMean, 1, cv::REDUCE_AVG, CV_32F);
         // columns: only the rows between the top and bottom bars applied (point k at row 6k + 2.5)
         {
-            const int k0 = std::min(H / 6, (int(std::lround(barTop_)) + 3) / 6);
-            const int k1 = std::max(k0, std::min(H / 6, (H - int(std::lround(barBottom_)) - 3 + 5) / 6));
-            cv::Mat in(0, W, gray_.type());
-            for (int k = k0; k < k1; ++k) in.push_back(gray_.row(std::min(H - 1, k * 6 + 2)));
-            if (in.rows) cv::reduce(in, cols, 0, cv::REDUCE_AVG, CV_32F);
-            else cols = cv::Mat::zeros(1, W, CV_32F);
+            int k0 = std::min(H / 6, (int(std::lround(barTop_)) + 3) / 6);
+            int k1 = std::max(k0, std::min(H / 6, (H - int(std::lround(barBottom_)) - 3 + 5) / 6));
+            { const int cut = (k1 - k0) / 10; k0 += cut; k1 -= cut; }
+            cv::Mat in(0, W, lit.type()), inG(0, W, grayF.type());
+            for (int k = k0; k < k1; ++k) { in.push_back(lit.row(std::min(H - 1, k * 6 + 2))); inG.push_back(grayF.row(std::min(H - 1, k * 6 + 2))); }
+            if (in.rows) { cv::reduce(in, cols, 0, cv::REDUCE_AVG, CV_32F); cv::reduce(inG, colMean, 0, cv::REDUCE_AVG, CV_32F); }
+            else { cols = cv::Mat::zeros(1, W, CV_32F); colMean = cv::Mat::zeros(1, W, CV_32F); }
         }
-        const float black = 12.f;
-        auto scan = [&](const cv::Mat &v, int n, bool fromEnd) {
+        const float black = 0.25f; // share of the points
+        auto scan = [&](const cv::Mat &v, const cv::Mat &mean, int n, bool fromEnd) {
             const int lim = n / 4;
             for (int i = 0; i < lim; ++i) {
-                const float m = v.at<float>(fromEnd ? n - 1 - i : i);
-                if (m > black) return float(i);
+                const float m = v.at<float>(fromEnd ? n - 1 - i : i), g = mean.at<float>(fromEnd ? n - 1 - i : i);
+                if (m >= black && g > 12.f) return float(i);
             }
             return float(lim);
         };
-        const float t = scan(rows, H, false), b = scan(rows, H, true);
-        const float l = scan(cols, W, false), r = scan(cols, W, true);
+        const float t = scan(rows, rowMean, H, false), b = scan(rows, rowMean, H, true);
+        const float l = scan(cols, colMean, W, false), r = scan(cols, colMean, W, true);
         if (t >= H / 4 && b >= H / 4) return;
         const float m[4] = {t, b, l, r};
         tracker_.update(m);

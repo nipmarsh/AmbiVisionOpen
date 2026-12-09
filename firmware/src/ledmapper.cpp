@@ -70,7 +70,8 @@ constexpr int SCREEN_STEP = 4;     // screen average
 constexpr int AMBIENT_STEP = 8;    // camera pixels, outside the screen
 constexpr int BAR_ROW_STEP = 8;    // points per row (top/bottom black bars)
 constexpr int BAR_COL_STEP = 6;    // points per column (left/right black bars)
-constexpr int BLACK = 12;          // row/column mean considered black
+constexpr int BLACK = 12;          // grey level considered black
+constexpr int BAR_SHARE = 4;       // a line of a bar is picture when 1/BAR_SHARE of its points are above black
 constexpr float BAR_STEP = 2.f;    // hysteresis of the applied insets (pixels of the straightened picture)
 constexpr int RUN_ALIGN = 8;       // segment length: multiple of 8 pixels (NEON)
 
@@ -553,15 +554,23 @@ void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_
     // Scans `lines` rows (or columns) of `per` points from `first`; index of the first non-black one, or
     // `lines` if all are black. Stops at the first one: only a few rows read on a picture without bars.
     // Only points k0..k1 of each line are read (columns: the rows between the top and bottom bars, whose
-    // black would otherwise darken every column).
+    // black would otherwise darken every column). A line is picture when its mean is above black AND at least a
+    // quarter of its points are: a channel logo or subtitles in a bar are bright but cover a small part of it (with
+    // the mean alone they made their rows "picture", and the ~10 s minimum of bars::Tracker would then have
+    // cancelled the bar for good); a bit of dim wall where the edge line leaves the screen spreads over many
+    // points but keeps the mean low.
     auto scan = [&](const std::vector<Sample> &v, int first, int lines, int per, int k0, int k1) {
         if (per <= 0 || k1 <= k0) return float(lines);
-        const int threshold = BLACK * (k1 - k0); // somme > 12 × n  <=>  moyenne > 12
+        const int need = (k1 - k0 + BAR_SHARE - 1) / BAR_SHARE;
         for (int i = 0; i < lines; ++i) {
             const Sample *s = &v[size_t(first + i) * size_t(per)];
-            int sum = 0, r, g, b;
-            for (int k = k0; k < k1; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
-            if (sum > threshold) return float(i);
+            int lit = 0, sum = 0, r, g, b;
+            for (int k = k0; k < k1; ++k) {
+                const int gy = grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
+                sum += gy;
+                lit += gy > BLACK;
+            }
+            if (lit >= need && sum > BLACK * (k1 - k0)) return float(i);
         }
         return float(lines);
     };
@@ -582,12 +591,16 @@ void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_
         prof(barCols_, 0, cl, barColsPer_, barProf_[2]);
         prof(barCols_, cl, cl, barColsPer_, barProf_[3]);
     }
-    const float tm = scan(barRows_, 0, rl, barRowsPer_, 0, barRowsPer_), bm = scan(barRows_, rl, rl, barRowsPer_, 0, barRowsPer_);
+    // The tenth at each end of a line is left out: near the corners the line can reach the wall lit by the LEDs
+    // (a line of a bar then looked like picture), and that is where channel logos sit
+    const int r0 = barRowsPer_ / 10, r1 = barRowsPer_ - barRowsPer_ / 10;
+    const float tm = scan(barRows_, 0, rl, barRowsPer_, r0, r1), bm = scan(barRows_, rl, rl, barRowsPer_, r0, r1);
     // Whole screen black: keep the previous values (no column scan)
     if (tm >= rl && bm >= rl) return;
     // column point k is at row k·BAR_COL_STEP + 2.5: those inside the top and bottom bars are left out
-    const int k0 = std::min(barColsPer_, (apTop_ + BAR_COL_STEP - 3) / BAR_COL_STEP);
-    const int k1 = std::max(k0, std::min(barColsPer_, (H - apBottom_ - 3 + BAR_COL_STEP - 1) / BAR_COL_STEP));
+    int k0 = std::min(barColsPer_, (apTop_ + BAR_COL_STEP - 3) / BAR_COL_STEP);
+    int k1 = std::max(k0, std::min(barColsPer_, (H - apBottom_ - 3 + BAR_COL_STEP - 1) / BAR_COL_STEP));
+    { const int cut = (k1 - k0) / 10; k0 += cut; k1 -= cut; }
     const float m[4] = {tm, bm, scan(barCols_, 0, cl, barColsPer_, k0, k1), scan(barCols_, cl, cl, barColsPer_, k0, k1)};
     tracker_.update(m);
     barTop_ = tracker_.smooth(0);

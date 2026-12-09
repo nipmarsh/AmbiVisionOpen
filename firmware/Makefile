@@ -46,9 +46,9 @@ TESTS := $(T)/test_ledmapper $(T)/test_screen $(T)/bench_capture $(T)/test_core_
          $(T)/test_magiclink $(T)/test_remote $(T)/test_audio $(T)/test_hue $(T)/test_seal $(T)/test_bt_finder
 tests-cross: $(TESTS)
 
-$(T)/test_ledmapper: tests/test_ledmapper.cpp $(B)/obj/ledmapper.o $(B)/obj/effects.o $(B)/obj/log.o
+$(T)/test_ledmapper: tests/test_ledmapper.cpp tests/capture_scenes.h tests/reference_ledmapper.h src/bars.h $(B)/obj/ledmapper.o $(B)/obj/effects.o $(B)/obj/log.o
 	@mkdir -p $(T)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter-out %.h,$^) $(LDLIBS)
 $(T)/test_screen: tests/test_screen.cpp $(B)/obj/screenfinder.o $(B)/obj/remote_proto.o $(B)/obj/log.o
 	@mkdir -p $(T)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
