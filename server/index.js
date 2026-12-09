@@ -165,9 +165,13 @@ const api = {
   },
   'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),
   // Test pattern driven from the remote: mire.html?follow=1, opened on the projector, follows this colour
-  // hosts: this machine's LAN addresses, for the URL to open on the projector when the remote runs on localhost
-  'GET /api/mire': () => ({ ...mire, follow: true, port: PORT,
-    hosts: Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address) }),
+  // hosts: this machine's LAN addresses, for the URL to open on the projector when the remote runs on localhost.
+  // First the one the device reaches it by (same network as the projector), then the others (VPN, Docker...)
+  'GET /api/mire': async () => {
+    const lan = Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address);
+    const toBox = client.ip ? await localAddressFor(client.ip) : null;
+    return { ...mire, follow: true, port: PORT, hosts: [...new Set([toBox, ...lan].filter((a) => a && a !== '127.0.0.1'))] };
+  },
   'POST /api/mire': ({ c }) => { mire = { c: Math.max(0, Math.floor(Number(c)) || 0), at: Date.now() }; return { ...mire, follow: true }; },
 };
 let mire = { c: 0, at: 0 };
