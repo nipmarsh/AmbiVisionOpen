@@ -20,7 +20,7 @@
 
 class Updater {
 public:
-    static constexpr int BUILD = 112;                // number of this build (ambivision_<BUILD>)
+    static constexpr int BUILD = 113;                // number of this build (ambivision_<BUILD>)
     explicit Updater(core::Loop *loop = nullptr);
     ~Updater();
     Updater(const Updater &) = delete;
