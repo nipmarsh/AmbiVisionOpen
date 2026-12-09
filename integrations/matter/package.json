@@ -1,0 +1,12 @@
+{
+  "name": "ambivision-matter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Matter bridge for the AmbiVision box: Google Home, Alexa, Apple Home, Home Assistant",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "main": "bridge.js",
+  "scripts": { "start": "node bridge.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "@matter/main": "^0.18.1" }
+}

@@ -34,6 +34,7 @@ that still runs the original firmware (with fewer features).
 | Dark scenes | | adjustable brightening over the camera's real gain range, residual white, no red drift from the LEDs' own reflection on the screen |
 | LED strip | MagicLink over Bluetooth: at most ~11 frames/s, 511 LEDs | MagicLink, or a WLED controller over Wi-Fi: ~30 frames/s, up to 2048 LEDs |
 | Philips Hue | broken pairing | guided pairing, light placement, light state restored after sync |
+| Voice assistants | | Google Home, Alexa, Apple Home and Home Assistant over Matter, locally (optional bridge, `integrations/matter/`) |
 | Setup | | runs from a microSD or installs on the eMMC (with a backup of the original system); Wi-Fi access point when unconfigured, Wi-Fi password sent encrypted; full factory reset |
 | Maintenance | | SSH (password chosen in the remote), signed updates with automatic rollback |
 
@@ -365,6 +366,10 @@ calibration runs.
     (a light not placed around the screen follows nothing);
   - *Device*: name, time, updates, SSH, factory reset;
   - *Console & log*: everything exchanged with the box, and a raw command field.
+
+**Google Home, Alexa, Apple Home, Home Assistant**: an optional Matter bridge, run on an always-on machine of the
+network, shows the box as three devices (*Ambilight*, *Ambiance* with its colour, *Musique*) that the assistants
+drive locally: "Hey Google, turn on Ambilight". Set-up and pairing: [integrations/matter](integrations/matter/README.md).
 
 ## 8. Hardware upgrade: a denser, faster LED strip with WLED
 

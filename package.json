@@ -13,7 +13,7 @@
     "dev": "node --watch server/index.js",
     "mock": "node tools/mock-device.js",
     "demo": "node tools/demo.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js integrations/matter/test/*.test.js",
     "build:demo": "node tools/build-demo.mjs"
   },
   "license": "GPL-3.0-or-later"

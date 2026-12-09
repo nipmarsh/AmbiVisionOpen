@@ -45,6 +45,7 @@ cd desktop && npm install && npm start       # Electron (npm run dist:mac|win|li
 git tag v<desktop version> && git push origin v<desktop version>   # CI attaches installers + latest*.yml (ask first)
 AMBI_UPDATE_FEED=http://127.0.0.1:8099/ <app binary>   # desktop updater against a local folder, not GitHub
 cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
+cd integrations/matter && npm install && npm start   # Matter bridge (Google Home, Alexa): prints the pairing QR code
 ```
 
 Docker runs through colima on Apple Silicon: tools use `--platform linux/arm64`, the box's rootfs uses
@@ -84,6 +85,10 @@ browser / Electron / Capacitor WebView
   The updater reads `latest*.yml` from the **latest** GitHub release; `.github/workflows/desktop.yml`
   attaches them for a tag `v<desktop/package.json version>` and refuses any other tag. Owner/repo come from
   `desktop/electron-builder.config.cjs` (GITHUB_REPOSITORY, AMBI_GITHUB_REPO or the git remote).
+- `integrations/matter/` is an optional Matter bridge (matter.js, its own `package.json`: the only place with a
+  runtime npm dependency besides the apps). `mapping.js` is pure and tested by `npm test`; `bridge.js` exposes three
+  bridged devices (Ambilight = capture, Ambiance = mood colour, Musique = audio) and drives the box with
+  `server/ambivision.js`. Its pairing data (`.local/`) holds fabric keys: never commit it.
 - `mobile/prepare.js` and `desktop/prepare.js` copy `public/` into the app. `mobile/www/` is generated:
   never edit it.
 - The UI is vanilla JS with no framework and no npm dependencies (keep it that way for `server/` and
