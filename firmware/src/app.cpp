@@ -147,8 +147,8 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     // Colours: direct call from the capture thread, without going through the main thread's event loop
     // (latency). MagicLink::submit and Hue::onLeds only copy the last picture under a lock into their
     // buffers; Hue sends at its own pace (≤ 10 req/s).
-    engine_->onLeds([this](const uint8_t *rgb, size_t n) {
-        if (wled_->enabled()) wled_->submit(rgb, n);
+    engine_->onLeds([this](const uint8_t *rgb, size_t n, const uint16_t *fine) {
+        if (wled_->enabled()) wled_->submit(rgb, n, fine);
         else link_->submit(rgb, n);
         hue_->onLeds(rgb, n);
     });

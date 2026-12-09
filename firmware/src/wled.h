@@ -44,7 +44,8 @@ public:
     ~Wled();
     void configure(const Setup &s);  // main thread
     // Logical R,G,B colours (capture thread); ignored when disabled
-    void submit(const uint8_t *rgb, size_t n);
+    // fine: the same colours × 256 before rounding (nullptr: only the 8-bit values)
+    void submit(const uint8_t *rgb, size_t n, const uint16_t *fine = nullptr);
     bool enabled() const { return enabled_; }
     Info info() const;
     double fps() const;              // frames sent per second over the last ~30 s period
@@ -70,6 +71,8 @@ private:
     core::Addr to_;
     ml::StripLayout layout_;
     ml::SideLuts luts_;
+    ml::FineLuts fine_;
+    std::vector<uint8_t> held_; // last values sent by the fine path
     ml::Bytes mapped_;
     std::vector<ml::Bytes> packets_;
     uint8_t seq_ = 0;

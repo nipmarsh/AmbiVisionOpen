@@ -272,6 +272,42 @@ void kelvinRgb(int kelvin, int rgb[3])
     rgb[2] = std::max(0, std::min(255, int(b)));
 }
 
+// Scale of side s, channel c in the tables (brightness per side and overall, white temperature, strip gains)
+static float channelScale(const LutParams &p, int s, int c)
+{
+    int wk[3], w0[3];
+    kelvinRgb(p.kelvin, wk);
+    kelvinRgb(6600, w0);
+    const float k = (float(p.side[s]) / 50.f) * (float(p.overall) / 100.f);
+    return k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f;
+}
+
+void buildFineLuts(FineLuts &out, const LutParams &p, const int zoneGain[4][3])
+{
+    const uint8_t *curve[3];
+    curveTables(0, false, curve[0], curve[1], curve[2]);
+    for (int s = 0; s < 4; ++s)
+        for (int c = 0; c < 3; ++c) {
+            const double kc = channelScale(p, s, c), g = zoneGain[s][c] <= 0 ? 0.0 : zoneGain[s][c] / 100.0;
+            const double lim = std::max(0, std::min(255, p.limit[c]));
+            for (int i = 0; i <= 255 * FineLuts::STEPS; ++i) {
+                const double x = double(i) / FineLuts::STEPS;
+                double y = std::pow(x / 255.0, p.gamma[c] / 100.0) * 255.0 * kc;
+                y = std::min(255.0, std::min(y, lim) * g);
+                const int y0 = std::min(254, int(y));
+                out.v[s][c][i] = float(curve[c][y0] + (curve[c][y0 + 1] - curve[c][y0]) * (y - y0));
+            }
+        }
+}
+
+float FineLuts::at(int side, int c, float x) const
+{
+    const float f = std::max(0.f, std::min(255.f, x)) * float(STEPS);
+    const int i = std::min(255 * STEPS - 1, int(f));
+    const float *t = v[side & 3][c];
+    return t[i] + (t[i + 1] - t[i]) * (f - float(i));
+}
+
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw)
 {
     int wk[3], w0[3];

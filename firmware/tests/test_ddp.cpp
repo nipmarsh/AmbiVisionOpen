@@ -2,7 +2,9 @@
 // (side tables + strip start, R,G,B order) and the /json/info answer.
 #include "../src/ddp.h"
 #include "check.h"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <string>
 
 static unsigned be32(const ml::Bytes &p, size_t i) { return unsigned(p[i]) << 24 | unsigned(p[i + 1]) << 16 | unsigned(p[i + 2]) << 8 | p[i + 3]; }
@@ -135,6 +137,70 @@ int main()
         lp.gamma[0] = lp.gamma[1] = lp.gamma[2] = 100;                       // gamma 1: the original's tables
         ml::buildLuts(l, lp, true, 9, false);
         CHECK(l.lut[0][0][14] == 14 && l.lut[0][0][255] == 255);
+    }
+    {   // fine tables = the 8-bit path (tables + zone gains + curve 0) at whole levels, within the rounding
+        ml::LutParams lp;
+        lp.gamma[0] = lp.gamma[1] = lp.gamma[2] = 150;
+        lp.side[1] = 40;
+        int zg[4][3] = {{100, 100, 100}, {90, 100, 80}, {100, 100, 100}, {100, 0, 100}};
+        ml::SideLuts l8;
+        ml::buildLuts(l8, lp, true, 9, false);
+        ml::applyZoneGains(l8, zg, 255);
+        const uint8_t *cv[3];
+        ml::curveTables(0, false, cv[0], cv[1], cv[2]);
+        static ml::FineLuts fl;
+        ml::buildFineLuts(fl, lp, zg);
+        float worst = 0;
+        for (int s = 0; s < 4; ++s)
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i < 256; ++i)
+                    worst = std::max(worst, std::fabs(fl.at(s, c, float(i)) - float(cv[c][l8.lut[s][c][i]])));
+        CHECK(worst <= 1.5f);
+        // dark ramp on 8 LEDs: light 5 -> 6.3 levels slowly; each LED moves up once, one or a few at a time
+        ml::StripLayout s8;
+        s8.left = 8;
+        int z1[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
+        ml::LutParams lr;
+        lr.gamma[0] = lr.gamma[1] = lr.gamma[2] = 150;
+        ml::buildFineLuts(fl, lr, z1);
+        auto inputFor = [&](float light) { // red input giving `light` on the strip
+            float lo = 0, hi = 255;
+            for (int k = 0; k < 40; ++k) { const float m = (lo + hi) / 2; (fl.at(0, 0, m) < light ? lo : hi) = m; }
+            return lo;
+        };
+        std::vector<uint8_t> held;
+        ml::Bytes o;
+        uint16_t fine[24] = {};
+        int prev[8], moves = 0, maxTogether = 0;
+        bool monotone = true;
+        for (int k = 0; k <= 200; ++k) {
+            const float light = 5.f + 1.3f * k / 200.f; // 6.3 at the end: past the hysteresis for every LED
+            const uint16_t v = uint16_t(std::lround(inputFor(light) * 256));
+            for (int j = 0; j < 8; ++j) fine[j * 3] = v;
+            ddp::mapStripFine(s8, fl, fine, 24, held, o);
+            int together = 0;
+            for (int j = 0; j < 8; ++j) {
+                if (k && o[size_t(j) * 3] != prev[j]) { ++moves; ++together; monotone = monotone && o[size_t(j) * 3] > prev[j]; }
+                prev[j] = o[size_t(j) * 3];
+            }
+            maxTogether = std::max(maxTogether, together);
+            if (k == 100) { int up = 0; for (int j = 0; j < 8; ++j) up += prev[j] == 6; CHECK(up >= 2 && up <= 6); }
+        }
+        CHECK(monotone);
+        CHECK(moves == 8);          // each LED once
+        CHECK(maxTogether <= 2);    // never the whole zone at once
+        for (int j = 0; j < 8; ++j) CHECK(prev[j] == 6);
+        // camera noise of ±0.3 level around a steady light: nothing moves
+        const float base = inputFor(7.3f), up = inputFor(7.6f), down = inputFor(7.0f);
+        int changes = 0;
+        for (int k = 0; k < 60; ++k) {
+            const float x = k % 3 == 0 ? base : k % 3 == 1 ? up : down;
+            for (int j = 0; j < 8; ++j) fine[j * 3] = uint16_t(std::lround(x * 256));
+            const ml::Bytes before = o;
+            ddp::mapStripFine(s8, fl, fine, 24, held, o);
+            if (k > 2 && o != before) ++changes;
+        }
+        CHECK(changes == 0);
     }
     return report("ddp");
 }

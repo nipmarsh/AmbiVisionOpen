@@ -34,6 +34,16 @@ void packets(const uint8_t *rgb, size_t len, uint8_t &seq, std::vector<ml::Bytes
 // Empty `out` if `rgb` holds fewer than total() LEDs.
 void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t *rgb, size_t rgbLen, ml::Bytes &out);
 
+// The same with the engine's fine values (level × 256, before the tables), rounded only once, at the end:
+// - ordered dither: physical LED j rounds with a threshold offset by a pattern of 8 (DITHER), so a slow change
+//   moves one LED in 8 by one level at a time instead of the whole zone (measured on a dark film: ~16 000 one-level
+//   steps in 40 s at levels 5..10, each 10..20 % of the light);
+// - hysteresis HOLD per LED channel against camera noise (the 8-bit path has it in fx::Smoother).
+// held: last values sent, per physical value (resized and reset when the size changes).
+constexpr float HOLD = 0.8f;
+void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
+                  std::vector<uint8_t> &held, ml::Bytes &out);
+
 // GET /json/info: false if it is not a WLED answer (no leds.count in 1..MAX_LEDS)
 struct Info {
     int leds = 0;

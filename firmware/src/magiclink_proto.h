@@ -119,6 +119,15 @@ struct LutParams {
 // WLED's colorKtoRGB (Tanner Helland's fit of the black-body colour), R, G, B 0..255. buildLuts scales each
 // channel by kelvinRgb(k) / kelvinRgb(6600) (capped at 1), so 6600 K changes nothing.
 void kelvinRgb(int kelvin, int rgb[3]);
+// The same output as buildLuts (8 bits, firmware >= 5) + applyZoneGains + output curve 0 (WLED), without
+// rounding: input x 0..255 in fractions of a level, result in strip levels 0..255 (float). In a dark scene one
+// strip level is 10..20 % of the light: rounding has to wait until the very end (ddp::mapStripFine).
+struct FineLuts {
+    static constexpr int STEPS = 4;                 // nodes per input level (linear in between)
+    float v[4][3][255 * STEPS + 1];
+    float at(int side, int c, float x) const;       // x clamped to 0..255
+};
+void buildFineLuts(FineLuts &out, const LutParams &p, const int zoneGain[4][3]);
 // color24bit && firmware >= 5: 8-bit values; otherwise 5-bit values (shifted by 3).
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw);
 // Extension: gain per side and per channel (%) applied to the tables; rounded, clamped to [0, maxv]

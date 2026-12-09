@@ -35,6 +35,8 @@ void Wled::configure(const Setup &s)
         layout_.halving = 1;
         ml::buildLuts(luts_, s.luts, true, 9, false); // 8-bit tables, like a MagicLink fw >= 5 in 24 bits
         ml::applyZoneGains(luts_, s.zoneGain, 255);
+        ml::buildFineLuts(fine_, s.luts, s.zoneGain);
+        held_.clear();
         if (on && core::Addr::parse(s.addr, ip)) {
             to_ = core::Addr{ip, ddp::PORT};
             if (sock_.fd() < 0 && !sock_.open()) logw("WLED: no UDP socket");
@@ -66,11 +68,15 @@ void Wled::configure(const Setup &s)
     }
 }
 
-void Wled::submit(const uint8_t *rgb, size_t n)
+void Wled::submit(const uint8_t *rgb, size_t n, const uint16_t *fine)
 {
     if (!enabled_) return;
     std::lock_guard<std::mutex> l(mutex_);
-    ddp::mapStrip(layout_, luts_, rgb, n, mapped_);
+    if (fine) ddp::mapStripFine(layout_, fine_, fine, n, held_, mapped_);
+    else {
+        ddp::mapStrip(layout_, luts_, rgb, n, mapped_);
+        held_.assign(mapped_.begin(), mapped_.end()); // the fine path resumes from what is shown
+    }
     if (mapped_.empty()) return;
     ddp::packets(mapped_.data(), mapped_.size(), seq_, packets_);
     bool ok = true;

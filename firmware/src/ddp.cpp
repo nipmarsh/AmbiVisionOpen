@@ -1,3 +1,4 @@
+#include <cmath>
 #include "ddp.h"
 #include "core/json.h"
 #include <algorithm>
@@ -47,6 +48,32 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
         o[0] = tr[lut[0][p[0]]];
         o[1] = tg[lut[1][p[1]]];
         o[2] = tb[lut[2][p[2]]];
+    }
+}
+
+void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
+                  std::vector<uint8_t> &held, ml::Bytes &out)
+{
+    out.clear();
+    const unsigned n = s.total();
+    if (n == 0 || len < size_t(n) * 3) return;
+    static constexpr float DITHER[8] = {0, 4, 2, 6, 1, 5, 3, 7}; // order in which the 8 LEDs move up
+    const unsigned b0 = s.left, b1 = s.left + s.top, b2 = s.left + s.top + s.right;
+    const unsigned shift = n - s.offset % n;
+    const bool fresh = held.size() != size_t(n) * 3;
+    if (fresh) held.assign(size_t(n) * 3, 0);
+    out.resize(size_t(n) * 3);
+    for (unsigned j = 0; j < n; ++j) {
+        unsigned i = j + shift;
+        if (i >= n) i -= n;
+        const unsigned side = unsigned(i >= b0) + unsigned(i >= b1) + unsigned(i >= b2);
+        const float d = (DITHER[j & 7] + 0.5f) / 8.f - 0.5f;
+        for (int c = 0; c < 3; ++c) {
+            const float q = luts.at(int(side), c, float(fine[size_t(i) * 3 + size_t(c)]) / 256.f) + d;
+            uint8_t &h = held[size_t(j) * 3 + size_t(c)];
+            if (fresh || std::fabs(q - float(h)) >= HOLD) h = uint8_t(std::max(0L, std::min(255L, std::lround(q))));
+            out[size_t(j) * 3 + size_t(c)] = h;
+        }
     }
 }
 

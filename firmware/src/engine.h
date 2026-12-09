@@ -43,7 +43,8 @@ public:
     //  - leds: logical R, G, B colours (total × 3), called IN THE CAPTURE THREAD (latency); the
     //    buffer is only valid during the call (receivers copy into their own buffers);
     //  - photoReady, screenFound: in the main loop thread.
-    void onLeds(std::function<void(const uint8_t *rgb, size_t n)> f) { leds_ = std::move(f); }
+    // fine: the same colours × 256 before rounding, when the capture smoothing produced them (else nullptr)
+    void onLeds(std::function<void(const uint8_t *rgb, size_t n, const uint16_t *fine)> f) { leds_ = std::move(f); }
     void onPhotoReady(std::function<void()> f) { photoReady_ = std::move(f); }
     void onScreenFound(std::function<void(const ScreenResult &)> f) { screenFound_ = std::move(f); }
     void setConfig(const DeviceConfig &c);
@@ -122,7 +123,7 @@ private:
     void post(std::function<void()> f);
 
     core::Loop *loop_;
-    std::function<void(const uint8_t *, size_t)> leds_;
+    std::function<void(const uint8_t *, size_t, const uint16_t *)> leds_;
     std::function<void()> photoReady_;
     std::function<void(const ScreenResult &)> screenFound_;
     mutable std::mutex mutex_;

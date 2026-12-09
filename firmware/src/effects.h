@@ -59,7 +59,8 @@ public:
     // gainComp: factor applied to the input colours (camera gain compensation), in floating point: no
     // rounding before smoothing (low lights no longer jump from level to level)
     void process(const Profile &p, const std::vector<uint8_t> &in, const float avg[3], std::vector<uint8_t> &out,
-                 float dt = 1.f / REF_FPS, float gainComp = 1.f);
+                 float dt = 1.f / REF_FPS, float gainComp = 1.f, std::vector<uint16_t> *fine = nullptr);
+    // fine (optional): the same colours × 256, before the output hysteresis and rounding (WLED rounds at the end)
     void reset() { state_.clear(); held_.clear(); }
     // Output hysteresis: a channel moves to a new whole value only once the smoothed colour is this far from
     // the one shown (measured on a dark film: ~22 values per frame went up 1 then down 1, mostly at levels 0..15,

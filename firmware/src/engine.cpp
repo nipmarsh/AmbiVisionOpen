@@ -772,6 +772,8 @@ void Engine::run()
     unsigned spansVersion = ~0u;     // geometry whose copy zones were given to the camera
     cv::Mat yuv;
     std::vector<uint8_t> raw, out;
+    std::vector<uint16_t> fineOut; // out × 256 before rounding (capture smoothing only)
+    bool fineOk = false;
     std::shared_ptr<const std::vector<float>> shading;
     std::shared_ptr<const calauto::ColourTable> colours;
     int colourGain = 16;             // gain of the current picture, for its colour matrix
@@ -1285,7 +1287,8 @@ void Engine::run()
                                            unsigned(std::max(0, c.cRightLED)), unsigned(std::max(0, c.cBottomLED))};
                 fx::spatialSmooth(raw, sides);
             }
-            smoother.process(profile, raw, avg, out, dt, gainComp);
+            smoother.process(profile, raw, avg, out, dt, gainComp, &fineOut);
+            fineOk = true;
             // Tuning trace (detailed log, every 0.5 s): gain, compensation, LED level and flicker
             // (mean change from one picture to the next, in levels 0..255)
             if (ambilog::debug()) {
@@ -1341,6 +1344,7 @@ void Engine::run()
             if (credit < 0.85) continue;
             credit = std::max(-0.5, credit - 1);
         } else {
+            fineOk = false;
             lastSmooth = 0;
             credit = 1;
             if (now + MS < lastOut + period) continue; // not time yet (the wait is done above)
@@ -1375,6 +1379,7 @@ void Engine::run()
         if (flash_ > 0) {
             if (now - flashAt > 180 * MS) { flashAt = now; --flash_; }
             if (flash_ & 1) out.assign(size_t(n) * 3, 160);
+            fineOk = false;
         }
 
         // Performance log (every 30 s)
@@ -1410,7 +1415,7 @@ void Engine::run()
         if (n == 0) continue; // no LED configured: nothing to send
         // Camera calibration running: LEDs off (in capture mode they would reproduce the white pattern, and
         // their halo on the screen would distort the white measurement).
-        if (calib.active() || (jobActive_ && ovDark_)) std::fill(out.begin(), out.end(), uint8_t(0));
+        if (calib.active() || (jobActive_ && ovDark_)) { std::fill(out.begin(), out.end(), uint8_t(0)); fineOk = false; }
         // LEDs off: one frame per second is enough to keep black (period measured between emissions;
         // MagicLink only drops an identical frame if it follows the previous one by less than
         // MagicLink::HOLD_MS = 900 ms, submission times compared)
@@ -1418,7 +1423,7 @@ void Engine::run()
         if (dark && lastDark && now - lastDark < SEC) continue;
         lastDark = dark ? now : 0;
         ++perf.outputs;
-        if (leds_) leds_(out.data(), out.size());
+        if (leds_) leds_(out.data(), out.size(), fineOk && fineOut.size() == out.size() ? fineOut.data() : nullptr);
     }
     cam.close();
     // Running jobs: awaited when run() exits (`joinJobs` guard, set at the top of run)

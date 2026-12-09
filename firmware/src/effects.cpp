@@ -145,8 +145,9 @@ Profile profileFor(const DeviceConfig &c)
 }
 
 void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const float avg[3], std::vector<uint8_t> &out, float dt,
-                       float gainComp)
+                       float gainComp, std::vector<uint16_t> *fine)
 {
+    if (fine) fine->resize(in.size());
     if (state_.size() != in.size()) {
         state_.resize(in.size());
         for (size_t i = 0; i < in.size(); ++i) state_[i] = in[i] * gainComp;
@@ -208,6 +209,7 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         const float v3[3] = {r, g, b};
         for (int c = 0; c < 3; ++c) {
             const float v = std::max(0.f, std::min(255.f, v3[c]));
+            if (fine) (*fine)[i + size_t(c)] = uint16_t(std::lround(v * 256.f) > 65535 ? 65535 : std::lround(v * 256.f));
             uint8_t &h = held_[i + size_t(c)];
             if (std::fabs(v - float(h)) >= HOLD) h = uint8_t(v + 0.5f);
             dst[i + size_t(c)] = h;
