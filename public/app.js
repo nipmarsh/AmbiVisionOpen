@@ -3,6 +3,7 @@ import {
   WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
+import { qrSvg } from './qr.js';
 import { t, LANG, setLang, applyI18n } from './i18n.js';
 
 applyI18n(document);
@@ -1530,11 +1531,21 @@ function renderMatter() {
   $('#matterState').replaceChildren(h('b', { class: m.running ? 'good' : 'bad' }, !m.running
     ? t('Bridge not running (it starts about 30 s after the device)')
     : m.paired ? t('Paired with {n} assistant(s)', { n: m.fabrics }) : t('Ready to pair')));
-  $('#matterCode').hidden = !m.running || !code;
+  // QR code and code only while pairing is possible (the window closes once an assistant has paired)
+  const open = m.running && !m.paired;
+  $('#matterCode').hidden = !open || !code;
   $('#matterCode').textContent = code || '';
-  $('#matterHow').textContent = !m.running ? ''
-    : m.paired ? t('To add another assistant, share the device from the first app (Google Home: Linked Matter apps & services; Alexa: Other Matter assistants).')
-      : t('Google Home: Add > Matter-enabled device > Set up without a QR code, then type this code. Alexa: Devices > + > Add device > Other > Matter > Try another way. Google Home also asks you to register the device once in its developer console: see integrations/matter/README.md.');
+  const qrBox = $('#matterQr');
+  qrBox.hidden = !open || !m.qr;
+  if (open && m.qr && qrBox.dataset.qr !== m.qr) {
+    try { qrBox.innerHTML = qrSvg(m.qr, 200); qrBox.dataset.qr = m.qr; } catch { qrBox.hidden = true; }
+  }
+  const steps = !m.running ? []
+    : m.paired ? [t('To add another assistant, share the device from the first app: Google Home, Linked Matter apps & services; Alexa, Other Matter assistants; Apple Home, accessory settings > Turn on pairing mode (it gives a new code).')]
+      : [t('Google Home: Add > Matter-enabled device, scan the QR code (or Set up without a QR code and type the code). The first time, register the device in the Google Home developer console: see integrations/matter/README.md.'),
+        t('Alexa: Devices > + > Add device > Other > Matter, scan the QR code (or Try another way and type the code).'),
+        t('Apple Home (needs a HomePod or an Apple TV as home hub): + > Add accessory, scan the QR code (or More options and type the code), then Add anyway on the "uncertified accessory" warning.')];
+  $('#matterHow').replaceChildren(...steps.map((s) => h('li', {}, s)));
 }
 
 function renderHue() {

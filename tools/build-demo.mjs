@@ -10,7 +10,7 @@ const OUT = path.join(ROOT, 'dist-demo');
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-for (const f of ['app.js', 'protocol.js', 'i18n.js', 'lens.js', 'style.css', 'icon.svg', 'mire.html']) {
+for (const f of ['app.js', 'protocol.js', 'i18n.js', 'lens.js', 'qr.js', 'style.css', 'icon.svg', 'mire.html']) {
   fs.copyFileSync(path.join(ROOT, 'public', f), path.join(OUT, f));
 }
 

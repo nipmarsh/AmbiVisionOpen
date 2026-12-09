@@ -133,7 +133,7 @@ public key for `CONNECTION_SEALED`), `UPDATE_URL`,
 controller), `DEBUG_LOG= {saved} a{active}`,
 `WLED= e{enabled} a{address} o{answers /json/info} n{its LED count} v{its version}`,
 `SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink or WLED sync over the last ~30 s; with WLED only the frames/s), `IR_CODES`,
-`IR_PROGRAMMING`, `VERSION`, and `MATTER= r{running} p{paired} f{assistants} m{11-digit pairing code}` when a Matter
+`IR_PROGRAMMING`, `VERSION`, and `MATTER= r{running} p{paired} f{assistants} m{11-digit pairing code} q{QR payload MT:…}` when a Matter
 bridge is installed (from its `status.json`, trusted while its process is alive). A factory reset makes the bridge
 forget every assistant (`.reset` marker, new pairing code).
 

@@ -357,3 +357,7 @@ body.off .power svg { stroke: var(--muted); }
 .sync[data-state="fail"] { color: #e55; }
 
 .matter-code { font: 600 28px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; text-align: center; padding: 12px; margin: 8px 0; border-radius: 10px; background: var(--card2, rgba(127,127,127,.12)); user-select: all; }
+.matter-qr { display: flex; justify-content: center; margin: 8px 0; }
+.matter-qr svg { border-radius: 8px; max-width: 70vw; height: auto; }
+.matter-how { margin: 8px 0 0; padding-left: 18px; font-size: 13px; opacity: .85; }
+.matter-how li { margin: 4px 0; }

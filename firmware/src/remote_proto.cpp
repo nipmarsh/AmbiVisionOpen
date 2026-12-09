@@ -632,8 +632,11 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (rt.matterInstalled) {
         std::string code;
         for (char ch2 : rt.matterCode) if (ch2 >= '0' && ch2 <= '9') code += ch2;
+        std::string qr;
+        for (char ch2 : rt.matterQr)
+            if ((ch2 >= '0' && ch2 <= '9') || (ch2 >= 'A' && ch2 <= 'Z') || ch2 == '-' || ch2 == '.' || ch2 == ':') qr += ch2;
         o << " MATTER= r{" << b(rt.matterRunning) << "} p{" << b(rt.matterPaired) << "} f{" << std::max(0, rt.matterFabrics)
-          << "} m{" << code << "}\n";
+          << "} m{" << code << "} q{" << qr << "}\n";
     }
     // HUE_LIGHTS last: its body extends up to the next key
     o << " HUE_LIGHTS=";

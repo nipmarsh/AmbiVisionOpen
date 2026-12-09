@@ -354,6 +354,7 @@ static void matterStatus(rp::Runtime &rt)
     rt.matterPaired = o["paired"].toBool();
     rt.matterFabrics = int(o["fabrics"].toInt());
     rt.matterCode = o["manual"].toString();
+    rt.matterQr = o["qr"].toString();
 }
 
 rp::Runtime App::runtime() const
