@@ -195,10 +195,15 @@ const server = http.createServer(async (req, res) => {
       const meta = files['latest.json'] ? JSON.parse(files['latest.json'].toString('utf8')) : null;
       if (!meta || !meta.file || !files[meta.file] || !files[`${meta.file}.sig`]) throw new Error('Invalid update file (latest.json, binary and signature expected)');
       if (!/^[\w.-]+$/.test(meta.file)) throw new Error('Invalid binary name');
+      // optional Matter bridge of the same build (integrations/matter), downloaded by the device after the binary
+      const extra = meta.matter ? [meta.matter.file, `${meta.matter.file}.sig`] : [];
+      if (meta.matter && (!/^ambi-matter_\d+\.mjs$/.test(meta.matter.file) || !files[meta.matter.file] || !files[`${meta.matter.file}.sig`])) {
+        throw new Error('Invalid update file (Matter bridge missing)');
+      }
       if (!client.ip) throw new Error('Device not found');
       fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
       fs.mkdirSync(UPDATE_DIR, { recursive: true });
-      for (const f of ['latest.json', meta.file, `${meta.file}.sig`]) fs.writeFileSync(path.join(UPDATE_DIR, f), files[f]);
+      for (const f of ['latest.json', meta.file, `${meta.file}.sig`, ...extra]) fs.writeFileSync(path.join(UPDATE_DIR, f), files[f]);
       const me = await localAddressFor(client.ip);
       if (!me) throw new Error('Address of this machine unknown');
       const url2 = `http://${me}:${PORT}/update`;

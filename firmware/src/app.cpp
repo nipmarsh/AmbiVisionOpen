@@ -7,6 +7,7 @@
 #include "magiclink.h"
 #include "wled.h"
 #include "seal.h"
+#include "core/json.h"
 #include "core/sha256.h"
 #include "settings_store.h"
 #include "system.h"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <dirent.h>
 #include <sys/random.h>
 #include <sys/socket.h>
 
@@ -296,6 +298,13 @@ void App::renewSealKey()
 
 // Factory reset: everything erased, then a restart, as if the box had been unplugged and plugged back in.
 // With no saved network left, it opens the setup access point right after boot.
+// Pairing data of the Matter bridge (keys of the assistants): env AMBI_MATTER_DIR as in ambi-matter.service
+static std::string matterDir()
+{
+    const std::string env = sys::env("AMBI_MATTER_DIR");
+    return env.empty() ? std::string("/home/lufa/.ambi-matter") : env;
+}
+
 void App::factoryReset()
 {
     if (resetting_) return; // the remote sends it over UDP and TCP
@@ -307,6 +316,8 @@ void App::factoryReset()
     std::remove(sshPasswordMarker().c_str());
     sshPasswordSet_ = false;
     sys::resetSshPassword();
+    // Matter bridge: forgets every assistant and takes a new pairing code at its next start (after the reboot)
+    if (sys::fileExists(matterDir())) sys::writeFile(matterDir() + "/.reset", "1", true);
     std::weak_ptr<bool> alive = alive_;
     auto restart = [this, alive]() {
         const auto a = alive.lock();
@@ -318,6 +329,31 @@ void App::factoryReset()
     };
     sys::forgetWifi(restart);          // resale: no network of the owner left
     loop_->after(15000, restart);      // nmcli stuck: restart anyway
+}
+
+// Matter bridge (integrations/matter, its own service ambi-matter.service): installed when the runtime folder holds
+// an ambi-matter_<n>.mjs; it writes AMBI_MATTER_DIR/status.json (pid, paired, fabrics, manual code), trusted only
+// while that process is alive.
+static void matterStatus(rp::Runtime &rt)
+{
+    if (DIR *d = ::opendir(Updater::runtimeDir().c_str())) {
+        while (const dirent *e = ::readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.rfind("ambi-matter_", 0) == 0 && n.size() > 16 && n.compare(n.size() - 4, 4, ".mjs") == 0) rt.matterInstalled = true;
+        }
+        ::closedir(d);
+    }
+    if (!rt.matterInstalled) return;
+    std::string text;
+    if (!sys::readFile(matterDir() + "/status.json", text, 4096)) return;
+    core::Json o;
+    if (!core::Json::parse(text, o)) return;
+    const long long pid = o["pid"].toInt();
+    if (pid <= 0 || !sys::fileExists("/proc/" + std::to_string(pid))) return;
+    rt.matterRunning = true;
+    rt.matterPaired = o["paired"].toBool();
+    rt.matterFabrics = int(o["fabrics"].toInt());
+    rt.matterCode = o["manual"].toString();
 }
 
 rp::Runtime App::runtime() const
@@ -384,6 +420,7 @@ rp::Runtime App::runtime() const
     rt.calibWaiting = jt.waiting;
     rt.calibAsk = jt.ask;
     rt.calibLog = jt.log;
+    matterStatus(rt);
     return rt;
 }
 

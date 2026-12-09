@@ -95,7 +95,10 @@ A release (`tools/release-firmware.sh`) is a `.ambi` file (binary + metadata + R
 can be uploaded from the remote, or the release folder can be served over HTTP and set with
 `UPDATE_URL={http://…}` (checked every 6 h with `FIRMWARE_AUTO_UPDATE={1}`, or now with
 `UPDATE_FIRMWARE`). The box checks the SHA-256 and the signature against `runtime/update_pub.pem`,
-installs `runtime/ambivision_<n>` and restarts.
+installs `runtime/ambivision_<n>` and restarts. A release also carries the Matter bridge of the same build
+(`latest.json`: `"matter": {"file": "ambi-matter_<n>.mjs", "sha256": …}`, signed the same way; `AMBI_NO_MATTER=1`
+leaves it out): it is downloaded and verified with the binary (nothing is installed unless both are), installed as
+`runtime/ambi-matter_<n>.mjs` (the two newest are kept), and `ambi-matter.service` restarts on it by itself.
 
 **Rollback**: a boot counts as successful once the server has started and run for 20 s; a clean stop
 (SIGTERM, reboot, restart after an update) does not count. After 3 interrupted boots in a row
@@ -130,7 +133,9 @@ public key for `CONNECTION_SEALED`), `UPDATE_URL`,
 controller), `DEBUG_LOG= {saved} a{active}`,
 `WLED= e{enabled} a{address} o{answers /json/info} n{its LED count} v{its version}`,
 `SYNC_STATS= m{fps}{frameMs}{ageMs}{0}{pause}` (MagicLink or WLED sync over the last ~30 s; with WLED only the frames/s), `IR_CODES`,
-`IR_PROGRAMMING`, `VERSION`.
+`IR_PROGRAMMING`, `VERSION`, and `MATTER= r{running} p{paired} f{assistants} m{11-digit pairing code}` when a Matter
+bridge is installed (from its `status.json`, trusted while its process is alive). A factory reset makes the bridge
+forget every assistant (`.reset` marker, new pairing code).
 
 ## Finding the strip controller
 

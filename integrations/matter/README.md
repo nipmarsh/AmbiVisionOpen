@@ -16,9 +16,22 @@ brightness of the box. Changes made from the remote or the IR remote show up in 
 Examples: "Hey Google, turn on Ambilight", "Alexa, set Ambiance to blue", "Hey Google, Ambilight at 40 %", or a
 "good night" routine that switches Ambilight off.
 
-## Run it
+## On the box (default)
 
-It runs on any always-on machine of the same network as the box (Mac, Raspberry Pi, NAS), Node 20 or later:
+Images built by `tools/make-armbian-sd.sh` carry Node.js and the bridge (`ambi-matter.service`, which runs the newest
+`/home/lufa/runtime/ambi-matter_<build>.mjs` and talks to the firmware on 127.0.0.1). Firmware updates (`.ambi`) bring
+new versions of it. Pairing data stays in `/home/lufa/.ambi-matter` (private; a factory reset clears it).
+The remote shows the pairing code in **Settings > Google Home, Alexa (Matter)**: type it in the app
+("Set up without a QR code"). A box flashed before needs it once: `sh tools/install-matter.sh` (asks for lufa's
+password, for sudo).
+
+`npm run build` makes that single file (`build.mjs`, esbuild; SQLite drivers stubbed so Debian's Node 20 loads it);
+`sh tools/build-matter.sh <file>` is what the image and the releases use.
+
+## Run it on another machine
+
+It also runs on any always-on machine of the same network as the box (Mac, Raspberry Pi, NAS), Node 20 or later
+(not both at once: each would be a separate device):
 
 ```bash
 cd integrations/matter

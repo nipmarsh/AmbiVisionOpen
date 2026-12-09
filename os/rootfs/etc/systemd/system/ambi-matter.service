@@ -1,0 +1,23 @@
+# Matter bridge (integrations/matter): Google Home, Alexa, Apple Home and Home Assistant drive the box locally.
+# Runs the newest /home/lufa/runtime/ambi-matter_<n>.mjs (installed by the image and by firmware updates) with
+# Debian's Node.js; talks to the firmware on 127.0.0.1:45457. Pairing data: /home/lufa/.ambi-matter (private).
+[Unit]
+Description=AmbiVision - Matter bridge (Google Home, Alexa)
+Wants=network-online.target
+After=network-online.target ambivision.service
+
+[Service]
+User=lufa
+Group=lufa
+WorkingDirectory=/home/lufa/runtime
+Environment=AMBI_IP=127.0.0.1 AMBI_MATTER_DIR=/home/lufa/.ambi-matter MATTER_LOG_LEVEL=notice
+ExecCondition=/usr/local/lib/ambivision/ambi-matter-start.sh check
+ExecStart=/usr/local/lib/ambivision/ambi-matter-start.sh
+Restart=always
+RestartSec=5
+# the firmware keeps the priority (capture thread); the bridge is idle most of the time
+Nice=10
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

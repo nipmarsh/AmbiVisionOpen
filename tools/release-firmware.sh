@@ -38,11 +38,25 @@ F="ambivision_$BUILD"
 cp "$ROOT/firmware/build/ambivision" "$OUT/$F"
 openssl dgst -sha256 -sign "$KEYS/update_key.pem" -out "$OUT/$F.sig" "$OUT/$F"
 SHA=$(sha256 "$OUT/$F" | cut -d' ' -f1)
-printf '{"build": %s, "version": "%s", "file": "%s", "sha256": "%s"}\n' "$BUILD" "$VERSION" "$F" "$SHA" > "$OUT/latest.json"
 openssl dgst -sha256 -verify "$KEYS/update_pub.pem" -signature "$OUT/$F.sig" "$OUT/$F" >/dev/null
+# Matter bridge of the same build (integrations/matter, one JavaScript file), signed the same way; the device
+# installs it next to the binary. AMBI_NO_MATTER=1 leaves it out.
+M="ambi-matter_$BUILD.mjs"
+MATTER_JSON=""
+if [ "${AMBI_NO_MATTER:-0}" != 1 ]; then
+    sh "$ROOT/tools/build-matter.sh" "$OUT/$M" >/dev/null
+    openssl dgst -sha256 -sign "$KEYS/update_key.pem" -out "$OUT/$M.sig" "$OUT/$M"
+    openssl dgst -sha256 -verify "$KEYS/update_pub.pem" -signature "$OUT/$M.sig" "$OUT/$M" >/dev/null
+    MATTER_JSON=$(printf ', "matter": {"file": "%s", "sha256": "%s"}' "$M" "$(sha256 "$OUT/$M" | cut -d' ' -f1)")
+fi
+printf '{"build": %s, "version": "%s", "file": "%s", "sha256": "%s"%s}\n' "$BUILD" "$VERSION" "$F" "$SHA" "$MATTER_JSON" > "$OUT/latest.json"
 # Single file for the remote: ustar tar without macOS attributes
 PKG="ambivision-$VERSION-$BUILD.ambi"
-(cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig")
+if [ -n "$MATTER_JSON" ]; then
+    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig" "$M" "$M.sig")
+else
+    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig")
+fi
 echo "Version $VERSION (build $BUILD) ready in $OUT:"
 ls -l "$OUT"
 echo "File to install from the remote: $OUT/$PKG"

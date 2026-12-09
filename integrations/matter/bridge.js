@@ -24,6 +24,11 @@ import { matterFromBox, commandsFor, colorFromMatter } from './mapping.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LOCAL = process.env.AMBI_MATTER_DIR || path.join(here, '.local');
 fs.mkdirSync(LOCAL, { recursive: true });
+// Factory reset of the box (App::factoryReset leaves .reset): forget every assistant and the pairing code
+if (fs.existsSync(path.join(LOCAL, '.reset'))) {
+  for (const f of ['storage', 'pairing.json', 'status.json', '.reset']) fs.rmSync(path.join(LOCAL, f), { recursive: true, force: true });
+  console.log('Factory reset: Matter pairing forgotten');
+}
 Environment.default.vars.set('storage.path', path.join(LOCAL, 'storage'));
 
 // Pairing code: random, made once and kept (the Matter test code 20202021 is public)
@@ -37,6 +42,10 @@ if (!pairing) {
   pairing = { passcode, discriminator: crypto.randomInt(0, 4096), serial: crypto.randomBytes(6).toString('hex') };
   fs.writeFileSync(pairingFile, JSON.stringify(pairing, null, 2), { mode: 0o600 });
 }
+
+// Build number when installed by the box (runtime/ambi-matter_<build>.mjs), 0 when run from the sources
+const SELF = path.basename(fileURLToPath(import.meta.url));
+const BUILD = Number(/^ambi-matter_(\d+)\.mjs$/.exec(SELF)?.[1]) || 0;
 
 // --- The box --------------------------------------------------------------------------------------------------
 const client = new AmbiVisionClient({ ip: process.env.AMBI_IP || null, transport: process.env.AMBI_TRANSPORT });
@@ -52,7 +61,9 @@ const server = await ServerNode.create({
   productDescription: { name: 'AmbiVision', deviceType: AggregatorEndpoint.deviceType },
   basicInformation: {
     vendorName: 'AmbiVision Open', vendorId: VendorId(0xfff1), productName: 'AmbiVision bridge', productId: 0x8000,
-    nodeLabel: 'AmbiVision', serialNumber: `ambi-${pairing.serial}`, uniqueId: `ambi-${pairing.serial}`,
+    nodeLabel: 'AmbiVision', serialNumber: `ambi-${pairing.serial}`, uniqueId: `ambi-uid-${pairing.serial}`,
+    hardwareVersion: 1, hardwareVersionString: 'AmbiVision Pro',
+    softwareVersion: BUILD || 1, softwareVersionString: BUILD ? `build ${BUILD}` : 'dev',
   },
 });
 const aggregator = new Endpoint(AggregatorEndpoint, { id: 'aggregator' });
@@ -139,13 +150,38 @@ setInterval(() => client.online && client.requestSettings(), 30000); // changes 
 
 // --- Start ------------------------------------------------------------------------------------------------------
 await server.start();
+const { qrPairingCode, manualPairingCode } = server.state.commissioning.pairingCodes;
 if (!server.lifecycle.isCommissioned) {
-  const { qrPairingCode, manualPairingCode } = server.state.commissioning.pairingCodes;
   console.log(`\n${QrCode.get(qrPairingCode)}\n`);
   console.log(`Add a Matter device in Google Home / Alexa / Apple Home with this QR code or the code ${manualPairingCode}\n`);
 } else {
   log('Matter bridge ready (already paired). Delete .local/ to pair again from scratch.');
 }
-const stop = async () => { client.stop(); await server.close(); process.exit(0); };
+
+// Status for the box (on the box, the firmware relays it to the remote: MATTER=): pairing code and whether at
+// least one assistant has paired. Written atomically, at start-up, on each (de)commissioning and every 30 s.
+const statusFile = path.join(LOCAL, 'status.json');
+function writeStatus() {
+  const fabrics = server.state.operationalCredentials?.commissionedFabrics ?? 0;
+  const s = { pid: process.pid, at: Date.now(), paired: fabrics > 0, fabrics, manual: manualPairingCode, qr: qrPairingCode };
+  try { fs.writeFileSync(`${statusFile}.tmp`, JSON.stringify(s)); fs.renameSync(`${statusFile}.tmp`, statusFile); } catch (e) { log(`status: ${e.message}`); }
+}
+writeStatus();
+server.lifecycle.commissioned.on(() => { log('Paired with an assistant'); writeStatus(); });
+server.lifecycle.decommissioned.on(() => { log('No assistant paired any more'); writeStatus(); });
+setInterval(writeStatus, 30000);
+
+// Installed by a firmware update as runtime/ambi-matter_<build>.mjs: when a newer one arrives, stop; systemd
+// starts the newest (ambi-matter-start.sh). Pairing data stays in AMBI_MATTER_DIR.
+const ownBuild = BUILD;
+if (ownBuild) {
+  setInterval(() => {
+    let newest = ownBuild;
+    try { for (const f of fs.readdirSync(here)) newest = Math.max(newest, Number(/^ambi-matter_(\d+)\.mjs$/.exec(f)?.[1]) || 0); } catch { /* */ }
+    if (newest > ownBuild) { log(`Bridge build ${newest} installed: restarting on it`); stop(); }
+  }, 60000);
+}
+
+async function stop() { client.stop(); await server.close(); try { fs.unlinkSync(statusFile); } catch { /* */ } process.exit(0); }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

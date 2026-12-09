@@ -46,6 +46,7 @@ git tag v<desktop version> && git push origin v<desktop version>   # CI attaches
 AMBI_UPDATE_FEED=http://127.0.0.1:8099/ <app binary>   # desktop updater against a local folder, not GitHub
 cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
 cd integrations/matter && npm install && npm start   # Matter bridge (Google Home, Alexa): prints the pairing QR code
+sh tools/build-matter.sh <out.mjs>           # the bridge as one file (image, releases); tools/install-matter.sh: older box
 ```
 
 Docker runs through colima on Apple Silicon: tools use `--platform linux/arm64`, the box's rootfs uses
@@ -89,6 +90,9 @@ browser / Electron / Capacitor WebView
   runtime npm dependency besides the apps). `mapping.js` is pure and tested by `npm test`; `bridge.js` exposes three
   bridged devices (Ambilight = capture, Ambiance = mood colour, Musique = audio) and drives the box with
   `server/ambivision.js`. Its pairing data (`.local/`) holds fabric keys: never commit it.
+  On the box it runs as `ambi-matter.service` (Debian's Node 20, the newest `runtime/ambi-matter_<build>.mjs`, data in
+  `/home/lufa/.ambi-matter`); releases carry it next to the binary (`latest.json` `matter`), the updater verifies and
+  installs both, and the firmware relays its `status.json` to the remote as `MATTER=`.
 - `mobile/prepare.js` and `desktop/prepare.js` copy `public/` into the app. `mobile/www/` is generated:
   never edit it.
 - The UI is vanilla JS with no framework and no npm dependencies (keep it that way for `server/` and

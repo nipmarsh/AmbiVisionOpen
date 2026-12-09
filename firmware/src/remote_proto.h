@@ -205,6 +205,11 @@ struct Runtime {
     bool calibWaiting = false;
     std::string calibAsk;
     std::vector<std::string> calibLog;
+    // Matter bridge (runtime/ambi-matter_<n>.mjs, its own service): "MATTER= r{running} p{paired} f{fabrics}
+    // m{11-digit pairing code}", only when a bridge is installed (matterInstalled)
+    bool matterInstalled = false, matterRunning = false, matterPaired = false;
+    int matterFabrics = 0;
+    std::string matterCode;
 };
 
 // UTF-8 text -> protocol latin-1 (accents kept; dashes, typographic quotes and ellipses replaced),

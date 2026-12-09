@@ -499,6 +499,14 @@ export function parsePayload(text) {
       state.wled = { enabled: g('e') === '1', addr: g('a'), online: g('o') === '1', leds: +g('n') || 0, version: g('v') };
     }
   }
+  // Matter bridge (runtime/ambi-matter_<n>.mjs): "MATTER= r{running} p{paired} f{fabrics} m{11-digit code}"
+  {
+    const l = lineOf(text, 'MATTER=');
+    if (l != null) {
+      const g = (k) => (l.match(new RegExp(`\\b${k}\\{([^}]*)\\}`)) || [])[1] ?? '';
+      state.matter = { running: g('r') === '1', paired: g('p') === '1', fabrics: +g('f') || 0, code: g('m') };
+    }
+  }
   { const l = lineOf(text, 'UPDATE_STATE='); if (l != null) state.updateState = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   const net = lineOf(text, 'NETWORK_NAME');
   if (net) {

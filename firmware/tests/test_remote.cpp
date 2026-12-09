@@ -427,6 +427,18 @@ int main(int argc, char **argv)
         CHECK(!ch.any()); CHECK_EQ(ch.ignored.size(), size_t(1));
     }
 
+    // MATTER: only when a bridge is installed; the code keeps its digits only (no protocol separator)
+    {
+        DeviceConfig z;
+        CHECK(settingsFrame(z, Runtime()).find("MATTER=") == std::string::npos);
+        Runtime rt; rt.matterInstalled = true;
+        CHECK(settingsFrame(z, rt).find(" MATTER= r{0} p{0} f{0} m{}\n") != std::string::npos);
+        rt.matterRunning = true; rt.matterPaired = true; rt.matterFabrics = 2; rt.matterCode = "0044-771-6094}";
+        const std::string f = settingsFrame(z, rt);
+        CHECK(f.find(" MATTER= r{1} p{1} f{2} m{00447716094}\n") != std::string::npos);
+        CHECK(f.find("MATTER=") < f.find("HUE_LIGHTS="));
+    }
+
     // SYNC_STATS: only present when provided, negative values brought back to 0
     {
         DeviceConfig z;

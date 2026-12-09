@@ -306,3 +306,9 @@ test('MagicLink: controller address (state of "5", address entered by hand)', ()
     assert.throws(() => build.magicLinkAddr(bad));
   }
 });
+
+test('MATTER: bridge state, the pairing code keeps its leading zeros', () => {
+  const st = parsePayload('5 MATTER= r{1} p{0} f{0} m{00447716094}\n').state;
+  assert.deepEqual(st.matter, { running: true, paired: false, fabrics: 0, code: '00447716094' });
+  assert.equal(parsePayload('5 MATTER= r{0} p{0} f{0} m{}\n').state.matter.running, false);
+});

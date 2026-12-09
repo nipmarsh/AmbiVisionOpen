@@ -4,6 +4,8 @@
 // Source: <UPDATE_URL>/latest.json
 //   {"build": 101, "version": "37L", "file": "ambivision_101", "sha256": "<hex>"}
 // plus <UPDATE_URL>/<file> and <UPDATE_URL>/<file>.sig (RSA-SHA256 signature of the binary).
+// Optional "matter": {"file": "ambi-matter_<build>.mjs", "sha256": "<hex>"}: the Matter bridge of the same build
+// (integrations/matter), signed the same way and installed next to the binary (its service runs the newest).
 // The signature is checked with runtime/update_pub.pem (openssl): without a key, nothing is installed.
 //
 // Rollback (pure logic: rp::BootState, tested): runtime/.boot_<n> keeps the number of consecutive failed
@@ -37,8 +39,10 @@ public:
     void onRestartRequested(std::function<void()> f) { restartRequested_ = std::move(f); }
 
 private:
-    void install(const std::string &tmp, const std::string &file, int build, int rc);
-    void download(const std::string &file, const std::string &sha, int build);
+    void install(const std::string &tmp, const std::string &file, int build, const std::string &mtmp, const std::string &mfile);
+    void download(const std::string &file, const std::string &sha, int build, const std::string &mfile, const std::string &msha);
+    void fetchSigned(const std::string &file, const std::string &sha, size_t maxBytes, int build, const std::string &alsoRemove,
+                     std::function<void(const std::string &)> done);
     void fail(const std::string &why);
     core::Loop *loop_;
     core::http::Handle req_;                      // request in progress (abandoned on destruction)

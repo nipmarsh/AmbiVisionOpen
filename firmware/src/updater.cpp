@@ -8,10 +8,14 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <vector>
 #include <sys/stat.h>
 #include <unistd.h>
 
 constexpr size_t MAX_BINARY = 64 * 1024 * 1024;   // binary refused beyond (H3 memory: 512 MB)
+constexpr size_t MAX_BRIDGE = 32 * 1024 * 1024;   // Matter bridge (one JavaScript file, ~6 MB)
 constexpr int JSON_TIMEOUT = 20000, BINARY_TIMEOUT = 300000;
 
 // Data on the medium before the rename (sys::fsyncPath): otherwise a power cut right after installation could
@@ -156,6 +160,12 @@ void Updater::check(bool install)
         std::transform(sha.begin(), sha.end(), sha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         // Imposed name: only an ambivision_<n> binary of the runtime folder can be written
         if (build <= 0 || file != "ambivision_" + std::to_string(build) || sha.size() != 64) return fail("invalid latest.json");
+        // Optional Matter bridge of the same build: "matter": {"file": "ambi-matter_<n>.mjs", "sha256": "<hex>"}
+        const std::string mfile = o["matter"]["file"].toString();
+        std::string msha = o["matter"]["sha256"].toString();
+        std::transform(msha.begin(), msha.end(), msha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (o.contains("matter") && (mfile != "ambi-matter_" + std::to_string(build) + ".mjs" || msha.size() != 64))
+            return fail("invalid latest.json (matter)");
         if (build <= BUILD) {
             busy_ = false;
             state_ = "up to date (" + std::to_string(BUILD) + ")";
@@ -174,76 +184,108 @@ void Updater::check(bool install)
             busy_ = false;
             return;
         }
-        download(file, sha, build);
+        download(file, sha, build, mfile, msha);
     });
 }
 
-void Updater::download(const std::string &file, const std::string &sha, int build)
+// Downloads <url>/<file> and <file>.sig into runtime/.incoming_<file>, checks the SHA-256 then the RSA signature
+// (update_pub.pem). done(tmp) gets the verified file; on any failure fail() is called, the partial files and
+// alsoRemove (a file verified before) are deleted, and done is not called.
+void Updater::fetchSigned(const std::string &file, const std::string &sha, size_t maxBytes, int build,
+                          const std::string &alsoRemove, std::function<void(const std::string &)> done)
 {
     const std::string pub = runtimeDir() + "/update_pub.pem";
-    if (!sys::fileExists(pub)) return fail("public key missing (" + pub + ")");
+    const auto drop = [alsoRemove](const std::string &tmp) {
+        std::remove(tmp.c_str());
+        std::remove((tmp + ".sig").c_str());
+        if (!alsoRemove.empty()) std::remove(alsoRemove.c_str());
+    };
     core::http::Request rq;
     rq.url = url_ + '/' + file;
     rq.timeoutMs = BINARY_TIMEOUT;
-    rq.maxBytes = MAX_BINARY;
-    state_ = "downloading " + std::to_string(build);
-    req_ = core::http::send(loop_, rq, [this, file, sha, build, pub](const core::http::Response &r) {
-        if (!*alive_) return; // Updater being destroyed (aborted)
+    rq.maxBytes = maxBytes;
+    req_ = core::http::send(loop_, rq, [this, file, sha, build, pub, drop, done](const core::http::Response &r) {
+        const std::string tmp = runtimeDir() + "/.incoming_" + file;
+        if (!*alive_) return drop(tmp); // Updater being destroyed (aborted)
         req_.reset();
-        if (!httpError(r).empty()) return fail(httpError(r));
+        if (!httpError(r).empty()) return drop(tmp), fail(httpError(r));
         core::Sha256 h;
         h.update(r.body);
-        if (h.hexDigest() != sha) return fail("wrong SHA-256");
-        const std::string tmp = runtimeDir() + "/.incoming_" + file;
-        // Binary written right away: the response (up to 64 MB) is not kept in memory while the signature
-        // is downloaded
-        if (!sys::writeFile(tmp, r.body)) {
-            std::remove(tmp.c_str()); // disk full: no partial file left behind
-            return fail("write failed (disk space?)");
-        }
+        if (h.hexDigest() != sha) return drop(tmp), fail("wrong SHA-256 (" + file + ")");
+        // Written right away: the response (up to 64 MB) is not kept in memory while the signature is downloaded
+        if (!sys::writeFile(tmp, r.body)) return drop(tmp), fail("write failed (disk space?)");
         core::http::Request sq;
         sq.url = url_ + '/' + file + ".sig";
         sq.timeoutMs = JSON_TIMEOUT;
         sq.maxBytes = 64 * 1024;
-        req_ = core::http::send(loop_, sq, [this, tmp, file, build, pub](const core::http::Response &s) {
-            if (!*alive_) {
-                std::remove(tmp.c_str());
-                return;
-            }
+        req_ = core::http::send(loop_, sq, [this, tmp, file, build, pub, drop, done](const core::http::Response &s) {
+            if (!*alive_) return drop(tmp);
             req_.reset();
-            if (!httpError(s).empty()) {
-                std::remove(tmp.c_str());
-                return fail("signature not found");
-            }
-            if (!sys::writeFile(tmp + ".sig", s.body)) {
-                std::remove(tmp.c_str());
-                return fail("write failed");
-            }
+            if (!httpError(s).empty()) return drop(tmp), fail("signature not found (" + file + ")");
+            if (!sys::writeFile(tmp + ".sig", s.body)) return drop(tmp), fail("write failed");
             state_ = "checking the signature of " + std::to_string(build);
             // Verification in a child process (openssl can take several seconds on the H3): the event loop
             // (45457, Hue, front LEDs) keeps running meanwhile
             std::weak_ptr<bool> alive = alive_;
             sys::runAsync("openssl", {"dgst", "-sha256", "-verify", pub, "-signature", tmp + ".sig", tmp}, 20000, false,
-                          [this, alive, tmp, file, build](int rc, const std::string &) {
+                          [this, alive, tmp, file, drop, done](int rc, const std::string &) {
                               const auto a = alive.lock();
-                              if (a && *a) {
-                                  install(tmp, file, build, rc);
-                              } else {
-                                  std::remove((tmp + ".sig").c_str());
-                                  std::remove(tmp.c_str());
-                              }
+                              if (!a || !*a) return drop(tmp);
+                              std::remove((tmp + ".sig").c_str());
+                              if (rc != 0) return drop(tmp), fail("signature refused (" + file + ")");
+                              done(tmp);
                           });
         });
     });
 }
 
-// End of the installation, after the signature check (rc = openssl exit code)
-void Updater::install(const std::string &tmp, const std::string &file, int build, int rc)
+// The binary, then the Matter bridge when the release carries one: nothing is installed unless both are verified
+void Updater::download(const std::string &file, const std::string &sha, int build, const std::string &mfile,
+                       const std::string &msha)
 {
-    std::remove((tmp + ".sig").c_str());
-    if (rc != 0) {
-        std::remove(tmp.c_str());
-        return fail("signature refused");
+    const std::string pub = runtimeDir() + "/update_pub.pem";
+    if (!sys::fileExists(pub)) return fail("public key missing (" + pub + ")");
+    state_ = "downloading " + std::to_string(build);
+    fetchSigned(file, sha, MAX_BINARY, build, {}, [this, file, build, mfile, msha](const std::string &tmp) {
+        if (mfile.empty()) return install(tmp, file, build, {}, {});
+        state_ = "downloading " + std::to_string(build) + " (Matter bridge)";
+        fetchSigned(mfile, msha, MAX_BRIDGE, build, tmp, [this, tmp, file, build, mfile](const std::string &mtmp) {
+            install(tmp, file, build, mtmp, mfile);
+        });
+    });
+}
+
+// Keeps the two newest runtime/ambi-matter_<n>.mjs (5-6 MB each): the newest runs, the other is the one before
+static void pruneBridges(const std::string &dir)
+{
+    std::vector<int> builds;
+    if (DIR *d = ::opendir(dir.c_str())) {
+        while (const dirent *e = ::readdir(d)) {
+            int n = 0;
+            char tail[8] = {};
+            if (std::sscanf(e->d_name, "ambi-matter_%d%7s", &n, tail) == 2 && std::strcmp(tail, ".mjs") == 0 && n > 0) builds.push_back(n);
+        }
+        ::closedir(d);
+    }
+    std::sort(builds.rbegin(), builds.rend());
+    for (size_t i = 2; i < builds.size(); ++i) std::remove((dir + "/ambi-matter_" + std::to_string(builds[i]) + ".mjs").c_str());
+}
+
+// End of the installation: both files verified. The bridge goes first (its service restarts on it by itself);
+// the binary last, its rename is what makes the update happen.
+void Updater::install(const std::string &tmp, const std::string &file, int build, const std::string &mtmp,
+                      const std::string &mfile)
+{
+    if (!mtmp.empty()) {
+        const std::string mdst = runtimeDir() + '/' + mfile;
+        ::chmod(mtmp.c_str(), 0644);
+        if (!sys::fsyncPath(mtmp) || std::rename(mtmp.c_str(), mdst.c_str()) != 0) {
+            std::remove(mtmp.c_str());
+            std::remove(tmp.c_str());
+            return fail("installation failed (Matter bridge)");
+        }
+        syncDir(runtimeDir());
+        pruneBridges(runtimeDir());
     }
     const std::string dst = runtimeDir() + '/' + file;
     state_ = "installing " + std::to_string(build);

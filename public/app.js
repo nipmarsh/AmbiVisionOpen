@@ -1520,6 +1520,23 @@ $('#hue').append(
       h('li', {}, h('b', {}, t('Responsiveness')), t(': the bridge accepts about ten commands per second; with many lights, a slight delay and some smoothing are normal.')))),
 );
 
+// Matter bridge running on the device (MATTER=): pairing code to type in Google Home / Alexa ("Set up without a
+// QR code"), and whether an assistant already paired. Shown only when the device carries the bridge.
+function renderMatter() {
+  const m = S.matter;
+  $('#matterSection').hidden = !m;
+  if (!m) return;
+  const code = m.code && m.code.length === 11 ? `${m.code.slice(0, 4)}-${m.code.slice(4, 7)}-${m.code.slice(7)}` : m.code;
+  $('#matterState').replaceChildren(h('b', { class: m.running ? 'good' : 'bad' }, !m.running
+    ? t('Bridge not running (it starts about 30 s after the device)')
+    : m.paired ? t('Paired with {n} assistant(s)', { n: m.fabrics }) : t('Ready to pair')));
+  $('#matterCode').hidden = !m.running || !code;
+  $('#matterCode').textContent = code || '';
+  $('#matterHow').textContent = !m.running ? ''
+    : m.paired ? t('To add another assistant, share the device from the first app (Google Home: Linked Matter apps & services; Alexa: Other Matter assistants).')
+      : t('Google Home: Add > Matter-enabled device > Set up without a QR code, then type this code. Alexa: Devices > + > Add device > Other > Matter > Try another way. Google Home also asks you to register the device once in its developer console: see integrations/matter/README.md.');
+}
+
 function renderHue() {
   const lights = S.hue.lights || [];
   const placed = lights.filter(isPlaced).length;
@@ -1821,6 +1838,7 @@ function renderSettings() {
   renderHue();
   renderSsh();
   renderSync();
+  renderMatter();
   renderMagicLink();
   renderWled();
   renderWledFound();

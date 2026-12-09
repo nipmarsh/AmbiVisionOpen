@@ -6,7 +6,17 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "main": "bridge.js",
-  "scripts": { "start": "node bridge.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "@matter/main": "^0.18.1" }
+  "scripts": {
+    "start": "node bridge.js",
+    "build": "node build.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@matter/main": "^0.18.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

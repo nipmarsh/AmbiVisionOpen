@@ -56,6 +56,14 @@ const FR = {
   "WLED strip: the device measures it with its camera, from the light of the bottom LEDs on the wall under the screen. Then adjust by eye if you wish.": "Bande WLED : le boîtier la mesure avec sa caméra, d'après la lumière des LED du bas sur le mur sous l'écran. Ajuste ensuite à l'œil si tu veux.",
   "Measure automatically": "Mesurer automatiquement",
   "Measured: red {r} % · green {g} % · blue {b} %": "Mesuré : rouge {r} % · vert {g} % · bleu {b} %",
+  // Matter bridge
+  "Google Home, Alexa (Matter)": "Google Home, Alexa (Matter)",
+  "The device shows up in Google Home, Alexa, Apple Home or Home Assistant as three devices: <b>Ambilight</b> (follows the screen), <b>Ambiance</b> (fixed colour) and <b>Musique</b>, with the brightness.": "Le boîtier apparaît dans Google Home, Alexa, Apple Home ou Home Assistant sous la forme de trois appareils : <b>Ambilight</b> (suit l'écran), <b>Ambiance</b> (couleur fixe) et <b>Musique</b>, avec la luminosité.",
+  "Bridge not running (it starts about 30 s after the device)": "Pont arrêté (il démarre environ 30 s après le boîtier)",
+  "Paired with {n} assistant(s)": "Appairé à {n} assistant(s)",
+  "Ready to pair": "Prêt à appairer",
+  "To add another assistant, share the device from the first app (Google Home: Linked Matter apps & services; Alexa: Other Matter assistants).": "Pour ajouter un autre assistant, partage l'appareil depuis la première appli (Google Home : Applis et services Matter associés ; Alexa : Autres assistants Matter).",
+  "Google Home: Add > Matter-enabled device > Set up without a QR code, then type this code. Alexa: Devices > + > Add device > Other > Matter > Try another way. Google Home also asks you to register the device once in its developer console: see integrations/matter/README.md.": "Google Home : Ajouter > Appareil compatible Matter > Configurer sans code QR, puis saisis ce code. Alexa : Appareils > + > Ajouter un appareil > Autre > Matter > Essayer autrement. Google Home demande aussi de déclarer l'appareil une fois dans sa console développeur : voir integrations/matter/README.md.",
   // Screen / strip comparison
   "Compare the screen and the strip": "Comparer l'écran et la bande",
   "Show the test pattern full screen on the projector, then compare by eye the light of the strip with the colour of the screen. The device switches to capture mode.": "Affiche la mire en plein écran sur le projecteur, puis compare à l'œil la lumière de la bande avec la couleur de l'écran. Le boîtier passe en mode capture.",
