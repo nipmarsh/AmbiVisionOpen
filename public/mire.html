@@ -21,7 +21,9 @@
     // End of list: ?c=6
     ['#4d4d4d', 'Dark grey 30 %'],
     // reduced whites (?c=7, 8, 9): if pure white saturates the camera even at minimum gain
-    ['#e6e6e6', 'White 90 %'], ['#cccccc', 'White 80 %'], ['#b3b3b3', 'White 70 %']];
+    ['#e6e6e6', 'White 90 %'], ['#cccccc', 'White 80 %'], ['#b3b3b3', 'White 70 %'],
+    // warm colours (?c=10, 11): where a missing red on the strip shows first
+    ['#ff8000', 'Orange'], ['#e0a080', 'Skin tone']];
   let i = Number(new URLSearchParams(location.search).get('c')) || 0;
   const hint = document.getElementById('hint');
   let t;
@@ -40,6 +42,19 @@
     if (e.key.toLowerCase() === 'f') document.documentElement.requestFullscreen?.().catch(() => {});
   });
   show();
+  // ?follow=1: the remote chooses the colour (server: GET /api/mire), so the projector needs no touch
+  if (new URLSearchParams(location.search).get('follow')) {
+    let seen = null;
+    const poll = async () => {
+      try {
+        const m = await (await fetch('/api/mire', { cache: 'no-store' })).json();
+        if (m.at && m.at !== seen && colors[m.c]) { i = m.c; show(); }
+        seen = m.at;
+      } catch { /* server unreachable: the pattern stays as it is */ }
+      setTimeout(poll, 500);
+    };
+    poll();
+  }
 }
 </script>
 </body>

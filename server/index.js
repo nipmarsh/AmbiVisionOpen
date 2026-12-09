@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dgram from 'node:dgram';
+import os from 'node:os';
 import { AmbiVisionClient } from './ambivision.js';
 import { build } from '../public/protocol.js';
 
@@ -163,7 +164,13 @@ const api = {
     return { ok: true };
   },
   'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),
+  // Test pattern driven from the remote: mire.html?follow=1, opened on the projector, follows this colour
+  // hosts: this machine's LAN addresses, for the URL to open on the projector when the remote runs on localhost
+  'GET /api/mire': () => ({ ...mire, follow: true, port: PORT,
+    hosts: Object.values(os.networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address) }),
+  'POST /api/mire': ({ c }) => { mire = { c: Math.max(0, Math.floor(Number(c)) || 0), at: Date.now() }; return { ...mire, follow: true }; },
 };
+let mire = { c: 0, at: 0 };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');

@@ -80,6 +80,9 @@ const api = {
   'POST /api/wifi': ({ ssid, password }) => client.sendWifi(ssid, password),
   // The device downloads updates over HTTP from the machine that sends them: not possible from a phone
   'POST /api/update': () => { throw err('Firmware updates are installed from the desktop app or the server (npm start).'); },
+  // The pattern shown on the projector cannot reach a phone: it is changed by hand there (follow: false)
+  'GET /api/mire': () => ({ c: 0, at: 0 }),
+  'POST /api/mire': () => ({ follow: false }),
 };
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });

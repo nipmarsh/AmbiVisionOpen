@@ -110,6 +110,21 @@
         <div id="whiteSliders"></div>
         <button class="btn wide" id="showWhite" data-i18n>Show white on the strip</button>
       </div>
+      <div class="card" id="compareCard" hidden>
+        <div class="row-title"><span data-i18n>Compare the screen and the strip</span></div>
+        <p class="hint" data-i18n>Show the test pattern full screen on the projector, then compare by eye the light of the strip with the colour of the screen. The device switches to capture mode.</p>
+        <p class="hint" id="mireLink"></p>
+        <div class="segmented small" id="mirePick">
+          <button data-v="5" data-i18n>Grey</button><button data-v="0" data-i18n>White</button><button data-v="2" data-i18n>Red</button>
+          <button data-v="10" data-i18n>Orange</button><button data-v="11" data-i18n>Skin tone</button><button data-v="1" data-i18n>Black</button>
+        </div>
+        <p class="hint" id="mireTip"></p>
+        <div class="row-title"><span data-i18n>Per-side tint correction</span></div>
+        <div class="segmented small" id="zoneStrength">
+          <button data-v="100" data-i18n>As measured</button><button data-v="50" data-i18n>Half</button><button data-v="0" data-i18n>None</button>
+        </div>
+        <p class="hint" id="zoneInfo"></p>
+      </div>
       <div class="card">
         <div class="row-title"><span data-i18n>Wall colour</span><output id="wallOut"></output></div>
         <div class="walls" id="walls"></div>

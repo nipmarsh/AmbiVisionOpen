@@ -526,8 +526,82 @@ function renderWhite() {
   $('#showWhite').classList.toggle('primary', !!whiteShow);
 }
 
+// Screen / strip comparison by eye: the test pattern on the projector follows these buttons (mire.html?follow=1,
+// served by the server), and the per-side tint correction (ZONE_GAINS, capture mode) can be weakened to see
+// whether it removes a red that really is on the screen. The measured values are kept in localStorage, never
+// re-read from the state once weakened.
+const MIRE_TIPS = {
+  5: 'Grey: look at the edges of the screen. If they look pinkish next to the centre, the projector really is redder there and the correction is right to remove that red from the strip.',
+  0: 'White: the strip should look as white as the screen, on every side.',
+  2: 'Red: the strip should be as deep a red as the screen, not orange or pink.',
+  10: 'Orange: a strip that looks yellower than the screen is missing red. Try Half, then None, below.',
+  11: 'Skin tone: a strip that looks greener or yellower than the screen is missing red. Try Half, then None, below.',
+  1: 'Black: the strip should go dark.',
+};
+const SIDES = ['l', 't', 'r', 'b'];
+const blendZones = (base, pct) => Object.fromEntries(SIDES.map((k) => [k, base[k].map((v) => Math.round(100 + ((v - 100) * pct) / 100))]));
+const sameZones = (a, b) => SIDES.every((k) => a[k].every((v, i) => v === b[k][i]));
+function zoneState() {
+  const cur = S.zoneGains;
+  if (!cur) return null;
+  let base = null;
+  try { base = JSON.parse(stored('ambi.zoneBase')); } catch { /* none */ }
+  if (base && SIDES.every((k) => Array.isArray(base[k]) && base[k].length === 3)) {
+    for (const p of [100, 50, 0]) if (sameZones(blendZones(base, p), cur)) return { base, pct: p };
+  }
+  // new values (calibration, other remote): they become the measured reference
+  store('ambi.zoneBase', JSON.stringify(cur));
+  return { base: cur, pct: 100 };
+}
+let mireInfo = null;
+async function loadMireInfo() {
+  try { mireInfo = await api('/api/mire'); } catch { mireInfo = { follow: false }; }
+  renderCompare();
+}
+const mireUrl = () => {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  const host = local && mireInfo?.hosts?.length ? `${mireInfo.hosts[0]}:${mireInfo.port}` : location.host;
+  return `${location.protocol}//${host}${location.pathname.replace(/[^/]*$/, '')}mire.html?follow=1`;
+};
+const setMirePick = segmented($('#mirePick'), async (v) => {
+  $('#mireTip').textContent = t(MIRE_TIPS[v]);
+  try { await api('/api/mire', { c: Number(v) }); } catch { /* the pattern is changed by hand */ }
+  if (S.currentMode !== MODE.CAPTURE) { const r = await cmd('setMode', MODE.CAPTURE); if (confirmed(r)) S.currentMode = MODE.CAPTURE; }
+});
+const setZoneStrength = segmented($('#zoneStrength'), async (v) => {
+  const z = zoneState();
+  if (!z) return;
+  const next = blendZones(z.base, Number(v));
+  if (S.currentMode !== MODE.CAPTURE) await cmd('setMode', MODE.CAPTURE);
+  const r = await cmd('zoneGains', next);
+  if (confirmed(r)) {
+    S.zoneGains = next;
+    toast(Number(v) === 100 ? t('Per-side correction back to the measured values') : t('Per-side correction set to {p} %', { p: v }));
+  }
+  renderCompare();
+});
+function renderCompare() {
+  const z = zoneState();
+  $('#compareCard').hidden = !z;
+  if (!z) return;
+  const neutral = SIDES.every((k) => z.base[k].every((x) => x === 100));
+  $$('button', $('#zoneStrength')).forEach((b) => { b.disabled = neutral; });
+  setZoneStrength(neutral ? null : z.pct);
+  const fmt = (g) => SIDES.map((k) => `${t({ l: 'left', t: 'top', r: 'right', b: 'bottom' }[k])} ${g[k].join('/')}`).join(' · ');
+  $('#zoneInfo').textContent = neutral
+    ? t('No per-side correction measured yet (camera calibration, Capture tab).')
+    : t('Now (red/green/blue %): {now}. Measured: {base}.', { now: fmt(S.zoneGains), base: fmt(z.base) });
+  if (!mireInfo) { loadMireInfo(); return; }
+  const url = mireInfo.follow ? mireUrl() : 'mire.html';
+  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireInfo.follow ? url : t('test pattern'));
+  $('#mireLink').replaceChildren(...(mireInfo.follow
+    ? [t('On the projector, open '), link, t(': it follows the buttons below.')]
+    : [t('Open the '), link, t(' on the projector and change its colour there (tap, or ← →).')]));
+}
+
 function renderLeds() {
   renderWhite();
+  renderCompare();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
   if (!isEditing('leds')) {
     const l = S.ledsCount;

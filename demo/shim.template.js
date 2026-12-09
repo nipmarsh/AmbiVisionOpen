@@ -96,6 +96,7 @@ const routes = {
   'POST /api/cmd': (b) => { const sent = (b.batch || [b]).map(({ name, args = [] }) => send(build[name](...args))); refresh(); return { sent, acked: sent.length, expected: sent.length }; },
   'POST /api/raw': ({ payload }) => { const sent = send(String(payload).replace(/\\n/g, '\n')); refresh(); return { sent, acked: 1, expected: 1 }; },
   'POST /api/wifi': () => ({ ok: true, msg: 'Demo: nothing was sent' }),
+  'POST /api/mire': () => ({ follow: false }),
 };
 const realFetch = window.fetch.bind(window);
 window.fetch = async (url, opts = {}) => {
