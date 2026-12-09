@@ -38,5 +38,30 @@ int main()
         c.gammaRed = c.gammaGreen = c.gammaBlue = 150;
         CHECK(std::fabs(255 * std::pow(fx::profileFor(c).darkFloor / 255, 1.5) - 14) < 0.01);
     }
+    {   // spatial smoothing: an isolated LED pulled towards its neighbours, a uniform strip kept, across the corners
+        const unsigned sides[4] = {5, 5, 0, 0};
+        std::vector<uint8_t> v(30, 100);
+        v[2 * 3 + 1] = 160; // LED 2, green
+        fx::spatialSmooth(v, sides);
+        CHECK(v[2 * 3 + 1] > 100 && v[2 * 3 + 1] < 135);        // half the light of the excess
+        CHECK(v[1 * 3 + 1] > 100 && v[1 * 3 + 1] < v[2 * 3 + 1]); // neighbours a little
+        CHECK(v[0] == 100 && v[2 * 3] == 100);                    // other channels untouched
+        CHECK(v[5 * 3 + 1] == 100);                               // two LEDs away: untouched
+        // a corner LED (last of the left side) darker than both sides: pulled up by its neighbour across the corner
+        std::vector<uint8_t> w(30, 120);
+        w[4 * 3] = w[4 * 3 + 1] = w[4 * 3 + 2] = 60;
+        fx::spatialSmooth(w, sides);
+        CHECK(w[4 * 3] > 85 && w[5 * 3] < 120 && w[5 * 3] > 100);
+        // round the strip: the last LED touches the first
+        std::vector<uint8_t> r(30, 0);
+        r[9 * 3] = 200;
+        fx::spatialSmooth(r, sides);
+        CHECK(r[0] > 0 && r[8 * 3] > 0 && r[3] == 0);
+        // size not matching the counts: nothing
+        std::vector<uint8_t> x(27, 50);
+        x[4] = 200;
+        fx::spatialSmooth(x, sides);
+        CHECK(x[4] == 200);
+    }
     return report("effects");
 }

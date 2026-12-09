@@ -1,5 +1,6 @@
 #include "effects.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace fx {
@@ -209,6 +210,39 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         const float d = std::max(-maxStep, std::min(maxStep, (target - st[i]) * alpha));
         st[i] += d;
         dst[i] = uint8_t(std::max(0.f, std::min(255.f, st[i] + 0.5f)));
+    }
+}
+
+void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
+{
+    static const std::array<float, 256> toLin = [] {
+        std::array<float, 256> a{};
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            a[size_t(i)] = float(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+        }
+        return a;
+    }();
+    static constexpr int N = 4096;
+    static const std::array<uint8_t, N + 1> toEnc = [] {
+        std::array<uint8_t, N + 1> a{};
+        for (int i = 0; i <= N; ++i) {
+            const double x = double(i) / N;
+            a[size_t(i)] = uint8_t(std::lround(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055)));
+        }
+        return a;
+    }();
+    const size_t n = size_t(sides[0]) + sides[1] + sides[2] + sides[3];
+    if (n == 0 || rgb.size() != n * 3) return;
+    std::vector<float> lin(rgb.size());
+    for (size_t i = 0; i < rgb.size(); ++i) lin[i] = toLin[rgb[i]];
+    if (n < 3) return;
+    for (size_t i = 0; i < n; ++i) {
+        const size_t a = (i + n - 1) % n, b = (i + 1) % n;
+        for (int c = 0; c < 3; ++c) {
+            const float v = 0.25f * lin[a * 3 + size_t(c)] + 0.5f * lin[i * 3 + size_t(c)] + 0.25f * lin[b * 3 + size_t(c)];
+            rgb[i * 3 + size_t(c)] = toEnc[size_t(std::lround(std::max(0.f, std::min(1.f, v)) * N))];
+        }
     }
 }
 

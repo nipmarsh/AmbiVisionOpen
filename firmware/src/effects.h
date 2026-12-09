@@ -39,6 +39,15 @@ void trustedAverage(const float in[3], float out[3]);
 // slider no longer did anything.
 float darkThreshold(int gainRef, int gainMax, int boost);
 
+// Light spatial smoothing along the strip: each LED mixed with its two neighbours (¼ ½ ¼), in linear light,
+// around the whole strip (sides: LED counts left, top, right, bottom, in strip order; the strip goes round the
+// screen, so the last LED of a side touches the first of the next, and the last of the bottom the first of the
+// left). Smooths the odd LED that differs from its neighbours without moving gradients: measured on a film,
+// isolated LEDs went from 42 to 4 events in 25 s; what remained was at the corners (the corner LED sees the
+// screen's corner, 9 between neighbours at 12), hence the smoothing across them. Nothing if the counts do not
+// match the size.
+void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4]);
+
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no
 // longer depends on the camera rate. The constants reproduce exactly the former per-frame smoothing at
 // 30 fps (reference): alpha(dt) = 1 - (1 - alpha30)^(30·dt), change limit = step30 × 30 × dt.

@@ -1278,6 +1278,12 @@ void Engine::run()
             if (shading && shading->size() == raw.size())
                 for (size_t i = 0; i < raw.size(); ++i)
                     raw[i] = uint8_t(std::min(255.f, float(raw[i]) * (*shading)[i] + 0.5f));
+            // light smoothing along each side: the odd LED that differs from its neighbours
+            {
+                const unsigned sides[4] = {unsigned(std::max(0, c.cLeftLED)), unsigned(std::max(0, c.cTopLED)),
+                                           unsigned(std::max(0, c.cRightLED)), unsigned(std::max(0, c.cBottomLED))};
+                fx::spatialSmooth(raw, sides);
+            }
             smoother.process(profile, raw, avg, out, dt, gainComp);
             // Tuning trace (detailed log, every 0.5 s): gain, compensation, LED level and flicker
             // (mean change from one picture to the next, in levels 0..255)
