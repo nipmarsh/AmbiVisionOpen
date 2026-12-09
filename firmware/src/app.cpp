@@ -456,7 +456,6 @@ void App::applyConfig()
     sig.reserve(sig.size() + 6 + 16);
     for (int i = 0; i < 3; ++i) { sig.push_back(s.luts.gamma[i]); sig.push_back(s.luts.limit[i]); }
     sig.push_back(s.luts.kelvin);
-    sig.push_back(s.luts.stripGamma);
     for (int i = 0; i < 4; ++i) {
         sig.push_back(s.luts.side[i]);
         for (int c = 0; c < 3; ++c) sig.push_back(s.zoneGain[i][c]);
@@ -473,8 +472,7 @@ void App::applyConfig()
     w.addr = cfg_.wledAddr;
     w.layout = s.layout;
     w.luts = s.luts;
-    w.luts.kelvin = cfg_.wledWhiteK; // the WLED strip has its own LEDs: its own white and gamma
-    w.luts.stripGamma = cfg_.wledGamma;
+    w.luts.kelvin = cfg_.wledWhiteK; // the WLED strip has its own LEDs: its own white
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
     wled_->configure(w);

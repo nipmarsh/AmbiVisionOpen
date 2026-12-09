@@ -248,15 +248,6 @@ int main()
     CHECK_EQ(l.lut[2][1][255], 228);
     CHECK_EQ(l.lut[1][2][255], 207); // 255 × 206 / 253
     CHECK_EQ(l.lut[1][2][0], 0);
-    // Gamma of the strip (LED_GAMMA, ×10): multiplies the GAMMAS exponent
-    LutParams gm;
-    gm.stripGamma = 28;
-    buildLuts(l, gm, true, 6, false);
-    CHECK_EQ(l.lut[0][0][128], 37); // (128/255)^2.8 × 255
-    CHECK_EQ(l.lut[0][0][255], 255);
-    gm.gamma[1] = 50; // GAMMAS 0.5 × 2.8 = 1.4
-    buildLuts(l, gm, true, 6, false);
-    CHECK_EQ(l.lut[0][1][128], int(std::pow(128 / 255.0, 1.4) * 255.0));
 
     // Controller statuses
     uint8_t st[10] = {0x04, 0xCA, 7, 0x01, 120, 0x32, 0x85, 9, 0, 0};

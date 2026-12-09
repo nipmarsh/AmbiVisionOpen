@@ -485,20 +485,14 @@ for (const w of WALL_COLORS) {
   }));
 }
 
-// Strip colours (LED_WHITE / LED_GAMMA, firmware with them only), set by eye on a white strip
+// White balance of the WLED strip (LED_WHITE, firmware with it only), set by eye on a white strip
 const whiteSlider = slider({
   key: 'white-k', label: t('White balance (colour temperature)'), min: 2000, max: 8000, step: 100, fmt: (v) => `${v} K`,
   ends: [t('− warmer (less blue)'), t('colder +')],
   hint: t('6600 K changes nothing. Lower it until white looks white: WS2815 strips often need about 3000 K.'),
   onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
 });
-const gammaSlider = slider({
-  key: 'led-gamma', label: t('Gamma correction'), min: 1, max: 3, step: 0.1, fmt: (v) => v.toFixed(1),
-  ends: [t('− paler'), t('deeper colours +')],
-  hint: t('1.0 = none. WLED recommends 2.8 for its strips: truer, more saturated colours; dark scenes get darker (see Profile → Brighten dark scenes).'),
-  onChange: (v) => { S.ledGamma = v; cmd('ledGamma', v); },
-});
-$('#whiteSliders').append(whiteSlider.el, gammaSlider.el);
+$('#whiteSliders').append(whiteSlider.el);
 // "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
 let whiteShow = null; // state saved while the strip shows white
 $('#showWhite').addEventListener('click', async () => {
@@ -525,7 +519,6 @@ function renderWhite() {
   // WLED strip only (the MagicLink strip keeps the shaping of its controller)
   $('#whiteCard').hidden = S.ledWhite == null || !S.wled?.enabled;
   whiteSlider.set(S.ledWhite);
-  gammaSlider.set(S.ledGamma);
   $('#showWhite').textContent = whiteShow ? t('Stop showing white (back to the previous mode)') : t('Show white on the strip');
   $('#showWhite').classList.toggle('primary', !!whiteShow);
 }

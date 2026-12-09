@@ -116,7 +116,6 @@ calibration keys):
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
 | `LED_WHITE= k{K}` | white balance of the WLED strip, as a colour temperature (2000..8000, 6600 = neutral; a WS2815 strip needs about 3000): channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`, in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
-| `LED_GAMMA= {g}` | gamma ×10 of the WLED strip (10..30, 10 = none, WLED recommends 28): multiplies the `GAMMAS` exponents; WLED strip only, default 28 |
 | `WLED= e{0/1} a{a.b.c.d} m{mac}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. `m{}` (12 hex, optional) identifies the controller; a new address without it forgets the stored one (relearnt from `/json/info`). With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
 | `WLED_SCAN={}` | mDNS search for WLED controllers (`mdns.*`, PTR `_wled._tcp.local`, 3 s), each checked with `GET /json/info`; `5` then sends `WLED_FOUND= s{1 while searching} d{ip\|name\|leds\|mac}…` |
 | `IR_CLEAR` | forget learnt IR codes |

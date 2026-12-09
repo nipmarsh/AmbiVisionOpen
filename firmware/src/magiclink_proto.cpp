@@ -277,7 +277,6 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
     int wk[3], w0[3];
     kelvinRgb(p.kelvin, wk);
     kelvinRgb(6600, w0);
-    const double sg = std::max(1, std::min(30, p.stripGamma)) / 10.0;
     int lim[3] = {p.limit[0], p.limit[1], p.limit[2]};
     // Old controllers (fw < 4): white balance of the RGB strip applied here
     if (firmware < 4 && !rgbw) {
@@ -290,7 +289,7 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
         for (int c = 0; c < 3; ++c) {
             const float kc = k * std::min(1.f, float(wk[c]) / float(w0[c]));
             for (int i = 0; i < 256; ++i) {
-                const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0 * sg) * 255.0);
+                const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0) * 255.0);
                 int v = std::min(255, int(float(g) * kc));
                 v = std::min(v, std::max(0, std::min(255, lim[c])));
                 out.lut[s][c][i] = uint8_t(eightBits ? v : v >> 3);

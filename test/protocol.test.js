@@ -239,17 +239,13 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
 });
 
-test('Strip colours: LED_WHITE= k{K} and LED_GAMMA= {×10} (WLED strip)', () => {
-  const st = parsePayload('5 LED_WHITE= k{5200}\n LED_GAMMA= {28}\n').state;
-  assert.equal(st.ledWhite, 5200);
-  assert.equal(st.ledGamma, 2.8);
+test('WLED strip white balance: LED_WHITE= k{K}', () => {
+  assert.equal(parsePayload('5 LED_WHITE= k{5200}\n').state.ledWhite, 5200);
   assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {0}\n').state.ledWhite, undefined); // firmware without it
   assert.equal(build.ledWhite(5234), '4 LED_WHITE= k{5200}\n'); // steps of 100 K, 2000..8000
   assert.equal(build.ledWhite(900), '4 LED_WHITE= k{2000}\n');
   assert.equal(build.ledWhite(20000), '4 LED_WHITE= k{8000}\n');
   assert.throws(() => build.ledWhite(NaN));
-  assert.equal(build.ledGamma(2.8), '4 LED_GAMMA= {28}\n');
-  assert.equal(build.ledGamma(0.4), '4 LED_GAMMA= {10}\n');
 });
 
 test('WLED search: WLED_SCAN and WLED_FOUND', () => {

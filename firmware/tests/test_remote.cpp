@@ -108,20 +108,21 @@ int main(int argc, char **argv)
     CHECK(ch.factoryReset);
     ch = rp::apply(parse("AmbiVision4 ZONE_GAINS= l{90}{100}{110} b{100}{95}{80}\n").settings, cfg);
     CHECK_EQ(cfg.zoneGain[0][2], 110); CHECK_EQ(cfg.zoneGain[3][1], 95); CHECK_EQ(cfg.zoneGain[1][0], 100);
-    // LED_WHITE= k{2000..8000} (white balance as a colour temperature) and LED_GAMMA= {10..30} (gamma ×10):
-    // WLED strip only (the MagicLink strip keeps its own shaping)
+    // LED_WHITE= k{2000..8000}: white balance of the WLED strip as a colour temperature (MagicLink: its own shaping)
     {
         DeviceConfig w;
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {28}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{4800}\n LED_GAMMA= {22}\n").settings, w);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n") != std::string::npos);
+        CHECK(settingsFrame(w, Runtime()).find("LED_GAMMA") == std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{4800}\n").settings, w);
         CHECK(ch.colors); CHECK(ch.ignored.empty());
-        CHECK_EQ(w.wledWhiteK, 4800); CHECK_EQ(w.wledGamma, 22);
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{4800}\n LED_GAMMA= {22}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{900}\n LED_GAMMA= {99}\n").settings, w); // clamped
-        CHECK_EQ(w.wledWhiteK, 2000); CHECK_EQ(w.wledGamma, 30);
-        w.wledWhiteK = 50000; w.wledGamma = 0;
+        CHECK_EQ(w.wledWhiteK, 4800);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{900}\n").settings, w); // clamped
+        CHECK_EQ(w.wledWhiteK, 2000);
+        w.wledWhiteK = 50000;
         rp::sanitize(w);
-        CHECK_EQ(w.wledWhiteK, 8000); CHECK_EQ(w.wledGamma, 10);
+        CHECK_EQ(w.wledWhiteK, 8000);
+        ch = rp::apply(parse("AmbiVision4 LED_GAMMA= {28}\n").settings, w); // removed (builds 112-116): ignored
+        CHECK(!ch.ignored.empty());
     }
     // WLED_SCAN={}: mDNS search for WLED controllers (outside any(): nothing to save); results in "5"
     {

@@ -299,10 +299,6 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             // Extension: white balance of the WLED strip, as a colour temperature k{K}
             c.wledWhiteK = clampi(e.byLabel('k', c.wledWhiteK), 2000, 8000);
             ch.colors = true;
-        } else if (k == "LED_GAMMA") {
-            // Extension: gamma ×10 of the WLED strip (10 = none, WLED recommends 28)
-            c.wledGamma = clampi(e.num(0, c.wledGamma), 10, 30);
-            ch.colors = true;
         } else if (k == "WLED_SCAN") {
             ch.wledScan = true;
         } else if (k == "ZONE_GAINS") {
@@ -529,7 +525,6 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " GAMMAS= r{" << c.gammaRed << "} g{" << c.gammaGreen << "} b{" << c.gammaBlue << "}\n";
     o << " SCALE= r{" << c.reductionRed << "} g{" << c.reductionGreen << "} b{" << c.reductionBlue << "}\n";
     o << " LED_WHITE= k{" << c.wledWhiteK << "}\n";
-    o << " LED_GAMMA= {" << c.wledGamma << "}\n";
     o << " ZONE_GAINS=";
     const char sides[4] = {'l', 't', 'r', 'b'};
     for (int s = 0; s < 4; ++s) o << " " << sides[s] << "{" << c.zoneGain[s][0] << "}{" << c.zoneGain[s][1] << "}{" << c.zoneGain[s][2] << "}";
@@ -737,7 +732,6 @@ void sanitize(DeviceConfig &c)
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
     cl(c.wledWhiteK, 2000, 8000);
-    cl(c.wledGamma, 10, 30);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);
     for (Point *pt : {&c.screenTrackA, &c.screenTrackB, &c.screenTrackC, &c.screenTrackD}) {

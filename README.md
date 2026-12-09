@@ -406,8 +406,8 @@ a WS281x strip needs 30 µs per LED).
    that the whole strip lights up in the right colours (red shows red).
 3. **Config → Sync Interfaces → Realtime**: *Receive UDP realtime* on, *Use main segment only* off,
    *Force max brightness* on (the box's brightness setting then rules), *Disable realtime gamma correction*
-   left on (WLED's own *Use gamma correction* does not apply to the box's colours: the gamma is set in the
-   remote, see below). Save.
+   left on (the box's colours are already calibrated: a gamma on top, even WLED's recommended 2.8, spoils
+   them). Save.
 4. Switch WLED **off** on its main page, and untick *Turn LEDs on after power up* (LED Preferences): the box's
    colours still show (WLED's realtime mode works while it is off), and if the box stops sending, the strip
    goes dark after ~2.5 s instead of showing WLED's own effect.
@@ -419,9 +419,8 @@ another address, the box finds it again by itself within a minute. Entering the 
 (a comma typed on a phone keypad counts as a dot). The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
 type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *Strip colours*: *Show
-white on the strip*, then lower the **colour temperature** until the white looks neutral (WS2815 whites look
-very blue: about 3000 K, like WLED's own white balance; 6600 K changes nothing), and set the **gamma correction** (WLED recommends 2.8
-for these strips: truer, more saturated colours, darker dark scenes; 1.0 = none). This card only shows
+white on the strip*, then lower the **colour temperature** until the white looks neutral (6600 K changes nothing;
+WS2815 whites look blue). This card only shows
 with WLED: the MagicLink strip keeps the shaping of its own controller. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 
