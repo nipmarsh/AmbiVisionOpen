@@ -115,8 +115,10 @@ calibration keys):
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
-| `LED_WHITE= r{} g{} b{}` | white balance of the strip of the output in use, % per channel (0..100, gain applied in the LED tables); one value for the MagicLink strip, one for the WLED strip; sent back by `5` |
-| `WLED= e{0/1} a{a.b.c.d}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
+| `LED_WHITE= k{K}` | white balance of the strip of the output in use, as a colour temperature (2500..10000, 6600 = neutral): channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`, in the LED tables; one value for the MagicLink strip, one for the WLED strip; sent back by `5` |
+| `LED_GAMMA= {g}` | gamma ×10 of the strip of the output in use (10..30, 10 = none, WLED recommends 28): multiplies the `GAMMAS` exponents; per strip like `LED_WHITE` |
+| `WLED= e{0/1} a{a.b.c.d} m{mac}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. `m{}` (12 hex, optional) identifies the controller; a new address without it forgets the stored one (relearnt from `/json/info`). With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
+| `WLED_SCAN={}` | mDNS search for WLED controllers (`mdns.*`, PTR `_wled._tcp.local`, 3 s), each checked with `GET /json/info`; `5` then sends `WLED_FOUND= s{1 while searching} d{ip\|name\|leds\|mac}…` |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |
 
@@ -153,8 +155,10 @@ hardware smoothing, and sends from the capture thread (non-blocking UDP: a full 
 Engine emits at least one frame per second, black included, which keeps WLED in realtime mode (it falls back
 to its own effect after ~2.5 s without data). `GET /json/info` every 10 s gives presence, LED count and
 version; a new LED count is adopted and spread over the sides, like the MagicLink's. While WLED is in use, the
-MagicLink port stays closed and the controller search is off. End to end: `sh tools/smoke-wled.sh [LEDs]`
-(firmware in emulated armhf + `tools/fake-wled.py`).
+MagicLink port stays closed and the controller search is off. The controller's MAC (`/json/info` or the search)
+is saved: after 3 unanswered polls (and every 2 min while it stays silent) the box searches by mDNS and, if
+that MAC answers at another address (DHCP), adopts and saves it. End to end: `sh tools/smoke-wled.sh [LEDs]
+[basic|follow]` (firmware in emulated armhf + `tools/fake-wled.py`, which also answers mDNS).
 
 ## Accepted without effect
 

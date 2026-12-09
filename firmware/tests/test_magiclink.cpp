@@ -2,6 +2,7 @@
 #include "../src/curves_tables.h"
 #include "../src/magiclink_proto.h"
 #include "check.h"
+#include <cmath>
 
 using namespace ml;
 
@@ -230,15 +231,32 @@ int main()
     buildLuts(l, lp, true, 6, false);
     CHECK_EQ(l.lut[1][2][255], 100);
     CHECK_EQ(l.lut[3][0][200], 100);
-    // White balance of the strip (LED_WHITE): gain per channel, before the SCALE ceiling, every side
+    // White balance of the strip (LED_WHITE= k{}): WLED's colorKtoRGB, divided by its 6600 K value (neutral)
+    int kr[3];
+    kelvinRgb(5000, kr);
+    CHECK(kr[0] == 255 && kr[1] == 228 && kr[2] == 206);
+    kelvinRgb(6600, kr);
+    CHECK(kr[0] == 255 && kr[1] == 255 && kr[2] == 253);
+    kelvinRgb(9000, kr);
+    CHECK(kr[0] < 220 && kr[2] == 255);
     LutParams wb;
-    wb.white[2] = 70; wb.white[1] = 90;
+    buildLuts(l, wb, true, 6, false); // default 6600 K, gamma 1.0: identity
+    CHECK_EQ(l.lut[0][2][255], 255); CHECK_EQ(l.lut[3][1][200], 200);
+    wb.kelvin = 5000;
     buildLuts(l, wb, true, 6, false);
     CHECK_EQ(l.lut[0][0][200], 200);
-    CHECK_EQ(l.lut[2][1][200], 180);
-    CHECK_EQ(l.lut[3][2][200], 140);
-    CHECK_EQ(l.lut[1][2][255], 178); // int(255 × 0.7)
+    CHECK_EQ(l.lut[2][1][255], 228);
+    CHECK_EQ(l.lut[1][2][255], 207); // 255 × 206 / 253
     CHECK_EQ(l.lut[1][2][0], 0);
+    // Gamma of the strip (LED_GAMMA, ×10): multiplies the GAMMAS exponent
+    LutParams gm;
+    gm.stripGamma = 28;
+    buildLuts(l, gm, true, 6, false);
+    CHECK_EQ(l.lut[0][0][128], 37); // (128/255)^2.8 × 255
+    CHECK_EQ(l.lut[0][0][255], 255);
+    gm.gamma[1] = 50; // GAMMAS 0.5 × 2.8 = 1.4
+    buildLuts(l, gm, true, 6, false);
+    CHECK_EQ(l.lut[0][1][128], int(std::pow(128 / 255.0, 1.4) * 255.0));
 
     // Controller statuses
     uint8_t st[10] = {0x04, 0xCA, 7, 0x01, 120, 0x32, 0x85, 9, 0, 0};

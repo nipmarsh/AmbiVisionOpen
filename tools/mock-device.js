@@ -60,7 +60,8 @@ const s = {
     FIRMWARE_AUTO_UPDATE: 'FIRMWARE_AUTO_UPDATE={1}',
     LINK_QUALITY: 'LINK_QUALITY={3}',
     MAGIC_LINK_WIFI: 'MAGIC_LINK_WIFI= {0}',
-    LED_WHITE: 'LED_WHITE= r{100} g{100} b{100}', // one value for the demo (the box keeps one per output)
+    LED_WHITE: 'LED_WHITE= k{6600}', // one value for the demo (the box keeps one per output)
+    LED_GAMMA: 'LED_GAMMA= {10}',
     WLED: 'WLED= e{0} a{} o{0} n{0} v{}', // WLED output: a fake WLED answers at any address with 415 LEDs
     MAGIC_LINK_ADDR: 'MAGIC_LINK_ADDR= {} s{1}', // no address yet: the box searches (found by mockLinkSearch)
     HUE_LIGHTS: 'HUE_LIGHTS=h{Living room left}{3}{0}{0}\nh{Living room right}{4}{0}{0}\nh{Hue Play}{7}{0}{0}',
@@ -229,6 +230,12 @@ function handle(text, reply) {
           continue; // hold / release: no standby hold, nothing to simulate
         }
         const key = line.match(/^([A-Z_]+)=/)?.[1];
+        if (key === 'WLED_SCAN') {
+          // fake mDNS search: two controllers after 3 s
+          s.lines.WLED_FOUND = 'WLED_FOUND= s{1}';
+          setTimeout(() => { s.lines.WLED_FOUND = 'WLED_FOUND= s{0} d{192.168.1.18|WLED Salon|415|a1b2c3d4e5f6} d{192.168.1.40|WLED Bureau|60|112233445566}'; }, 3000);
+          continue;
+        }
         if (key === 'WLED') {
           const cur = s.lines.WLED;
           const g = (src, k) => (src.match(new RegExp(`\\b${k}\\{([^}]*)\\}`)) || [])[1];

@@ -39,8 +39,9 @@ struct DeviceConfig {
     int wallMode = 0, wallManualColor = 0;
     int colorsStabilization = 0;
     // Extension: gain per side and per channel in % (left, top, right, bottom × R, G, B)
-    // White balance of the strip, % per channel R, G, B (LED_WHITE): [0] MagicLink strip, [1] WLED strip
-    int ledWhite[2][3] = {{100, 100, 100}, {100, 100, 100}};
+    // White balance (LED_WHITE, K, 6600 = neutral) and gamma ×10 (LED_GAMMA) of the strip: [0] MagicLink, [1] WLED
+    int ledWhiteK[2] = {6600, 6600};
+    int ledGamma[2] = {10, 10};
     int zoneGain[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
 
     // Screen and capture
@@ -103,6 +104,7 @@ struct DeviceConfig {
     // WLED output (extension, ddp.h): colours sent over DDP to an ESP32 running WLED instead of the MagicLink
     bool wledEnabled = false;
     std::string wledAddr;                 // IPv4 of the WLED controller (kept when switching back to the MagicLink)
+    std::string wledMac;                  // its MAC (12 lower-case hex): followed by mDNS when DHCP moves it
 
     // IR remote: two learnt codes per action (0 = none)
     int irChangeMode = 0, irChangeMode2 = 0, irChangeSubmode = 0, irChangeSubmode2 = 0, irDisable = 0, irDisable2 = 0;

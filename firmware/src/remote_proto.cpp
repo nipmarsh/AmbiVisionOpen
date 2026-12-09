@@ -296,12 +296,17 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             c.reductionBlue = clampi(e.byLabel('b', c.reductionBlue), 0, 255);
             ch.colors = true;
         } else if (k == "LED_WHITE") {
-            // Extension: white balance of the strip of the output in use, r{} g{} b{} in % (missing: kept)
-            int *w = c.ledWhite[c.wledEnabled ? 1 : 0];
-            w[0] = clampi(e.byLabel('r', w[0]), 0, 100);
-            w[1] = clampi(e.byLabel('g', w[1]), 0, 100);
-            w[2] = clampi(e.byLabel('b', w[2]), 0, 100);
+            // Extension: white balance of the strip of the output in use, as a colour temperature k{K}
+            int &w = c.ledWhiteK[c.wledEnabled ? 1 : 0];
+            w = clampi(e.byLabel('k', w), 2500, 10000);
             ch.colors = true;
+        } else if (k == "LED_GAMMA") {
+            // Extension: gamma ×10 of the strip of the output in use (10 = none, WLED recommends 28)
+            int &g = c.ledGamma[c.wledEnabled ? 1 : 0];
+            g = clampi(e.num(0, g), 10, 30);
+            ch.colors = true;
+        } else if (k == "WLED_SCAN") {
+            ch.wledScan = true;
         } else if (k == "ZONE_GAINS") {
             // Extension: l{r}{g}{b} t{...}{...}{...} r{...} b{...} in %, applied per side
             const char sides[4] = {'l', 't', 'r', 'b'};
@@ -458,8 +463,16 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             else ch.ignored.push_back(k + " (adresse invalide)");
         } else if (k == "WLED") {
             // e{0|1} a{IPv4}: each group optional; an address is required to enable
-            std::string a = c.wledAddr;
-            bool addrOk = true;
+            std::string a = c.wledAddr, mac = c.wledMac;
+            bool addrOk = true, macGiven = false;
+            for (const Group &g : e.groups)
+                if (g.label == 'm') {
+                    macGiven = true;
+                    mac.clear();
+                    for (char ch2 : g.value)
+                        if (std::isxdigit((unsigned char)ch2)) mac += char(std::tolower((unsigned char)ch2));
+                    if (mac.size() != 12) mac.clear();
+                }
             for (const Group &g : e.groups)
                 if (g.label == 'a') {
                     uint32_t ip = 0;
@@ -470,7 +483,10 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             if (!addrOk) ch.ignored.push_back(k + " (IPv4 address expected)");
             else if (en && a.empty()) ch.ignored.push_back(k + " (no address)");
             else {
+                // a new address without m{}: the stored identity belongs to the previous controller
+                if (!macGiven && a != c.wledAddr) mac.clear();
                 c.wledAddr = a;
+                c.wledMac = mac;
                 c.wledEnabled = en;
                 // back to the MagicLink with more LEDs than it can drive: spread its maximum over the sides
                 if (!en && ledTotal(c) > int(MAGICLINK_MAX_LEDS)) {
@@ -514,10 +530,8 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " BRIGHTNESS= l{" << c.cLeftBrightness << "} t{" << c.cTopBrightness << "} r{" << c.cRightBrightness << "} b{" << c.cBottomBrightness << "}\n";
     o << " GAMMAS= r{" << c.gammaRed << "} g{" << c.gammaGreen << "} b{" << c.gammaBlue << "}\n";
     o << " SCALE= r{" << c.reductionRed << "} g{" << c.reductionGreen << "} b{" << c.reductionBlue << "}\n";
-    {
-        const int *w = c.ledWhite[c.wledEnabled ? 1 : 0];
-        o << " LED_WHITE= r{" << w[0] << "} g{" << w[1] << "} b{" << w[2] << "}\n";
-    }
+    o << " LED_WHITE= k{" << c.ledWhiteK[c.wledEnabled ? 1 : 0] << "}\n";
+    o << " LED_GAMMA= {" << c.ledGamma[c.wledEnabled ? 1 : 0] << "}\n";
     o << " ZONE_GAINS=";
     const char sides[4] = {'l', 't', 'r', 'b'};
     for (int s = 0; s < 4; ++s) o << " " << sides[s] << "{" << c.zoneGain[s][0] << "}{" << c.zoneGain[s][1] << "}{" << c.zoneGain[s][2] << "}";
@@ -588,6 +602,15 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " MAGIC_LINK_ADDR= {" << clean(c.magicLinkAddr) << "}" << (rt.magicLinkSearch ? " s{1}" : "") << "\n";
     o << " WLED= e{" << b(c.wledEnabled) << "} a{" << clean(c.wledAddr) << "} o{" << b(rt.wledOnline) << "} n{"
       << std::max(0, rt.wledLeds) << "} v{" << clean(rt.wledVersion) << "}\n";
+    if (rt.wledScanState > 0) {
+        o << " WLED_FOUND= s{" << (rt.wledScanState == 1 ? 1 : 0) << "}";
+        for (const WledFound &f : rt.wledFound) {
+            std::string nm = clean(f.name);
+            for (char &ch2 : nm) if (ch2 == '|') ch2 = ' ';
+            o << " d{" << clean(f.ip) << "|" << nm << "|" << f.leds << "|" << clean(f.mac) << "}";
+        }
+        o << "\n";
+    }
     o << " DEBUG_LOG= {" << b(c.debugLog) << "} a{" << b(rt.debugActive) << "}\n";
     if (rt.syncValid)
         o << " SYNC_STATS= m{" << std::max(0, rt.syncFps) << "}{" << std::max(0, rt.syncFrameMs) << "}{"
@@ -715,8 +738,8 @@ void sanitize(DeviceConfig &c)
     cl(c.reductionRed, 0, 255); cl(c.reductionGreen, 0, 255); cl(c.reductionBlue, 0, 255);
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
-    for (auto &out : c.ledWhite)
-        for (int &v : out) cl(v, 0, 100);
+    for (int &v : c.ledWhiteK) cl(v, 2500, 10000);
+    for (int &v : c.ledGamma) cl(v, 10, 30);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);
     for (Point *pt : {&c.screenTrackA, &c.screenTrackB, &c.screenTrackC, &c.screenTrackD}) {

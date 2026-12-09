@@ -239,11 +239,33 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
 });
 
-test('LED white balance: LED_WHITE= (output in use)', () => {
-  assert.deepEqual(parsePayload('5 LED_WHITE= r{100} g{88} b{72}\n').state.ledWhite, { r: 100, g: 88, b: 72 });
+test('Strip colours: LED_WHITE= k{K} and LED_GAMMA= {×10} (output in use)', () => {
+  const st = parsePayload('5 LED_WHITE= k{5200}\n LED_GAMMA= {28}\n').state;
+  assert.equal(st.ledWhite, 5200);
+  assert.equal(st.ledGamma, 2.8);
   assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {0}\n').state.ledWhite, undefined); // firmware without it
-  assert.equal(build.ledWhite({ r: 100, g: 88.4, b: 72 }), '4 LED_WHITE= r{100} g{88} b{72}\n');
-  assert.equal(build.ledWhite({ r: 130, g: -4, b: 50 }), '4 LED_WHITE= r{100} g{0} b{50}\n');
+  assert.equal(build.ledWhite(5234), '4 LED_WHITE= k{5200}\n'); // steps of 100 K, 2500..10000
+  assert.equal(build.ledWhite(900), '4 LED_WHITE= k{2500}\n');
+  assert.equal(build.ledGamma(2.8), '4 LED_GAMMA= {28}\n');
+  assert.equal(build.ledGamma(0.4), '4 LED_GAMMA= {10}\n');
+});
+
+test('WLED search: WLED_SCAN and WLED_FOUND', () => {
+  assert.equal(build.wledScan(), '4 WLED_SCAN={}\n');
+  assert.deepEqual(parsePayload('5 WLED_FOUND= s{1}\n').state.wledFound, { scanning: true, devices: [] });
+  // line written by the firmware (tests/test_remote.cpp)
+  assert.deepEqual(parsePayload('5 WLED_FOUND= s{0} d{192.168.1.18|Salon TV x|421|a1b2c3d4e5f6} d{192.168.1.40|Bureau|60|112233445566}\n').state.wledFound, {
+    scanning: false,
+    devices: [
+      { ip: '192.168.1.18', name: 'Salon TV x', leds: 421, mac: 'a1b2c3d4e5f6' },
+      { ip: '192.168.1.40', name: 'Bureau', leds: 60, mac: '112233445566' },
+    ],
+  });
+  // picked from the list: the MAC goes with the address (the box follows it when DHCP moves it)
+  assert.equal(build.wled(true, '192.168.1.18', 'a1b2c3d4e5f6'), '4 WLED= e{1} a{192.168.1.18} m{a1b2c3d4e5f6}\n');
+  // a phone's numeric keypad may only have a comma
+  assert.equal(normalizeIPv4('192,168,1,18'), '192.168.1.18');
+  assert.equal(build.wled(true, ' 192,168,1,50 '), '4 WLED= e{1} a{192.168.1.50}\n');
 });
 
 test('WLED output: WLED= line of "5" and sending', () => {

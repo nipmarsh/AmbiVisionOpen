@@ -75,7 +75,31 @@ App::App(const std::string &settingsPath, core::Loop *loop)
         else link_->submit(rgb, n);
         hue_->onLeds(rgb, n);
     });
-    wled_->onInfo([this](const Wled::Info &i) { adoptWledLedCount(i.leds); });
+    wled_->onInfo([this](const Wled::Info &i) {
+        // its MAC identifies it when DHCP gives it another address
+        if (!i.mac.empty() && i.mac != cfg_.wledMac) {
+            cfg_.wledMac = i.mac;
+            saveTimer_.start();
+        }
+        adoptWledLedCount(i.leds);
+    });
+    // Controller silent: search for it by its MAC; found at another address -> followed and saved
+    wled_->onLost([this]() {
+        if (!cfg_.wledEnabled || cfg_.wledMac.empty()) return;
+        logw("WLED: %s does not answer, searching for %s on the network", cfg_.wledAddr.c_str(), cfg_.wledMac.c_str());
+        wled_->scan();
+    });
+    wled_->onScanDone([this](const std::vector<Wled::Found> &found) {
+        if (!cfg_.wledEnabled || cfg_.wledMac.empty()) return;
+        for (const Wled::Found &f : found)
+            if (f.mac == cfg_.wledMac && f.ip != cfg_.wledAddr) {
+                logw("WLED: controller %s moved from %s to %s: address updated", f.mac.c_str(), cfg_.wledAddr.c_str(), f.ip.c_str());
+                cfg_.wledAddr = f.ip;
+                saveTimer_.start();
+                applyConfig();
+                return;
+            }
+    });
     hue_->onPaired([this](const std::string &bridge, const std::string &user) {
         cfg_.hueBridge = bridge;
         cfg_.hueUser = user;
@@ -335,6 +359,8 @@ rp::Runtime App::runtime() const
     rt.wledOnline = wi.online;
     rt.wledLeds = wi.leds;
     rt.wledVersion = wi.version;
+    rt.wledScanState = wled_->scanState();
+    for (const Wled::Found &f : wled_->found()) rt.wledFound.push_back({f.ip, f.name, f.mac, f.leds});
     rt.camFps = int(std::lround(cs.cameraFps));
     rt.camProcMs10 = int(std::lround(cs.procMs * 10));
     rt.camAgeMs = cs.ageMs < 0 ? -1 : int(std::lround(cs.ageMs));
@@ -397,7 +423,8 @@ void App::applyConfig()
     s.luts.side[0] = cfg_.cLeftBrightness; s.luts.side[1] = cfg_.cTopBrightness;
     s.luts.side[2] = cfg_.cRightBrightness; s.luts.side[3] = cfg_.cBottomBrightness;
     s.luts.overall = cfg_.overallBrigthness;
-    for (int i = 0; i < 3; ++i) s.luts.white[i] = cfg_.ledWhite[0][i];
+    s.luts.kelvin = cfg_.ledWhiteK[0];
+    s.luts.stripGamma = cfg_.ledGamma[0];
     s.luts.limit[0] = cfg_.reductionRed; s.luts.limit[1] = cfg_.reductionGreen; s.luts.limit[2] = cfg_.reductionBlue;
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) s.zoneGain[i][c] = cfg_.zoneGain[i][c];
@@ -425,7 +452,9 @@ void App::applyConfig()
     std::vector<int> sig{int(s.layout.left), int(s.layout.top), int(s.layout.right), int(s.layout.bottom), int(s.layout.offset),
                          int(s.layout.halving), s.layout.rgbw, s.luts.overall, s.colorCurve, s.want24bit, s.smoothing, s.wifi};
     sig.reserve(sig.size() + 6 + 16);
-    for (int i = 0; i < 3; ++i) { sig.push_back(s.luts.gamma[i]); sig.push_back(s.luts.limit[i]); sig.push_back(s.luts.white[i]); }
+    for (int i = 0; i < 3; ++i) { sig.push_back(s.luts.gamma[i]); sig.push_back(s.luts.limit[i]); }
+    sig.push_back(s.luts.kelvin);
+    sig.push_back(s.luts.stripGamma);
     for (int i = 0; i < 4; ++i) {
         sig.push_back(s.luts.side[i]);
         for (int c = 0; c < 3; ++c) sig.push_back(s.zoneGain[i][c]);
@@ -442,7 +471,8 @@ void App::applyConfig()
     w.addr = cfg_.wledAddr;
     w.layout = s.layout;
     w.luts = s.luts;
-    for (int i = 0; i < 3; ++i) w.luts.white[i] = cfg_.ledWhite[1][i]; // the WLED strip has its own LEDs
+    w.luts.kelvin = cfg_.ledWhiteK[1]; // the WLED strip has its own LEDs: its own white and gamma
+    w.luts.stripGamma = cfg_.ledGamma[1];
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
     wled_->configure(w);
@@ -941,6 +971,7 @@ void App::handle(const std::string &command, const Reply &reply)
         if (ch.sshPassword) changeSshPassword(ch);
         for (const std::string &k : ch.ignored) logi("setting ignored: %s", k.c_str());
         if (ch.updateCameraView) engine_->requestPhoto(); // photo taken in the background, returned by "9"
+        if (ch.wledScan) wled_->scan();
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
             else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens") engine_->startJob(ch.calibName);

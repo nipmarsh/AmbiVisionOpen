@@ -102,8 +102,8 @@
         <div class="sides" id="sides"></div>
       </div>
       <div class="card" id="whiteCard" hidden>
-        <div class="row-title"><span data-i18n>White balance of the strip</span></div>
-        <p class="hint" data-i18n>Each strip has its own white: lower the channel that dominates (often blue) until a white picture gives a neutral white on the wall. Kept apart for the MagicLink strip and the WLED strip.</p>
+        <div class="row-title"><span data-i18n>Strip colours</span></div>
+        <p class="hint" data-i18n>Each strip has its own white and its own response: set them with white shown on the strip. Kept apart for the MagicLink strip and the WLED strip.</p>
         <div id="whiteSliders"></div>
         <button class="btn wide" id="showWhite" data-i18n>Show white on the strip</button>
       </div>
@@ -219,9 +219,12 @@
         <div class="segmented small" id="stripOut"><button data-v="magiclink">MagicLink</button><button data-v="wled">WLED</button></div>
         <div id="wledBox" hidden>
           <p class="hint" id="wledState"></p>
-          <p class="hint" data-i18n>WLED controller (ESP32) on the same Wi-Fi: the colours go to it over DDP (UDP 4048). Give it a fixed IP address in your router. Its LED count (WLED LED preferences) is adopted and spread over the sides.</p>
+          <p class="hint" data-i18n>WLED controller (ESP32) on the same Wi-Fi: the colours go to it over DDP (UDP 4048). Its LED count (WLED LED preferences) is adopted and spread over the sides. No fixed address needed: if it gets a new one, the box finds it again.</p>
+          <button class="btn primary wide" id="scanWled" data-i18n>Search for WLED controllers</button>
+          <div class="wled-found" id="wledFound"></div>
+          <p class="hint" data-i18n>Or enter its address:</p>
           <label class="field"><span data-i18n>WLED IP address</span><input id="wledAddrIn" autocomplete="off" inputmode="decimal" spellcheck="false" placeholder="192.168.1.50"></label>
-          <button class="btn primary wide" id="sendWled" data-i18n>Use WLED at this address</button>
+          <button class="btn wide" id="sendWled" data-i18n>Use WLED at this address</button>
         </div>
         <div id="mlBox">
         <p class="hint" id="mlAddr"></p>

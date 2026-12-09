@@ -1,11 +1,17 @@
 #include "wled.h"
 #include "ddp.h"
 #include "log.h"
+#include "mdns.h"
+#include <algorithm>
 
 static constexpr int POLL_MS = 10000;
 
-Wled::Wled(core::Loop *loop) : loop_(loop), pollTimer_(loop)
+static constexpr int SCAN_LISTEN_MS = 3000, LOST_POLLS = 3, LOST_RETRY_MS = 120000;
+
+Wled::Wled(core::Loop *loop) : loop_(loop), mcast_(loop), uni_(loop), pollTimer_(loop)
 {
+    mcast_.onRead([this](const char *d, size_t n, const core::Addr &) { readMdns(d, n); });
+    uni_.onRead([this](const char *d, size_t n, const core::Addr &) { readMdns(d, n); });
     pollTimer_.setInterval(POLL_MS);
     pollTimer_.setCallback([this]() { poll(); });
 }
@@ -13,6 +19,9 @@ Wled::Wled(core::Loop *loop) : loop_(loop), pollTimer_(loop)
 Wled::~Wled()
 {
     pollTimer_.stop();
+    ++scanGen_;
+    for (core::Loop::TimerId id : scanTimers_) loop_->cancel(id);
+    for (const auto &h : scanCalls_) core::http::abort(h);
     if (call_) core::http::abort(call_);
 }
 
@@ -40,6 +49,8 @@ void Wled::configure(const Setup &s)
             std::lock_guard<std::mutex> l(mutex_);
             info_ = Info();
         }
+        failures_ = 0;
+        lastLost_ = 0;
         if (call_) core::http::abort(call_);
         call_.reset();
         poll();
@@ -106,14 +117,87 @@ void Wled::poll()
         now.online = ok;
         now.leds = ok ? di.leds : 0;
         now.version = ok ? di.version : std::string();
+        now.mac = ok ? di.mac : std::string();
         Info before;
         {
             std::lock_guard<std::mutex> l(mutex_);
             before = info_;
             info_ = now;
         }
+        failures_ = ok ? 0 : failures_ + 1;
+        // silent for LOST_POLLS polls: App looks for it by its MAC (again every LOST_RETRY_MS while silent)
+        if (!ok && failures_ >= LOST_POLLS && lostCb_ && (lastLost_ == 0 || core::nowMs() - lastLost_ >= LOST_RETRY_MS)) {
+            lastLost_ = core::nowMs();
+            lostCb_();
+        }
+        if (ok) lastLost_ = 0;
         if (ok && !before.online) logi("WLED: %s answers, WLED %s, %d LEDs", addr.c_str(), di.version.c_str(), di.leds);
         if (!ok && before.online) logw("WLED: %s no longer answers (%s)", addr.c_str(), r.error.empty() ? "not WLED" : r.error.c_str());
         if (ok && infoCb_) infoCb_(now);
     });
+}
+
+// --- Search ----------------------------------------------------------------------------------------------
+// Two sockets: one on 5353 in the mDNS group (multicast answers, shared with avahi through SO_REUSEADDR), one on
+// an ephemeral port (RFC 6762 "legacy unicast": the responder answers that port directly).
+void Wled::scan()
+{
+    if (scanState_ == 1) return;
+    scanState_ = 1;
+    const unsigned gen = ++scanGen_;
+    found_.clear();
+    candidates_.clear();
+    if (mcast_.bind(mdns::PORT, true) && !mcast_.joinMulticast(mdns::GROUP)) logw("WLED: mDNS group not joined");
+    uni_.bind(0, false);
+    const std::vector<uint8_t> q = mdns::query("_wled._tcp.local");
+    auto send = [this, q, gen]() {
+        if (gen != scanGen_) return;
+        const core::Addr to{mdns::GROUP, mdns::PORT};
+        if (mcast_.fd() >= 0) mcast_.sendTo(q.data(), q.size(), to);
+        uni_.sendTo(q.data(), q.size(), to);
+    };
+    send();
+    for (core::Loop::TimerId id : scanTimers_) loop_->cancel(id);
+    scanTimers_ = {loop_->after(1000, send), loop_->after(SCAN_LISTEN_MS, [this, gen]() { if (gen == scanGen_) finishScan(); })};
+    logi("WLED: searching for controllers (mDNS _wled._tcp)");
+}
+
+void Wled::readMdns(const char *d, size_t n)
+{
+    if (scanState_ != 1) return;
+    for (const mdns::Service &s : mdns::parse(reinterpret_cast<const uint8_t *>(d), n, "_wled._tcp.local"))
+        if (s.ip && std::find(candidates_.begin(), candidates_.end(), s.ip) == candidates_.end()) candidates_.push_back(s.ip);
+}
+
+// Listening over: each address answering /json/info like a WLED is kept
+void Wled::finishScan()
+{
+    mcast_.close();
+    uni_.close();
+    const unsigned gen = scanGen_;
+    scanCalls_.clear();
+    scanPending_ = int(candidates_.size());
+    auto done = [this]() {
+        scanState_ = 2; // the handles stay in scanCalls_ (one of them is running this): emptied at the next search
+        std::sort(found_.begin(), found_.end(), [](const Found &a, const Found &b) { return a.name < b.name; });
+        logi("WLED: %zu controller(s) found", found_.size());
+        if (scanDoneCb_) scanDoneCb_(found_);
+    };
+    if (candidates_.empty()) {
+        done();
+        return;
+    }
+    for (uint32_t ip : candidates_) {
+        core::http::Request rq;
+        const std::string a = core::Addr{ip, 0}.str();
+        rq.url = "http://" + a + "/json/info";
+        rq.timeoutMs = 3000;
+        rq.maxBytes = 64 * 1024;
+        scanCalls_.push_back(core::http::send(loop_, rq, [this, a, gen, done](const core::http::Response &r) {
+            if (gen != scanGen_) return;
+            ddp::Info di;
+            if (r.ok() && ddp::parseInfo(r.body, di)) found_.push_back(Found{a, di.name, di.mac, di.leds});
+            if (--scanPending_ == 0) done();
+        }));
+    }
 }

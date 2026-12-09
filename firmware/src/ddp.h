@@ -37,7 +37,7 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 // GET /json/info: false if it is not a WLED answer (no leds.count in 1..MAX_LEDS)
 struct Info {
     int leds = 0;
-    std::string version, name;
+    std::string version, name, mac; // mac: 12 lower-case hex ("" if absent)
 };
 bool parseInfo(const std::string &json, Info &out);
 

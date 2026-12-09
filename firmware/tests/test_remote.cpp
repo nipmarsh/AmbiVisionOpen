@@ -108,24 +108,43 @@ int main(int argc, char **argv)
     CHECK(ch.factoryReset);
     ch = rp::apply(parse("AmbiVision4 ZONE_GAINS= l{90}{100}{110} b{100}{95}{80}\n").settings, cfg);
     CHECK_EQ(cfg.zoneGain[0][2], 110); CHECK_EQ(cfg.zoneGain[3][1], 95); CHECK_EQ(cfg.zoneGain[1][0], 100);
-    // LED_WHITE= r{} g{} b{} (%, 0..100): white balance of the strip of the output in use (MagicLink or WLED,
-    // kept apart: each strip has its own LEDs)
+    // LED_WHITE= k{2500..10000} (white balance as a colour temperature) and LED_GAMMA= {10..30} (gamma ×10):
+    // both for the strip of the output in use (MagicLink or WLED, kept apart: each strip has its own LEDs)
     {
         DeviceConfig w;
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{100}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 LED_WHITE= r{100} g{88} b{72}\n").settings, w);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {10}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{5200}\n LED_GAMMA= {22}\n").settings, w);
         CHECK(ch.colors); CHECK(ch.ignored.empty());
-        CHECK_EQ(w.ledWhite[0][1], 88); CHECK_EQ(w.ledWhite[0][2], 72); CHECK_EQ(w.ledWhite[1][2], 100);
+        CHECK_EQ(w.ledWhiteK[0], 5200); CHECK_EQ(w.ledGamma[0], 22); CHECK_EQ(w.ledWhiteK[1], 6600); CHECK_EQ(w.ledGamma[1], 10);
         w.wledEnabled = true; w.wledAddr = "192.168.1.18";
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{100}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 LED_WHITE= b{60}\n").settings, w); // missing channels kept
-        CHECK_EQ(w.ledWhite[1][2], 60); CHECK_EQ(w.ledWhite[1][0], 100); CHECK_EQ(w.ledWhite[0][2], 72);
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= r{100} g{100} b{60}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 LED_WHITE= r{150} g{-5}\n").settings, w); // clamped to 0..100
-        CHECK_EQ(w.ledWhite[1][0], 100); CHECK_EQ(w.ledWhite[1][1], 0);
-        w.ledWhite[0][0] = 300;
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {10}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{4800}\n LED_GAMMA= {28}\n").settings, w);
+        CHECK_EQ(w.ledWhiteK[1], 4800); CHECK_EQ(w.ledGamma[1], 28); CHECK_EQ(w.ledWhiteK[0], 5200);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{4800}\n LED_GAMMA= {28}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{900}\n LED_GAMMA= {99}\n").settings, w); // clamped
+        CHECK_EQ(w.ledWhiteK[1], 2500); CHECK_EQ(w.ledGamma[1], 30);
+        w.ledWhiteK[0] = 50000; w.ledGamma[0] = 0;
         rp::sanitize(w);
-        CHECK_EQ(w.ledWhite[0][0], 100);
+        CHECK_EQ(w.ledWhiteK[0], 10000); CHECK_EQ(w.ledGamma[0], 10);
+    }
+    // WLED_SCAN={}: mDNS search for WLED controllers (outside any(): nothing to save); results in "5"
+    {
+        DeviceConfig z;
+        ch = rp::apply(parse("AmbiVision4 WLED_SCAN={}\n").settings, z);
+        CHECK(ch.wledScan); CHECK(!ch.any()); CHECK(ch.ignored.empty());
+        Runtime rt;
+        CHECK(settingsFrame(z, rt).find("WLED_FOUND") == std::string::npos); // no search yet
+        rt.wledScanState = 1;
+        CHECK(settingsFrame(z, rt).find(" WLED_FOUND= s{1}\n") != std::string::npos);
+        rt.wledScanState = 2;
+        rt.wledFound.push_back({"192.168.1.18", "Salon {TV}|x", "a1b2c3d4e5f6", 421});
+        rt.wledFound.push_back({"192.168.1.40", "Bureau", "112233445566", 60});
+        CHECK(settingsFrame(z, rt).find(" WLED_FOUND= s{0} d{192.168.1.18|Salon TV x|421|a1b2c3d4e5f6} d{192.168.1.40|Bureau|60|112233445566}\n") != std::string::npos);
+        // WLED= ... m{mac}: the controller's identity, to follow it when DHCP gives it a new address
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1} a{192.168.1.18} m{A1:B2:C3:D4:E5:F6}\n").settings, z);
+        CHECK(z.wledEnabled); CHECK(z.wledMac == "a1b2c3d4e5f6");
+        ch = rp::apply(parse("AmbiVision4 WLED= e{1} a{192.168.1.40}\n").settings, z); // new address, no m{}: identity forgotten
+        CHECK(z.wledMac.empty());
     }
     ch = rp::apply(parse("AmbiVision4 BEZIER_CURVE_RED= F{1} S{2}\n").settings, cfg);
     CHECK_EQ(ch.ignored.size(), size_t(1));

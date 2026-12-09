@@ -35,3 +35,4 @@ CLAUDE.local.md
 firmware/tests/test_seal
 firmware/tests/test_bt_finder
 firmware/tests/test_ddp
+firmware/tests/test_mdns

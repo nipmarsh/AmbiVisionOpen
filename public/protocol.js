@@ -122,11 +122,10 @@ export const build = {
   // 1280×720 capture (16:9 band of the field at double resolution) or 640×480
   cameraHd: (on) => settings(` CAMERA_HD={${b(on)}}\n`),
   // Per-side LED output gains, in % (100 = neutral): { l:[r,g,b], t, r, b }
-  // White balance of the strip in use (MagicLink or WLED, stored apart by the box), % per channel 0..100
-  ledWhite: ({ r: R, g: G, b: B }) => {
-    const p = (v) => Math.max(0, Math.min(100, Math.round(v)));
-    return settings(` LED_WHITE= r{${p(R)}} g{${p(G)}} b{${p(B)}}\n`);
-  },
+  // Strip in use (MagicLink or WLED, stored apart by the box): white balance as a colour temperature
+  // (K, 2500..10000 by 100, 6600 = neutral) and gamma (1.0..3.0, sent ×10; WLED recommends 2.8)
+  ledWhite: (k) => settings(` LED_WHITE= k{${Math.max(2500, Math.min(10000, Math.round(k / 100) * 100))}}\n`),
+  ledGamma: (g) => settings(` LED_GAMMA= {${Math.max(10, Math.min(30, Math.round(g * 10)))}}\n`),
   zoneGains: (z) => settings(` ZONE_GAINS=${['l', 't', 'r', 'b'].map((s) => ` ${s}{${r(z[s][0])}}{${r(z[s][1])}}{${r(z[s][2])}}`).join('')}\n`),
   // Lens (lens.js, division model): k{1000 + k·1000} (k ∈ [−1, 0.3]), optical centre in tenths of a
   // logical pixel x{cx·10} y{cy·10}; a plain number sends only k (centre unchanged)
@@ -211,12 +210,16 @@ export const build = {
   },
   // WLED output (ESP32 running WLED, DDP over Wi-Fi) instead of the MagicLink. wled(false) switches back to
   // the MagicLink and keeps the address on the device.
-  wled: (enabled, addr) => {
+  // `mac` (from the search) identifies the controller: the box follows it when DHCP gives it another address.
+  wled: (enabled, addr, mac) => {
     if (!enabled) return settings(' WLED= e{0}\n');
     const a = normalizeIPv4(addr);
     if (!a) throw new Error('Invalid IP address (expected: 192.168.1.50)');
-    return settings(` WLED= e{1} a{${a}}\n`);
+    const m = /^[0-9a-f]{12}$/i.test(mac ?? '') ? ` m{${mac.toLowerCase()}}` : '';
+    return settings(` WLED= e{1} a{${a}}${m}\n`);
   },
+  // mDNS search for WLED controllers by the box; results in WLED_FOUND
+  wledScan: () => settings(' WLED_SCAN={}\n'),
   factoryReset: () => settings(' SET_DEFAULT\n'),
   sendDumpFiles: () => settings(' SEND_DUMP_FILES={}\n'),
   debugOutputsOn: () => settings(' DEBUG_OUTPUTS_ON_NOW\n'),
@@ -282,7 +285,7 @@ export function normalizeBtAddr(s) {
 
 /** Strict IPv4 "a.b.c.d" (spaces around ignored) -> the address; null if invalid. */
 export function normalizeIPv4(s) {
-  const t = String(s ?? '').trim();
+  const t = String(s ?? '').trim().replace(/,/g, '.'); // phone numeric keypads may only offer a comma
   const m = t.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   return m && m.slice(1).every((n) => +n <= 255) ? t : null;
 }
@@ -379,7 +382,18 @@ export function parsePayload(text) {
   // Box-driven calibration: prompt when it waits for the user, last log lines
   { const l = lineOf(text, 'CALIBRATION_ASK='); if (l != null) state.calibrationAsk = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   { const l = lineOf(text, 'CALIBRATION_LOG='); if (l != null) state.calibrationLog = ((l.match(/\{([^}]*)\}/) || [])[1] || '').split('|').filter(Boolean); }
-  { const l = lineOf(text, 'LED_WHITE='); if (l != null) { const g = (k) => +((l.match(new RegExp(`\\b${k}\\{(\\d+)\\}`)) || [])[1] ?? 100); state.ledWhite = { r: g('r'), g: g('g'), b: g('b') }; } }
+  { const l = lineOf(text, 'LED_WHITE='); const k = l?.match(/\bk\{(\d+)\}/); if (k) state.ledWhite = +k[1]; }
+  get('LED_GAMMA=', (n) => { if (n.length) state.ledGamma = n[0] / 10; });
+  {
+    const l = lineOf(text, 'WLED_FOUND=');
+    if (l != null) {
+      const devices = [...l.matchAll(/\bd\{([^}]*)\}/g)].map((m) => {
+        const [ip, name, leds, mac] = m[1].split('|');
+        return { ip, name, leds: +leds || 0, mac: mac || '' };
+      });
+      state.wledFound = { scanning: /\bs\{1\}/.test(l), devices };
+    }
+  }
   get('ZONE_GAINS=', (n) => { if (n.length >= 12) state.zoneGains = { l: n.slice(0, 3), t: n.slice(3, 6), r: n.slice(6, 9), b: n.slice(9, 12) }; });
   get('TRACKING_POINTS', (n) => {
     if (n.length >= 9) {

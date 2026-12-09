@@ -406,18 +406,23 @@ a WS281x strip needs 30 µs per LED).
    that the whole strip lights up in the right colours (red shows red).
 3. **Config → Sync Interfaces → Realtime**: *Receive UDP realtime* on, *Use main segment only* off,
    *Force max brightness* on (the box's brightness setting then rules), *Disable realtime gamma correction*
-   left on (the box applies its own gammas). Save.
+   left on (WLED's own *Use gamma correction* does not apply to the box's colours: the gamma is set in the
+   remote, see below). Save.
 4. Switch WLED **off** on its main page, and untick *Turn LEDs on after power up* (LED Preferences): the box's
    colours still show (WLED's realtime mode works while it is off), and if the box stops sending, the strip
    goes dark after ~2.5 s instead of showing WLED's own effect.
-5. Give the controller a **fixed IP address** (address reservation in your router, or *Config → Wi-Fi*).
+No fixed IP address is needed: the controller can stay on DHCP.
 
-**In the remote:** *Settings → LED strip output → WLED*, enter the controller's IP address, *Use WLED at this
-address*. The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
+**In the remote:** *Settings → LED strip output → WLED*, *Search for WLED controllers* (the box looks for them
+on its network by mDNS), then tap yours. The box remembers it by its MAC address: if your router later gives it
+another address, the box finds it again by itself within a minute. Entering the address by hand still works
+(a comma typed on a phone keypad counts as a dot). The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
-type is not used with WLED: the colour order is set in WLED). WS2815 whites tend to look blue: in the **LED**
-tab, *White balance of the strip* shows white on the strip and lowers blue (or green) until it looks
-neutral. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
+type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *Strip colours*: *Show
+white on the strip*, then lower the **colour temperature** until the white looks neutral (WS2815 whites tend
+to look blue: around 5000 K; 6600 K changes nothing), and set the **gamma correction** (WLED recommends 2.8
+for these strips: truer, more saturated colours, darker dark scenes; 1.0 = none). Both are kept apart for
+the MagicLink strip and the WLED strip. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 
 ## 9. Updates, SSH, factory reset
@@ -470,7 +475,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | The remote does not find the box | same network? Try `AMBI_IP=<IP>`; find the IP in your router's client list (host name `ambivision`) |
 | No `ambivisionpro` network | wait 90 s after boot; if a network is saved, it closes after 10 min: power-cycle the box |
 | Red front LED | something is missing (camera, MagicLink…): look at *Console & log*, or SSH + `sudo ambi-hwcheck.sh` |
-| LEDs stay off with WLED | *Settings → LED strip output* says whether WLED answers; WLED's *Receive UDP realtime* must be on; same Wi-Fi; fixed IP unchanged |
+| LEDs stay off with WLED | *Settings → LED strip output* says whether WLED answers; WLED's *Receive UDP realtime* must be on; same Wi-Fi; *Search for WLED controllers* again if it is not listed |
 | LEDs stay off | Bluetooth link to the MagicLink (MagicLink powered? in range?); mode not *Off*; brightness above 0; standby after a still picture is normal |
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |
 | LEDs do not match the screen sides | screen corners and orientation (step 1), strip start and direction |

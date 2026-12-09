@@ -113,8 +113,12 @@ struct LutParams {
     int side[4] = {50, 50, 50, 50};    // brightness per side left, top, right, bottom (50 = neutral)
     int overall = 100;                 // OVERALL_BRIGHTNESS in %
     int limit[3] = {255, 255, 255};    // SCALE r g b (ceiling per channel)
-    int white[3] = {100, 100, 100};    // LED_WHITE r g b in % (white balance of the strip; gain, not ceiling)
+    int kelvin = 6600;                 // LED_WHITE k{}: white balance of the strip (6600 = neutral)
+    int stripGamma = 10;               // LED_GAMMA ×10: gamma of the strip, multiplies the GAMMAS exponent
 };
+// WLED's colorKtoRGB (Tanner Helland's fit of the black-body colour), R, G, B 0..255. buildLuts scales each
+// channel by kelvinRgb(k) / kelvinRgb(6600) (capped at 1), so 6600 K changes nothing.
+void kelvinRgb(int kelvin, int rgb[3]);
 // color24bit && firmware >= 5: 8-bit values; otherwise 5-bit values (shifted by 3).
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw);
 // Extension: gain per side and per channel (%) applied to the tables; rounded, clamped to [0, maxv]

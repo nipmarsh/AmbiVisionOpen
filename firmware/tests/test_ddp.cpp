@@ -103,6 +103,9 @@ int main()
         ddp::Info i;
         CHECK(ddp::parseInfo(R"({"ver":"0.15.3","vid":2508020,"leds":{"count":415,"pwr":1200,"maxpwr":8000},"name":"WLED","brand":"WLED"})", i));
         CHECK(i.leds == 415 && i.version == "0.15.3" && i.name == "WLED");
+        CHECK(i.mac.empty());
+        CHECK(ddp::parseInfo(R"({"ver":"0.15.4","leds":{"count":421},"name":"Salon","mac":"A1B2C3D4E5F6"})", i));
+        CHECK(i.mac == "a1b2c3d4e5f6");
         CHECK(!ddp::parseInfo(R"({"ver":"0.15.3"})", i));      // no LED count
         CHECK(!ddp::parseInfo("<html>not WLED</html>", i));
         CHECK(!ddp::parseInfo(R"({"leds":{"count":-3},"ver":"x"})", i));

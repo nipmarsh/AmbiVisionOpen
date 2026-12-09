@@ -485,15 +485,20 @@ for (const w of WALL_COLORS) {
   }));
 }
 
-// White balance of the strip (LED_WHITE, firmware with it only): one gain per channel, by eye, on a white strip
-const whiteSliders = {};
-for (const [k, label] of [['r', t('Red')], ['g', t('Green')], ['b', t('Blue')]]) {
-  whiteSliders[k] = slider({
-    key: `white-${k}`, label, min: 40, max: 100, fmt: (v) => `${v} %`,
-    onChange: (v) => { S.ledWhite = { ...S.ledWhite, [k]: v }; cmd('ledWhite', S.ledWhite); },
-  });
-  $('#whiteSliders').append(whiteSliders[k].el);
-}
+// Strip colours (LED_WHITE / LED_GAMMA, firmware with them only), set by eye on a white strip
+const whiteSlider = slider({
+  key: 'white-k', label: t('White balance (colour temperature)'), min: 2500, max: 10000, step: 100, fmt: (v) => `${v} K`,
+  ends: [t('− warmer (less blue)'), t('colder +')],
+  hint: t('6600 K changes nothing. A strip whose white looks blue: lower it (around 5000 K).'),
+  onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
+});
+const gammaSlider = slider({
+  key: 'led-gamma', label: t('Gamma correction'), min: 1, max: 3, step: 0.1, fmt: (v) => v.toFixed(1),
+  ends: [t('− paler'), t('deeper colours +')],
+  hint: t('1.0 = none. WLED recommends 2.8 for its strips: truer, more saturated colours; dark scenes get darker (see Profile → Brighten dark scenes).'),
+  onChange: (v) => { S.ledGamma = v; cmd('ledGamma', v); },
+});
+$('#whiteSliders').append(whiteSlider.el, gammaSlider.el);
 // "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
 let whiteShow = null; // state saved while the strip shows white
 $('#showWhite').addEventListener('click', async () => {
@@ -517,8 +522,9 @@ $('#showWhite').addEventListener('click', async () => {
   renderHome();
 });
 function renderWhite() {
-  $('#whiteCard').hidden = !S.ledWhite;
-  if (S.ledWhite) for (const k of Object.keys(whiteSliders)) whiteSliders[k].set(S.ledWhite[k]);
+  $('#whiteCard').hidden = S.ledWhite == null;
+  whiteSlider.set(S.ledWhite);
+  gammaSlider.set(S.ledGamma);
   $('#showWhite').textContent = whiteShow ? t('Stop showing white (back to the previous mode)') : t('Show white on the strip');
   $('#showWhite').classList.toggle('primary', !!whiteShow);
 }
@@ -1561,10 +1567,10 @@ const setStripOut = segmented($('#stripOut'), async (v) => {
   if (S.wled.enabled) await setWled(false);
   renderWled();
 });
-async function setWled(on, addr) {
+async function setWled(on, addr, mac) {
   const j = job(on ? t('Switching the strip output to WLED {a}…', { a: addr }) : t('Switching the strip output to the MagicLink…'));
   let r;
-  try { r = await cmd('wled', on, addr); } catch (e) { return j.end(e.message); }
+  try { r = await cmd('wled', on, addr, mac); } catch (e) { return j.end(e.message); }
   if (!confirmed(r)) return j.end();
   const seen = await readState() && !!S.wled?.enabled === on && (!on || S.wled.addr === addr);
   stripPick = null;
@@ -1572,6 +1578,30 @@ async function setWled(on, addr) {
   if (!seen) return j.end(t('The device did not report the new output: check it in a moment'));
   j.end(on ? t('WLED output in use: {a}', { a: addr }) : t('MagicLink output in use'));
 }
+// Search by the box (mDNS): the list stays until the next search; a tap uses that controller (with its MAC)
+let wledScanAsked = false;
+function renderWledFound() {
+  const f = S.wledFound; const box = $('#wledFound');
+  $('#scanWled').disabled = !!f?.scanning;
+  if (!f || f.scanning || !wledScanAsked) { box.replaceChildren(); return; }
+  box.replaceChildren(...(f.devices.length ? f.devices.map((d) => h('button', {
+    class: `btn wide${S.wled?.enabled && S.wled.addr === d.ip ? ' active' : ''}`,
+    onclick: () => setWled(true, d.ip, d.mac),
+  }, `${d.name || 'WLED'} · ${d.ip} · ${t('{n} LEDs', { n: d.leds })}`)) : [h('p', { class: 'hint' }, t('No WLED controller found: is it on and on the same Wi-Fi as the box? You can also enter its address.'))]));
+}
+$('#scanWled').addEventListener('click', async () => {
+  const j = job(t('Searching for WLED controllers…'));
+  const r = await cmd('wledScan');
+  if (!confirmed(r)) return j.end();
+  wledScanAsked = true;
+  // the search takes 3 s of listening plus up to 3 s of checks: state read until it is over (15 s at most)
+  const until = Date.now() + 15000;
+  do { await sleep(1500); await readState(); } while (S.wledFound?.scanning !== false && Date.now() < until);
+  renderWledFound();
+  if (S.wledFound?.scanning !== false) return j.end(t('The search did not finish: try again'));
+  const n = S.wledFound.devices.length;
+  j.end(n ? t('{n} WLED controller(s) found: tap one to use it', { n }) : t('No WLED controller found'));
+});
 $('#sendWled').addEventListener('click', () => {
   const a = normalizeIPv4($('#wledAddrIn').value);
   if (!a) return toast(t('Invalid IP address (expected: 192.168.1.50)'));
@@ -1698,6 +1728,7 @@ function renderSettings() {
   renderSync();
   renderMagicLink();
   renderWled();
+  renderWledFound();
   pingLocal.set(S.networkOptions.pingLocally);
   pingNet.set(S.networkOptions.pingInternet);
   autoUpd.set(S.updateAutomatically);

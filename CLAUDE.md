@@ -35,7 +35,7 @@ sh tools/build-firmware.sh clean all         # make targets are passed through
 
 sh tools/make-armbian-sd.sh [emmc]           # SD image, or eMMC installer image (~/.ambi-armbian/)
 sh tools/test-emmc-installer.sh              # installer against a fake eMMC and fake LEDs (Docker)
-sh tools/smoke-wled.sh [leds]                # WLED output end to end: firmware in emulated armhf + fake WLED
+sh tools/smoke-wled.sh [leds] [follow]       # WLED output end to end: firmware in emulated armhf + fake WLED (follow: mDNS)
 sudo sh tools/write-sd.sh <disk> [sd|emmc|file.img.xz]
 sh tools/bump-build.sh                       # BUILD + 1 in firmware/src/updater.h, committed
 sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo); refuses a released build
@@ -116,7 +116,7 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 
 **Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
 `remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit`,
-`hue_state`, `seal` and `ddp`. Keep new algorithms in this form whenever possible.
+`hue_state`, `seal`, `ddp` and `mdns`. Keep new algorithms in this form whenever possible.
 
 **Threads and ownership**:
 - `App` (`app.cpp`): main `core::Loop`, the 45457 server, and the glue between the modules (MagicLink,
@@ -139,7 +139,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 - `Wled` (`wled.cpp`, packets in the pure `ddp.cpp`) is the alternative output (`WLED= e{1} a{ip}`): DDP over
   UDP 4048 to an ESP32 running WLED, sent straight from the capture thread with the MagicLink's side tables
   (no output curve, colour order or escaping). While it is enabled the MagicLink is held closed. LED ceiling:
-  511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). `sh tools/smoke-wled.sh` runs it end to end.
+  511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). Controllers are found by mDNS (pure `mdns.cpp`,
+  `WLED_SCAN`) and followed by their MAC when DHCP moves them. `sh tools/smoke-wled.sh` runs it end to end.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.

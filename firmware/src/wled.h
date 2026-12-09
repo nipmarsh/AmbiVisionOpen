@@ -33,7 +33,11 @@ public:
     struct Info {
         bool online = false;
         int leds = 0;
-        std::string version;
+        std::string version, mac;
+    };
+    struct Found {
+        std::string ip, name, mac;
+        int leds = 0;
     };
 
     explicit Wled(core::Loop *loop);
@@ -46,6 +50,16 @@ public:
     double fps() const;              // frames sent per second over the last ~30 s period
     // /json/info answered with a LED count (main thread): App adopts it like the MagicLink's
     void onInfo(std::function<void(const Info &)> f) { infoCb_ = std::move(f); }
+
+    // Search (main thread): mDNS query for "_wled._tcp" (sent twice, answers for 3 s), then GET /json/info of
+    // each address found; only real WLED answers are kept. state: 0 never run, 1 running, 2 done.
+    void scan();
+    int scanState() const { return scanState_; }
+    const std::vector<Found> &found() const { return found_; }
+    void onScanDone(std::function<void(const std::vector<Found> &)> f) { scanDoneCb_ = std::move(f); }
+    // The controller stopped answering (3 polls in a row, then every 2 min while it stays silent): App
+    // searches for it by its MAC (DHCP may have given it another address)
+    void onLost(std::function<void()> f) { lostCb_ = std::move(f); }
 
 private:
     void poll();
@@ -65,6 +79,20 @@ private:
     int errors_ = 0;
     Info info_;
     // main thread
+    void readMdns(const char *d, size_t n);
+    void finishScan();
+    core::UdpSocket mcast_, uni_;
+    int scanState_ = 0;
+    std::vector<uint32_t> candidates_;
+    std::vector<Found> found_;
+    std::vector<core::http::Handle> scanCalls_;
+    std::vector<core::Loop::TimerId> scanTimers_;
+    int scanPending_ = 0;
+    unsigned scanGen_ = 0;
+    std::function<void(const std::vector<Found> &)> scanDoneCb_;
+    std::function<void()> lostCb_;
+    int failures_ = 0;
+    int64_t lastLost_ = 0;
     std::string addr_;
     core::Timer pollTimer_;
     core::http::Handle call_;

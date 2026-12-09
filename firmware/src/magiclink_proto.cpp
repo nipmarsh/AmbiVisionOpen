@@ -254,8 +254,30 @@ void SideLuts::identity()
             for (int i = 0; i < 256; ++i) lut[s][c][i] = uint8_t(i);
 }
 
+void kelvinRgb(int kelvin, int rgb[3])
+{
+    const float t = float(kelvin) / 100.0f;
+    float r, g, b;
+    if (t <= 66.0f) {
+        r = 255;
+        g = std::round(99.4708025861f * std::log(t) - 161.1195681661f);
+        b = t <= 19.0f ? 0 : std::round(138.5177312231f * std::log(t - 10.0f) - 305.0447927307f);
+    } else {
+        r = std::round(329.698727446f * std::pow(t - 60.0f, -0.1332047592f));
+        g = std::round(288.1221695283f * std::pow(t - 60.0f, -0.0755148492f));
+        b = 255;
+    }
+    rgb[0] = std::max(0, std::min(255, int(r)));
+    rgb[1] = std::max(0, std::min(255, int(g)));
+    rgb[2] = std::max(0, std::min(255, int(b)));
+}
+
 void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmware, bool rgbw)
 {
+    int wk[3], w0[3];
+    kelvinRgb(p.kelvin, wk);
+    kelvinRgb(6600, w0);
+    const double sg = std::max(1, std::min(30, p.stripGamma)) / 10.0;
     int lim[3] = {p.limit[0], p.limit[1], p.limit[2]};
     // Old controllers (fw < 4): white balance of the RGB strip applied here
     if (firmware < 4 && !rgbw) {
@@ -266,9 +288,9 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
     for (int s = 0; s < 4; ++s) {
         const float k = (float(p.side[s]) / 50.f) * (float(p.overall) / 100.f);
         for (int c = 0; c < 3; ++c) {
-            const float kc = k * float(std::max(0, std::min(100, p.white[c]))) / 100.f;
+            const float kc = k * std::min(1.f, float(wk[c]) / float(w0[c]));
             for (int i = 0; i < 256; ++i) {
-                const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0) * 255.0);
+                const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0 * sg) * 255.0);
                 int v = std::min(255, int(float(g) * kc));
                 v = std::min(v, std::max(0, std::min(255, lim[c])));
                 out.lut[s][c][i] = uint8_t(eightBits ? v : v >> 3);

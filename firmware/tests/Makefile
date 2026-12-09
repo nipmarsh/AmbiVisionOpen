@@ -3,7 +3,7 @@ CXX ?= c++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
 SRC := ../src
 
-all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp
+all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp test_mdns
 	./test_effects
 	./test_magiclink
 	./test_remote
@@ -17,6 +17,7 @@ all: test_effects test_magiclink test_remote test_audio test_calib test_activity
 	./test_seal
 	./test_bt_finder
 	./test_ddp
+	./test_mdns
 
 test_magiclink: test_magiclink.cpp $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/curves_tables.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_magiclink.cpp $(SRC)/magiclink_proto.cpp
@@ -57,8 +58,11 @@ test_seal: test_seal.cpp $(SRC)/seal.cpp $(SRC)/seal.h $(SRC)/core/sha256.cpp ch
 test_ddp: test_ddp.cpp $(SRC)/ddp.cpp $(SRC)/ddp.h $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/core/json.cpp check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_ddp.cpp $(SRC)/ddp.cpp $(SRC)/magiclink_proto.cpp $(SRC)/core/json.cpp
 
+test_mdns: test_mdns.cpp $(SRC)/mdns.cpp $(SRC)/mdns.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_mdns.cpp $(SRC)/mdns.cpp
+
 clean:
-	rm -f test_ddp test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_effects test_bt_finder
+	rm -f test_ddp test_mdns test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_effects test_bt_finder
 
 .PHONY: all clean
 

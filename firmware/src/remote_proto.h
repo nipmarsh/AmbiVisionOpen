@@ -99,6 +99,7 @@ struct Changes {
     bool sshPassword = false;               // outside any(): nothing to save
     std::string sshPasswordValue;           // new
     std::string sshPasswordOld;             // old (empty if none)
+    bool wledScan = false;                  // WLED_SCAN={} received (outside any(): nothing to save)
     bool calibrate = false;                 // CALIBRATE= received (outside any(): nothing to save)
     std::string calibName;                  // camera | cancel | undo | exposure | screen | lens | continue | hold | release
     std::vector<std::string> ignored;      // unknown keys (logged)
@@ -148,6 +149,11 @@ inline BootState bootSucceeded() { return BootState{}; }
 inline BootState bootCleanExit(const BootState &s) { BootState o = s; o.pending = false; return o; }
 
 // Runtime state added to the answer
+struct WledFound {
+    std::string ip, name, mac;
+    int leds = 0;
+};
+
 struct Runtime {
     int linkQuality = 0;
     std::string networkName;
@@ -171,6 +177,9 @@ struct Runtime {
     int syncFps = 0, syncFrameMs = 0, syncAgeMs = 0, syncPacketPause = 0;
     // WLED output: "WLED= e{enabled} a{IPv4} o{answers /json/info} n{its LED count} v{its version}"
     bool wledOnline = false;
+    // WLED search (WLED_SCAN): 0 never run, 1 running, 2 done -> "WLED_FOUND= s{running} d{ip|name|leds|mac}..."
+    int wledScanState = 0;
+    std::vector<WledFound> wledFound;
     int wledLeds = 0;
     std::string wledVersion;
     // Capture (Engine::captureStats): "c{camera fps}{processing ms ×10}{picture age ms, 0 = unknown}{output frames/s}"

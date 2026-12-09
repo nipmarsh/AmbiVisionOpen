@@ -1,6 +1,7 @@
 #include "ddp.h"
 #include "core/json.h"
 #include <algorithm>
+#include <cctype>
 
 namespace ddp {
 
@@ -56,6 +57,10 @@ bool parseInfo(const std::string &json, Info &out)
     out.leds = int(n);
     out.version = j["ver"].toString();
     out.name = j["name"].toString();
+    out.mac.clear();
+    for (char c : j["mac"].toString())
+        if (std::isxdigit((unsigned char)c)) out.mac += char(std::tolower((unsigned char)c));
+    if (out.mac.size() != 12) out.mac.clear();
     return true;
 }
 
