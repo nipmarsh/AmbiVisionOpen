@@ -156,7 +156,7 @@ int main()
                 for (int i = 0; i < 256; ++i)
                     worst = std::max(worst, std::fabs(fl.at(s, c, float(i)) - float(cv[c][l8.lut[s][c][i]])));
         CHECK(worst <= 1.5f);
-        // dark ramp on 8 LEDs: light 5 -> 6.3 levels slowly; each LED moves up once, one or a few at a time
+        // dark ramp on 8 LEDs (pattern of 16): light 5 -> 6.3 levels slowly; each LED moves up once, one or a few at a time
         ml::StripLayout s8;
         s8.left = 8;
         int z1[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};

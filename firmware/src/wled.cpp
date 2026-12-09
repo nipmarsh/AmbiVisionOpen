@@ -3,6 +3,8 @@
 #include "log.h"
 #include "mdns.h"
 #include <algorithm>
+#include <cstdio>
+#include <sys/stat.h>
 
 static constexpr int POLL_MS = 10000;
 
@@ -68,11 +70,40 @@ void Wled::configure(const Setup &s)
     }
 }
 
+// Debug (detailed log on, and /tmp/ambi-fine-dump created): the fine values and the tables go to that file,
+// 1200 frames at most, to replay the output offline (replayed offline). Removing the file starts a new dump.
+void Wled::dumpFine(const uint16_t *fine, size_t n)
+{
+    static const char *path = "/tmp/ambi-fine-dump";
+    if (!ambilog::debug()) return;
+    struct stat stt;
+    if (::stat(path, &stt) != 0) { dumpFrames_ = 0; return; }
+    if (dumpFrames_ >= 1200) return;
+    FILE *f = std::fopen(path, dumpFrames_ ? "ab" : "wb");
+    if (!f) return;
+    if (!dumpFrames_) {
+        const uint32_t hdr[6] = {0x46494e45u, uint32_t(layout_.left), uint32_t(layout_.top), uint32_t(layout_.right),
+                                 uint32_t(layout_.bottom), uint32_t(layout_.offset)};
+        std::fwrite(hdr, sizeof hdr, 1, f);
+        std::fwrite(&fine_, sizeof fine_, 1, f);
+    }
+    const int64_t t = core::nowMs();
+    const uint32_t len = uint32_t(n);
+    std::fwrite(&t, sizeof t, 1, f);
+    std::fwrite(&len, sizeof len, 1, f);
+    std::fwrite(fine, sizeof(uint16_t), n, f);
+    std::fclose(f);
+    ++dumpFrames_;
+}
+
 void Wled::submit(const uint8_t *rgb, size_t n, const uint16_t *fine)
 {
     if (!enabled_) return;
     std::lock_guard<std::mutex> l(mutex_);
-    if (fine) ddp::mapStripFine(layout_, fine_, fine, n, held_, mapped_);
+    if (fine) {
+        ddp::mapStripFine(layout_, fine_, fine, n, held_, mapped_);
+        dumpFine(fine, n);
+    }
     else {
         ddp::mapStrip(layout_, luts_, rgb, n, mapped_);
         held_.assign(mapped_.begin(), mapped_.end()); // the fine path resumes from what is shown

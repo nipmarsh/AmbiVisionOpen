@@ -73,6 +73,8 @@ private:
     ml::SideLuts luts_;
     ml::FineLuts fine_;
     std::vector<uint8_t> held_; // last values sent by the fine path
+    int dumpFrames_ = 0;
+    void dumpFine(const uint16_t *fine, size_t n);
     ml::Bytes mapped_;
     std::vector<ml::Bytes> packets_;
     uint8_t seq_ = 0;
