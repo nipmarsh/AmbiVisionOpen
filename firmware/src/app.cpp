@@ -190,6 +190,7 @@ bool App::start(uint16_t port)
     ir_->start();
     ledTimer_.start();
     sys::setLed("green_led", true);
+    sys::enableNtp(); // network time (systemd-timesyncd); older builds switched it off when the remote set the time
     // Unconfigured device: no saved Wi-Fi, or not connected 90 s after boot -> access point "ambivisionpro"
     // for 10 min (time to enter the Wi-Fi), then normal reconnection
     // (no saved network at all, e.g. after a factory reset: right away, there is nothing to wait for)
@@ -426,8 +427,11 @@ void App::applyConfig()
     s.luts.kelvin = cfg_.ledWhiteK[0];
     s.luts.stripGamma = cfg_.ledGamma[0];
     s.luts.limit[0] = cfg_.reductionRed; s.luts.limit[1] = cfg_.reductionGreen; s.luts.limit[2] = cfg_.reductionBlue;
+    // ZONE_GAINS corrects the camera's per-side colour shading: captured colours only (in ambiance or audio
+    // mode it tinted fixed colours, e.g. a green white)
+    const bool zoneOn = cfg_.currentMode == MODE_CAPTURE;
     for (int i = 0; i < 4; ++i)
-        for (int c = 0; c < 3; ++c) s.zoneGain[i][c] = cfg_.zoneGain[i][c];
+        for (int c = 0; c < 3; ++c) s.zoneGain[i][c] = zoneOn ? cfg_.zoneGain[i][c] : 100;
     if (!magicLinkDev_.empty()) s.device = magicLinkDev_;
     s.btAddr = cfg_.magicLinkAddr;
     s.wifi = cfg_.magicLinkStartupMode == 1;

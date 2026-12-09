@@ -250,7 +250,7 @@
       <h2 data-i18n>Automatic on and off</h2>
       <div class="card" id="thresholds"></div>
 
-      <h2 data-i18n>Other automations</h2>
+      <h2 data-i18n>Infrared remote</h2>
       <div class="card" id="misc"></div>
 
       <h2>Philips Hue</h2>
@@ -260,11 +260,8 @@
       <div class="card" id="device"></div>
 
       <details class="card">
-        <summary data-i18n>Console &amp; log</summary>
-        <div class="auto">
-          <label class="field grow"><span data-i18n>Raw payload (without "AmbiVision")</span><input id="raw" placeholder="4 OVERALL_BRIGHTNESS={50} \n" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <button class="btn" id="sendRaw" data-i18n>Send</button>
-        </div>
+        <summary data-i18n>Log</summary>
+        <p class="hint" data-i18n>Exchanges with the device: → sent, ← received.</p>
         <pre class="log" id="log"></pre>
       </details>
     </section>

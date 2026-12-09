@@ -23,6 +23,7 @@ void bindRfcomm(const std::string &btAddr);       // rfcomm release all + rfcomm
 // talk to bluetoothd): done(output of "scan bredr" followed by "devices"), to parse with btf::parseScan
 void scanBluetooth(const std::function<void(const std::string &out)> &done);
 void setDateTime(const std::string &date, const std::string &clock); // timedatectl (async); ignored when NTP-synced
+void enableNtp();                                                    // timedatectl set-ntp 1 (systemd-timesyncd, async)
 void setTimezone(const std::string &tz);                             // timedatectl set-timezone (async)
 void timeInfo(const std::function<void(const std::string &tz, bool ntp)> &done); // time zone, NTP-synced
 // nmcli (async): closes the setup access point, rescans, connects; done(true) once connected

@@ -115,9 +115,9 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {10}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{5200}\n LED_GAMMA= {22}\n").settings, w);
         CHECK(ch.colors); CHECK(ch.ignored.empty());
-        CHECK_EQ(w.ledWhiteK[0], 5200); CHECK_EQ(w.ledGamma[0], 22); CHECK_EQ(w.ledWhiteK[1], 6600); CHECK_EQ(w.ledGamma[1], 10);
+        CHECK_EQ(w.ledWhiteK[0], 5200); CHECK_EQ(w.ledGamma[0], 22); CHECK_EQ(w.ledWhiteK[1], 6600); CHECK_EQ(w.ledGamma[1], 28);
         w.wledEnabled = true; w.wledAddr = "192.168.1.18";
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {10}\n") != std::string::npos);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600}\n LED_GAMMA= {28}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{4800}\n LED_GAMMA= {28}\n").settings, w);
         CHECK_EQ(w.ledWhiteK[1], 4800); CHECK_EQ(w.ledGamma[1], 28); CHECK_EQ(w.ledWhiteK[0], 5200);
         CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{4800}\n LED_GAMMA= {28}\n") != std::string::npos);

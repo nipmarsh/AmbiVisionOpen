@@ -41,7 +41,10 @@ struct DeviceConfig {
     // Extension: gain per side and per channel in % (left, top, right, bottom × R, G, B)
     // White balance (LED_WHITE, K, 6600 = neutral) and gamma ×10 (LED_GAMMA) of the strip: [0] MagicLink, [1] WLED
     int ledWhiteK[2] = {6600, 6600};
-    int ledGamma[2] = {10, 10};
+    // MagicLink strip: 1.0 (its GAMMAS and output curve already shape it); WLED strip: 2.8, WLED's recommendation
+    int ledGamma[2] = {10, 28};
+    // Measured by the camera calibration on the grey pattern (the camera's per-side colour shading): it corrects
+    // captured colours only, never the fixed colours of the other modes (a white would turn green)
     int zoneGain[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
 
     // Screen and capture

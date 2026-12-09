@@ -108,7 +108,7 @@ calibration keys):
 
 | Line | Effect |
 |---|---|
-| `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in % |
+| `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in %, set by the camera calibration on the grey pattern (the camera's colour shading on each side): applied in capture mode only, never to the fixed colours of the other modes |
 | `SSH_ENABLED={0/1}` | sshd running or stopped |
 | `SSH_PASSWORD={new}` / `SSH_PASSWORD={new}{old}` | first password for `lufa` (only if none was set this way), then changes, checked against `/etc/shadow` by `ambi-ssh-password` (root). 8–64 printable ASCII characters, no spaces or braces; never stored, logged or echoed. After 3 failures, refused for 5 min |
 | `CONNECTION_SEALED={pub}{iv}{data}` | Wi-Fi credentials sealed for `WIFI_SEAL` (hex: remote X25519 key, 12-byte IV, AES-256-GCM ciphertext + tag of `ssid \0 password`) |

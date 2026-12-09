@@ -103,7 +103,8 @@ void setDateTime(const std::string &date, const std::string &clock)
         v += value;
     }
     // Time already synchronised over the Internet (NTP active): keep it, only the time zone matters
-    // (setTimezone). Otherwise: NTP off then set-time (fails while NTP is active).
+    // (setTimezone). Otherwise: NTP off (set-time fails while it is on), set-time, then NTP back on, so the
+    // clock is corrected as soon as the box reaches the Internet (it used to stay off for good).
     runAsync("timedatectl", {"show", "-p", "NTPSynchronized", "--value"}, 5000, false, [v](int, const std::string &out) {
         if (trim(out) == "yes") {
             logi("time: synchronised over the Internet, %s ignored", v.c_str());
@@ -113,8 +114,16 @@ void setDateTime(const std::string &date, const std::string &clock)
             runAsync("timedatectl", {"set-time", v}, 5000, true, [v](int code, const std::string &) {
                 if (code == 0) logi("time: %s set", v.c_str());
                 else logw("time: %s not set (timedatectl: code %d)", v.c_str(), code);
+                enableNtp();
             });
         });
+    });
+}
+
+void enableNtp()
+{
+    runAsync("timedatectl", {"set-ntp", "1"}, 10000, true, [](int code, const std::string &) {
+        if (code != 0) logw("time: NTP not enabled (timedatectl: code %d)", code);
     });
 }
 

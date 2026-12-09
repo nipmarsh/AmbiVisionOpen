@@ -1193,11 +1193,7 @@ function renderDevices() {
   transport = status.transport || 'udp';
 }
 
-const miscToggles = {
-  nightLight: toggle({ key: 'm-night', label: t('Night light'), hint: t('Soft light when the TV is off at night'), onChange: (v) => { S.misc.nightLight = v; cmd('misc', S.misc); } }),
-  switchToMood: toggle({ key: 'm-mood', label: t('Switch to ambience'), hint: t('Ambience mode for 15 min after the screen goes off'), onChange: (v) => { S.misc.switchToMood = v; cmd('misc', S.misc); } }),
-};
-$('#misc').append(...Object.values(miscToggles).map((t) => t.el), h('div', { class: 'btns' },
+$('#misc').append(h('p', { class: 'hint' }, t('The device can obey an infrared remote (TV or other): start the learning, then press the keys as the device manual describes.')), h('div', { class: 'btns' },
   h('button', { class: 'btn', onclick: async () => { if (confirmed(await cmd('programRemote'))) toast(t('IR remote learning started: follow the manual')); } }, t('Learn an IR remote'))));
 
 // --- Allumage / extinction automatiques -----------------------------------------------------------
@@ -1460,7 +1456,7 @@ const autoUpd = toggle({ key: 'fw', label: t('Automatic updates'), onChange: (v)
 const canUploadFirmware = globalThis.ambiCaps?.firmwareUpload !== false;
 const kv = h('dl', { class: 'kv' });
 $('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 'btns' },
-  h('button', { class: 'btn', onclick: () => {
+  h('button', { class: 'btn', id: 'setTimeBtn', onclick: () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     cmd('setDateAndClock', new Date(), tz).then((r) => { if (confirmed(r)) toast(t('Time and time zone {tz} set', { tz })); });
   } }, t('Set the time')),
@@ -1602,6 +1598,14 @@ $('#scanWled').addEventListener('click', async () => {
   const n = S.wledFound.devices.length;
   j.end(n ? t('{n} WLED controller(s) found: tap one to use it', { n }) : t('No WLED controller found'));
 });
+// Phone numeric keypads in some languages only offer a comma: it becomes a dot while typing
+$('#wledAddrIn').addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.value.includes(',')) return;
+  const pos = el.selectionStart;
+  el.value = el.value.replace(/,/g, '.');
+  el.setSelectionRange(pos, pos);
+});
 $('#sendWled').addEventListener('click', () => {
   const a = normalizeIPv4($('#wledAddrIn').value);
   if (!a) return toast(t('Invalid IP address (expected: 192.168.1.50)'));
@@ -1717,7 +1721,6 @@ function renderUpdate() {
 function renderSettings() {
   renderUpdate();
   renderDevices();
-  for (const [k, t] of Object.entries(miscToggles)) t.set(S.misc[k]);
   for (const [k, s] of Object.entries(thrSliders)) s.set(S.thresholds[k]);
   renderMotion();
   workInDark.set(S.misc.workOnlyInNight);
@@ -1732,6 +1735,8 @@ function renderSettings() {
   pingLocal.set(S.networkOptions.pingLocally);
   pingNet.set(S.networkOptions.pingInternet);
   autoUpd.set(S.updateAutomatically);
+  // the device sets its clock over the Internet (NTP): the button is only for a device without Internet access
+  $('#setTimeBtn').hidden = !!S.deviceTime?.ntp;
   kv.replaceChildren(...[
     [t('Model / firmware'), S.deviceName || '—'],
     [t('Address'), status.ip || '—'],
@@ -1744,14 +1749,7 @@ function renderSettings() {
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
 }
 
-// Raw console
-$('#sendRaw').addEventListener('click', () => {
-  const payload = $('#raw').value;
-  if (!payload) return;
-  api('/api/raw', { payload })
-    .then((r) => toast(confirmed(r) ? t('Acknowledged by the device') : t('No acknowledgement from the device')))
-    .catch((e) => toast(e.message));
-});
+// Log of the exchanges
 const logEl = $('#log');
 function addLog(e) {
   const line = h('div', { class: e.level }, `${new Date(e.t).toLocaleTimeString()} ${{ tx: '→', rx: '←', error: '!' }[e.level] || '·'} ${e.msg.replace(/\n/g, '⏎')}`);
