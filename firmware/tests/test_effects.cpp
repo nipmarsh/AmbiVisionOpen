@@ -63,5 +63,22 @@ int main()
         fx::spatialSmooth(x, sides);
         CHECK(x[4] == 200);
     }
+    {   // output hysteresis: noise around a half level no longer toggles the output, a real change still passes
+        fx::Profile pr;
+        pr.smoothing = 15; pr.mixing = 0; pr.eyestrain = 250; pr.darkFloor = 0; // smoothed: the state wavers around 60.5
+        fx::Smoother sm;
+        const float avg[3] = {0, 0, 0};
+        std::vector<uint8_t> in(3), out;
+        int changes = 0, last = -1;
+        for (int k = 0; k < 40; ++k) {
+            in[0] = in[1] = in[2] = uint8_t(k % 2 ? 60 : 61); // camera noise of one level
+            sm.process(pr, in, avg, out);
+            if (last >= 0 && out[0] != last) ++changes;
+            last = out[0];
+        }
+        CHECK(changes == 0);
+        for (int k = 0; k < 30; ++k) { in[0] = in[1] = in[2] = 64; sm.process(pr, in, avg, out); } // a real change
+        CHECK(out[0] == 64);
+    }
     return report("effects");
 }

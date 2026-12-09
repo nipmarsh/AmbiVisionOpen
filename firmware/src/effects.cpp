@@ -152,6 +152,10 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         for (size_t i = 0; i < in.size(); ++i) state_[i] = in[i] * gainComp;
         conf_.assign(in.size() / 3, 1.f);
     }
+    if (held_.size() != in.size()) {
+        held_.resize(in.size());
+        for (size_t i = 0; i < in.size(); ++i) held_[i] = uint8_t(std::max(0.f, std::min(255.f, state_[i] + 0.5f)));
+    }
     out.resize(in.size());
     if (!(dt >= 0)) dt = 1.f / REF_FPS;            // NaN: no reference
     dt = std::min(dt, 0.25f);                        // gap (standby, slow camera): no jump
@@ -201,9 +205,13 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
             g = DARK_FLOOR + (g - DARK_FLOOR) * w;
             b = DARK_FLOOR + (b - DARK_FLOOR) * w;
         }
-        dst[i] = uint8_t(std::max(0.f, std::min(255.f, r + 0.5f)));
-        dst[i + 1] = uint8_t(std::max(0.f, std::min(255.f, g + 0.5f)));
-        dst[i + 2] = uint8_t(std::max(0.f, std::min(255.f, b + 0.5f)));
+        const float v3[3] = {r, g, b};
+        for (int c = 0; c < 3; ++c) {
+            const float v = std::max(0.f, std::min(255.f, v3[c]));
+            uint8_t &h = held_[i + size_t(c)];
+            if (std::fabs(v - float(h)) >= HOLD) h = uint8_t(v + 0.5f);
+            dst[i + size_t(c)] = h;
+        }
     }
     for (size_t i = n; i < in.size(); ++i) { // size not a multiple of 3 (should not happen)
         const float target = p.average ? avg[i % 3] : in[i] * (1 - mix) + avg[i % 3] * mix;

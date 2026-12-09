@@ -183,7 +183,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
      not turn into red or blue.
 5. `fx::spatialSmooth`: ¼ ½ ¼ in linear light around the whole strip, corners included (isolated LEDs, mostly
-   the corner ones, measured on a film: 177 events in 40 s down to 15). Then `fx::Smoother`: time-based smoothing (frame-rate independent), mixing with the average colour, an
+   the corner ones, measured on a film: 177 events in 40 s down to 15). Then `fx::Smoother`: time-based smoothing
+   with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
    (`fx::profileFor`).
 

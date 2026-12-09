@@ -60,9 +60,14 @@ public:
     // rounding before smoothing (low lights no longer jump from level to level)
     void process(const Profile &p, const std::vector<uint8_t> &in, const float avg[3], std::vector<uint8_t> &out,
                  float dt = 1.f / REF_FPS, float gainComp = 1.f);
-    void reset() { state_.clear(); }
+    void reset() { state_.clear(); held_.clear(); }
+    // Output hysteresis: a channel moves to a new whole value only once the smoothed colour is this far from
+    // the one shown (measured on a dark film: ~22 values per frame went up 1 then down 1, mostly at levels 0..15,
+    // where 1 level is up to 20 % of the light on the strip: a shimmer)
+    static constexpr float HOLD = 0.8f;
 private:
     std::vector<float> state_;
+    std::vector<uint8_t> held_; // last whole values sent
     std::vector<float> conf_; // per LED: the camera sees a real colour (1) or only noise (0)
 };
 
