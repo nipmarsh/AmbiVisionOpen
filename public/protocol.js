@@ -123,8 +123,11 @@ export const build = {
   cameraHd: (on) => settings(` CAMERA_HD={${b(on)}}\n`),
   // Per-side LED output gains, in % (100 = neutral): { l:[r,g,b], t, r, b }
   // WLED strip: white balance as a colour temperature
-  // (K, 2500..10000 by 100, 6600 = neutral) and gamma (1.0..3.0, sent ×10; WLED recommends 2.8)
-  ledWhite: (k) => settings(` LED_WHITE= k{${Math.max(2500, Math.min(10000, Math.round(k / 100) * 100))}}\n`),
+  // (K, 2000..8000 by 100, 6600 = neutral) and gamma (1.0..3.0, sent ×10; WLED recommends 2.8)
+  ledWhite: (k) => {
+    if (!Number.isFinite(+k)) throw new Error('Invalid colour temperature');
+    return settings(` LED_WHITE= k{${Math.max(2000, Math.min(8000, Math.round(k / 100) * 100))}}\n`);
+  },
   ledGamma: (g) => settings(` LED_GAMMA= {${Math.max(10, Math.min(30, Math.round(g * 10)))}}\n`),
   zoneGains: (z) => settings(` ZONE_GAINS=${['l', 't', 'r', 'b'].map((s) => ` ${s}{${r(z[s][0])}}{${r(z[s][1])}}{${r(z[s][2])}}`).join('')}\n`),
   // Lens (lens.js, division model): k{1000 + k·1000} (k ∈ [−1, 0.3]), optical centre in tenths of a

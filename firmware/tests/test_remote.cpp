@@ -108,7 +108,7 @@ int main(int argc, char **argv)
     CHECK(ch.factoryReset);
     ch = rp::apply(parse("AmbiVision4 ZONE_GAINS= l{90}{100}{110} b{100}{95}{80}\n").settings, cfg);
     CHECK_EQ(cfg.zoneGain[0][2], 110); CHECK_EQ(cfg.zoneGain[3][1], 95); CHECK_EQ(cfg.zoneGain[1][0], 100);
-    // LED_WHITE= k{2500..10000} (white balance as a colour temperature) and LED_GAMMA= {10..30} (gamma ×10):
+    // LED_WHITE= k{2000..8000} (white balance as a colour temperature) and LED_GAMMA= {10..30} (gamma ×10):
     // WLED strip only (the MagicLink strip keeps its own shaping)
     {
         DeviceConfig w;
@@ -118,10 +118,10 @@ int main(int argc, char **argv)
         CHECK_EQ(w.wledWhiteK, 4800); CHECK_EQ(w.wledGamma, 22);
         CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{4800}\n LED_GAMMA= {22}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{900}\n LED_GAMMA= {99}\n").settings, w); // clamped
-        CHECK_EQ(w.wledWhiteK, 2500); CHECK_EQ(w.wledGamma, 30);
+        CHECK_EQ(w.wledWhiteK, 2000); CHECK_EQ(w.wledGamma, 30);
         w.wledWhiteK = 50000; w.wledGamma = 0;
         rp::sanitize(w);
-        CHECK_EQ(w.wledWhiteK, 10000); CHECK_EQ(w.wledGamma, 10);
+        CHECK_EQ(w.wledWhiteK, 8000); CHECK_EQ(w.wledGamma, 10);
     }
     // WLED_SCAN={}: mDNS search for WLED controllers (outside any(): nothing to save); results in "5"
     {

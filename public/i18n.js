@@ -57,7 +57,7 @@ const FR = {
   "White balance (colour temperature)": "Balance des blancs (température de couleur)",
   "− warmer (less blue)": "− plus chaud (moins bleu)",
   "colder +": "plus froid +",
-  "6600 K changes nothing. A strip whose white looks blue: lower it (around 5000 K).": "6600 K ne change rien. Si le blanc de la bande tire sur le bleu : baisse (vers 5000 K).",
+  "6600 K changes nothing. Lower it until white looks white: WS2815 strips often need about 3000 K.": "6600 K ne change rien. Baisse jusqu'à ce que le blanc paraisse blanc : les bandes WS2815 demandent souvent environ 3000 K.",
   "Gamma correction": "Correction gamma",
   "− paler": "− plus pâle",
   "deeper colours +": "couleurs plus profondes +",

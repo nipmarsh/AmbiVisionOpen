@@ -487,9 +487,9 @@ for (const w of WALL_COLORS) {
 
 // Strip colours (LED_WHITE / LED_GAMMA, firmware with them only), set by eye on a white strip
 const whiteSlider = slider({
-  key: 'white-k', label: t('White balance (colour temperature)'), min: 2500, max: 10000, step: 100, fmt: (v) => `${v} K`,
+  key: 'white-k', label: t('White balance (colour temperature)'), min: 2000, max: 8000, step: 100, fmt: (v) => `${v} K`,
   ends: [t('− warmer (less blue)'), t('colder +')],
-  hint: t('6600 K changes nothing. A strip whose white looks blue: lower it (around 5000 K).'),
+  hint: t('6600 K changes nothing. Lower it until white looks white: WS2815 strips often need about 3000 K.'),
   onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
 });
 const gammaSlider = slider({

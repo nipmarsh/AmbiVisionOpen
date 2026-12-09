@@ -297,7 +297,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             ch.colors = true;
         } else if (k == "LED_WHITE") {
             // Extension: white balance of the WLED strip, as a colour temperature k{K}
-            c.wledWhiteK = clampi(e.byLabel('k', c.wledWhiteK), 2500, 10000);
+            c.wledWhiteK = clampi(e.byLabel('k', c.wledWhiteK), 2000, 8000);
             ch.colors = true;
         } else if (k == "LED_GAMMA") {
             // Extension: gamma ×10 of the WLED strip (10 = none, WLED recommends 28)
@@ -736,7 +736,7 @@ void sanitize(DeviceConfig &c)
     cl(c.reductionRed, 0, 255); cl(c.reductionGreen, 0, 255); cl(c.reductionBlue, 0, 255);
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
-    cl(c.wledWhiteK, 2500, 10000);
+    cl(c.wledWhiteK, 2000, 8000);
     cl(c.wledGamma, 10, 30);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);

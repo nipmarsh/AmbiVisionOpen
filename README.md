@@ -419,8 +419,8 @@ another address, the box finds it again by itself within a minute. Entering the 
 (a comma typed on a phone keypad counts as a dot). The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
 type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *Strip colours*: *Show
-white on the strip*, then lower the **colour temperature** until the white looks neutral (WS2815 whites tend
-to look blue: around 5000 K; 6600 K changes nothing), and set the **gamma correction** (WLED recommends 2.8
+white on the strip*, then lower the **colour temperature** until the white looks neutral (WS2815 whites look
+very blue: about 3000 K, like WLED's own white balance; 6600 K changes nothing), and set the **gamma correction** (WLED recommends 2.8
 for these strips: truer, more saturated colours, darker dark scenes; 1.0 = none). This card only shows
 with WLED: the MagicLink strip keeps the shaping of its own controller. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
