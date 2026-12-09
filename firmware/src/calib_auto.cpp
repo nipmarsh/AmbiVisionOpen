@@ -44,6 +44,25 @@ Mean linearMeanAt(const Rgb &img, const std::vector<Pt> &pts)
     return m;
 }
 
+Mean linearDiffAt(const Rgb &a, const Rgb &b, const std::vector<Pt> &pts)
+{
+    Mean m;
+    int bad = 0;
+    for (const Pt &p : pts) {
+        if (p.x < 0 || p.y < 0 || p.x >= a.w || p.y >= a.h || p.x >= b.w || p.y >= b.h) { ++bad; continue; }
+        const uint8_t *q = a.px + (size_t(p.y) * size_t(a.w) + size_t(p.x)) * 3;
+        const uint8_t *r = b.px + (size_t(p.y) * size_t(b.w) + size_t(p.x)) * 3;
+        if (q[0] >= 250 || q[1] >= 250 || q[2] >= 250 || r[0] >= 250 || r[1] >= 250 || r[2] >= 250) { ++bad; continue; }
+        m.r += lut()[q[0]] - lut()[r[0]];
+        m.g += lut()[q[1]] - lut()[r[1]];
+        m.b += lut()[q[2]] - lut()[r[2]];
+        ++m.n;
+    }
+    if (m.n) { m.r /= m.n; m.g /= m.n; m.b /= m.n; }
+    m.sat = (m.n + bad) ? double(bad) / (m.n + bad) : 0;
+    return m;
+}
+
 Mean meanAt(const Rgb &img, const std::vector<Pt> &pts, int satLevel)
 {
     Mean m;
@@ -131,6 +150,24 @@ std::optional<ExposureResult> findExposure(const std::function<void(int)> &set,
     r.amplitude = seen[r.permille];
     r.worst = mx;
     return r;
+}
+
+double stripStep(const double diff[3], const int zone[3], double g[3], double damp)
+{
+    double c[3], mean = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (!(diff[k] >= 0.002) || zone[k] <= 0) return -1;
+        c[k] = diff[k] * zone[k] / 100.0;
+        mean += c[k] / 3;
+    }
+    double dev = 0, mx = 0;
+    for (int k = 0; k < 3; ++k) {
+        dev = std::max(dev, std::fabs(c[k] / mean - 1));
+        g[k] *= std::pow(mean / c[k], damp);
+        mx = std::max(mx, g[k]);
+    }
+    for (int k = 0; k < 3; ++k) g[k] = std::max(0.1, std::min(1.0, g[k] / mx));
+    return dev;
 }
 
 bool zoneGainsFromSides(const Mean sides[4], int out[4][3])

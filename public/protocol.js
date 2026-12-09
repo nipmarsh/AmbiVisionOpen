@@ -384,7 +384,13 @@ export function parsePayload(text) {
   // Box-driven calibration: prompt when it waits for the user, last log lines
   { const l = lineOf(text, 'CALIBRATION_ASK='); if (l != null) state.calibrationAsk = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   { const l = lineOf(text, 'CALIBRATION_LOG='); if (l != null) state.calibrationLog = ((l.match(/\{([^}]*)\}/) || [])[1] || '').split('|').filter(Boolean); }
-  { const l = lineOf(text, 'LED_WHITE='); const k = l?.match(/\bk\{(\d+)\}/); if (k) state.ledWhite = +k[1]; }
+  {
+    const l = lineOf(text, 'LED_WHITE=');
+    const k = l?.match(/\bk\{(\d+)\}/); if (k) state.ledWhite = +k[1];
+    // gains measured by CALIBRATE={strip} (%)
+    const g = (c) => +(l?.match(new RegExp(`\\b${c}\\{(\\d+)\\}`))?.[1] ?? 100);
+    if (l != null && /\br\{/.test(l)) state.ledGains = { r: g('r'), g: g('g'), b: g('b') };
+  }
   {
     const l = lineOf(text, 'WLED_FOUND=');
     if (l != null) {

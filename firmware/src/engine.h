@@ -152,6 +152,7 @@ private:
     void runZonesJob(const DeviceConfig &cfg);
     void runScreenJob(const DeviceConfig &cfg);  // screen search then lens
     void runLensJob(const DeviceConfig &cfg);    // lens only, on the saved corners
+    void runStripJob(const DeviceConfig &cfg);   // white balance of the WLED strip, from its halo on the wall
     bool measureLens(const DeviceConfig &cfg, const double camCorners[4][2]); // false: not measurable
     std::atomic<bool> jobSearchDone_{false};
     std::atomic<bool> jobNeedsHd_{false};  // the running calibration wants full resolution
@@ -163,9 +164,10 @@ private:
     void jobFinish(int code);
     std::thread calibJob_;
     std::atomic<bool> jobActive_{false}, jobCancel_{false}, jobContinue_{false};
-    std::atomic<int> jobKind_{0};          // requested by startJob: 1 exposure, 2 per-side tint, 3 screen + lens, 4 lens
+    std::atomic<int> jobKind_{0};          // requested by startJob: 1 exposure, 2 per-side tint, 3 screen + lens, 4 lens, 5 strip
     std::atomic<int> ovGain_{-1}, ovExpo_{-1}; // settings imposed by the calibration (-1: none)
     std::atomic<bool> ovDark_{false};      // LEDs off during the measurement
+    std::atomic<int> ovPattern_{-1};       // every LED at this colour, 0xRRGGBB (strip calibration; -1: none)
     std::atomic<int> jobPct_{0}, jobCode_{0};
     std::string jobStep_;                  // sous mutex_
     std::mutex jobM_;

@@ -46,5 +46,43 @@ int main()
       const Mean m = meanAt({2, 2, px}, {{0, 0}, {1, 0}, {0, 1}});
       CHECK_EQ(m.n, 2); CHECK(std::fabs(m.sat - 1.0 / 3) < 1e-9); CHECK(std::fabs(m.r - 100) < 0.6); }
     CHECK(fr(12.5, 1) == "12.5");
+
+    // difference on the points valid in both pictures: a point saturated in one is dropped from both
+    { const uint8_t on[2 * 3] = {200, 200, 255, 100, 100, 100}, off[2 * 3] = {20, 20, 20, 50, 50, 50};
+      const Rgb A{2, 1, on}, B{2, 1, off};
+      const std::vector<Pt> pts = {{0, 0}, {1, 0}};
+      const Mean d = linearDiffAt(A, B, pts);
+      CHECK_EQ(d.n, 1); CHECK(std::fabs(d.sat - 0.5) < 1e-9);
+      CHECK(d.r > 0.09 && std::fabs(d.r - d.b) < 1e-9); }
+    // Strip white balance (null method): a simulated strip (blue 3× brighter, green 1.3×, camera tint 1/zone at
+    // the bottom) converges to gains making diff·zone neutral
+    { const int z[3] = {85, 107, 112};
+      const double strip[3] = {1.0, 1.3, 3.0};
+      double g[3] = {1, 1, 1}, dev = 1;
+      int it = 0;
+      for (; it < 12 && dev > 0.02; ++it) {
+          double d[3];
+          for (int k = 0; k < 3; ++k) d[k] = 0.05 * g[k] * strip[k] * 100.0 / z[k];
+          dev = stripStep(d, z, g);
+      }
+      CHECK(dev >= 0 && dev <= 0.02);
+      CHECK(it <= 8);
+      CHECK(std::fabs((g[0]) - (1.0)) <= (1e-9));
+      CHECK(std::fabs((g[1]) - (1 / 1.3)) <= (0.03));
+      CHECK(std::fabs((g[2]) - (1 / 3.0)) <= (0.03)); }
+    // already neutral: unchanged, deviation 0
+    { const int z[3] = {100, 100, 100};
+      double g[3] = {1, 0.5, 0.3};
+      const double d[3] = {0.03, 0.03, 0.03};
+      CHECK(std::fabs((stripStep(d, z, g)) - (0)) <= (1e-9));
+      CHECK(std::fabs((g[1]) - (0.5)) <= (1e-9)); CHECK(std::fabs((g[2]) - (0.3)) <= (1e-9)); }
+    // too faint -> -1; floor 0.1
+    { const int z[3] = {100, 100, 100};
+      double g[3] = {1, 1, 1};
+      const double faint[3] = {0.0005, 0.03, 0.03};
+      CHECK(stripStep(faint, z, g) < 0);
+      const double blue[3] = {0.01, 0.01, 0.9};
+      stripStep(blue, z, g);
+      CHECK(std::fabs((g[2]) - (0.1)) <= (1e-9)); }
     return report("calib_auto");
 }

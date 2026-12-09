@@ -114,6 +114,7 @@ struct LutParams {
     int overall = 100;                 // OVERALL_BRIGHTNESS in %
     int limit[3] = {255, 255, 255};    // SCALE r g b (ceiling per channel)
     int kelvin = 6600;                 // LED_WHITE k{}: white balance of the strip (6600 = neutral)
+    int gain[3] = {100, 100, 100};     // LED_WHITE r g b: measured gains of the strip (%, CALIBRATE={strip})
 };
 // WLED's colorKtoRGB (Tanner Helland's fit of the black-body colour), R, G, B 0..255. buildLuts scales each
 // channel by kelvinRgb(k) / kelvinRgb(6600) (capped at 1), so 6600 K changes nothing.

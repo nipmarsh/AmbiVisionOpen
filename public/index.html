@@ -103,7 +103,10 @@
       </div>
       <div class="card" id="whiteCard" hidden>
         <div class="row-title"><span data-i18n>White balance of the strip</span></div>
-        <p class="hint" data-i18n>WLED strip: set its white by eye, with white shown on the strip.</p>
+        <p class="hint" data-i18n>WLED strip: the device measures it with its camera, from the light of the bottom LEDs on the wall under the screen. Then adjust by eye if you wish.</p>
+        <button class="btn primary wide" id="measureStrip" data-i18n>Measure automatically</button>
+        <p class="hint" id="stripGains"></p>
+        <div class="wizard" id="stripWizard"></div>
         <div id="whiteSliders"></div>
         <button class="btn wide" id="showWhite" data-i18n>Show white on the strip</button>
       </div>

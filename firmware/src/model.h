@@ -42,6 +42,7 @@ struct DeviceConfig {
     // WLED strip only: white balance (LED_WHITE, K, 6600 = neutral). No strip gamma: the colours are calibrated
     // on a linear output, a gamma on top (tried: WLED's 2.8) only spoils them.
     int wledWhiteK = 6600;
+    int wledGain[3] = {100, 100, 100}; // measured by CALIBRATE={strip} (LED_WHITE r g b, %)
     // Measured by the camera calibration on the grey pattern (the camera's per-side colour shading): it corrects
     // captured colours only, never the fixed colours of the other modes (a white would turn green)
     int zoneGain[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};

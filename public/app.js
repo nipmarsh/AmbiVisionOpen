@@ -519,6 +519,9 @@ function renderWhite() {
   // WLED strip only (the MagicLink strip keeps the shaping of its controller)
   $('#whiteCard').hidden = S.ledWhite == null || !S.wled?.enabled;
   whiteSlider.set(S.ledWhite);
+  const g = S.ledGains;
+  $('#stripGains').textContent = g && (g.r !== 100 || g.g !== 100 || g.b !== 100)
+    ? t('Measured: red {r} % · green {g} % · blue {b} %', g) : '';
   $('#showWhite').textContent = whiteShow ? t('Stop showing white (back to the previous mode)') : t('Show white on the strip');
   $('#showWhite').classList.toggle('primary', !!whiteShow);
 }
@@ -1743,6 +1746,21 @@ function renderSettings() {
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]));
 }
 
+// Strip colours measured by the device (CALIBRATE={strip}, WLED): the strip flashes white while the camera looks
+// at its light on the wall under the screen, corrected until neutral; result in LED_WHITE r g b (temperature back to 6600 K)
+const stripW = wizard($('#stripWizard'));
+$('#measureStrip').addEventListener('click', async () => {
+  const title = t('Strip colours');
+  if (!await stripW.ask(title, t('Projector on, any picture (a video is fine). The strip flashes white while the camera measures its light on the wall under the screen, and corrects it until that light is neutral. About 1 min.'), t('Start'))) return;
+  const logEl = h('div', { class: 'cal-log' });
+  if (S.currentMode !== MODE.CAPTURE) await cmd('setMode', MODE.CAPTURE);
+  const st = await runBoxCalibration('strip', title, stripW, logEl);
+  await readState();
+  const ok = st && st.code === 0;
+  stripW.show(h('b', { class: ok ? 'good' : st ? 'bad' : '' }, ok ? t('Done') : st ? t('Failed') : t('Cancelled')), logEl,
+    h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => stripW.hide() }, t('Close'))));
+  renderWhite();
+});
 // Log of the exchanges
 const logEl = $('#log');
 function addLog(e) {

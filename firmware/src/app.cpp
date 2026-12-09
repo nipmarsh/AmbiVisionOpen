@@ -473,6 +473,7 @@ void App::applyConfig()
     w.layout = s.layout;
     w.luts = s.luts;
     w.luts.kelvin = cfg_.wledWhiteK; // the WLED strip has its own LEDs: its own white
+    for (int c = 0; c < 3; ++c) w.luts.gain[c] = cfg_.wledGain[c];
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
     wled_->configure(w);
@@ -974,7 +975,7 @@ void App::handle(const std::string &command, const Reply &reply)
         if (ch.wledScan) wled_->scan();
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
-            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens") engine_->startJob(ch.calibName);
+            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens" || ch.calibName == "strip") engine_->startJob(ch.calibName);
             else if (ch.calibName == "continue") engine_->continueJob();
             else {
                 if (ch.calibName == "cancel") engine_->cancelJob();

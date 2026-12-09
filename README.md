@@ -418,9 +418,11 @@ on its network by mDNS), then tap yours. The box remembers it by its MAC address
 another address, the box finds it again by itself within a minute. Entering the address by hand still works
 (a comma typed on a phone keypad counts as a dot). The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
-type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *Strip colours*: *Show
-white on the strip*, then lower the **colour temperature** until the white looks neutral (6600 K changes nothing;
-WS2815 whites look blue). This card only shows
+type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *White balance of the strip*:
+*Measure automatically* (projector on, any picture: the strip flashes white for about a minute while the camera
+corrects its light on the wall under the screen until it is neutral; a WS2815 strip comes out at about red 100 %,
+green 100 %, blue 28 %). Then, if you wish, adjust by eye with the **colour temperature** (6600 K changes nothing).
+Do the camera calibration (*4. Colour calibration*) first: the measurement uses its per-side tint. This card only shows
 with WLED: the MagicLink strip keeps the shaping of its own controller. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 

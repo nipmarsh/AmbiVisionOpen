@@ -60,7 +60,7 @@ const s = {
     FIRMWARE_AUTO_UPDATE: 'FIRMWARE_AUTO_UPDATE={1}',
     LINK_QUALITY: 'LINK_QUALITY={3}',
     MAGIC_LINK_WIFI: 'MAGIC_LINK_WIFI= {0}',
-    LED_WHITE: 'LED_WHITE= k{6600}', // one value for the demo (the box keeps one per output)
+    LED_WHITE: 'LED_WHITE= k{6600} r{100} g{100} b{100}',
     WLED: 'WLED= e{0} a{} o{0} n{0} v{}', // WLED output: a fake WLED answers at any address with 415 LEDs
     MAGIC_LINK_ADDR: 'MAGIC_LINK_ADDR= {} s{1}', // no address yet: the box searches (found by mockLinkSearch)
     HUE_LIGHTS: 'HUE_LIGHTS=h{Living room left}{3}{0}{0}\nh{Living room right}{4}{0}{0}\nh{Hue Play}{7}{0}{0}',
@@ -180,6 +180,19 @@ function geometryJob(name) {
   }, 1500);
 }
 
+// Strip colours (CALIBRATE={strip}): the values measured on the real box with a WS2815 strip
+function stripJob() {
+  delete s.lines.CALIBRATION_LOG; delete s.lines.CALIBRATION_ASK;
+  calLine(true, 10, 0, 'strip');
+  setTimeout(() => {
+    calLog('Strip colours: pass 1, gains 100/100/100 -> halo 0.55/1.28/1.18, off by 45.5 % (camera gain 62, level 255).');
+    calLog('Strip colours: pass 2, gains 100/60/63 -> halo 0.96/1.01/1.02, off by 3.5 % (camera gain 124, level 255).');
+    calLog('Strip colours: gains R 100 % · G 100 % · B 28 %.');
+    s.lines.LED_WHITE = 'LED_WHITE= k{6600} r{100} g{100} b{28}';
+    calLine(false, 100, 0, 'strip');
+  }, 2500);
+}
+
 function undoCameraCalib() {
   if (calib && calib.timer) clearInterval(calib.timer);
   if (calib && calib.snap) s.lines.CAMERA_EXPERIMENTAL = calib.snap;
@@ -223,6 +236,7 @@ function handle(text, reply) {
           if (cal[1] === 'camera') { delete s.lines.CALIBRATION_LOG; startCameraCalib(); }
           else if (cal[1] === 'exposure') startExposureJob();
           else if (cal[1] === 'screen' || cal[1] === 'lens') geometryJob(cal[1]);
+          else if (cal[1] === 'strip') stripJob();
           else if (cal[1] === 'continue') continueExposureJob();
           else if (cal[1] === 'cancel' && expo) cancelExposureJob();
           else if (cal[1] === 'undo' || cal[1] === 'cancel') undoCameraCalib();

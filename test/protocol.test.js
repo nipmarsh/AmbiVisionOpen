@@ -241,6 +241,11 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
 
 test('WLED strip white balance: LED_WHITE= k{K}', () => {
   assert.equal(parsePayload('5 LED_WHITE= k{5200}\n').state.ledWhite, 5200);
+  // gains measured by the box (CALIBRATE={strip}), line written by the firmware (tests/test_remote.cpp)
+  const st = parsePayload('5 LED_WHITE= k{2000} r{100} g{76} b{15}\n').state;
+  assert.equal(st.ledWhite, 2000);
+  assert.deepEqual(st.ledGains, { r: 100, g: 76, b: 15 });
+  assert.equal(build.calibrate('strip'), '4CALIBRATE={strip}');
   assert.equal(parsePayload('5 MAGIC_LINK_WIFI= {0}\n').state.ledWhite, undefined); // firmware without it
   assert.equal(build.ledWhite(5234), '4 LED_WHITE= k{5200}\n'); // steps of 100 K, 2000..8000
   assert.equal(build.ledWhite(900), '4 LED_WHITE= k{2000}\n');

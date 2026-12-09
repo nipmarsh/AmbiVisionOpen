@@ -249,6 +249,12 @@ int main()
     CHECK_EQ(l.lut[1][2][255], 207); // 255 × 206 / 253
     CHECK_EQ(l.lut[1][2][0], 0);
 
+    // Measured gains of the strip (LED_WHITE r g b, %): on top of the temperature
+    LutParams sg;
+    sg.gain[1] = 80; sg.gain[2] = 40;
+    buildLuts(l, sg, true, 6, false);
+    CHECK_EQ(l.lut[0][0][200], 200); CHECK_EQ(l.lut[1][1][200], 160); CHECK_EQ(l.lut[3][2][250], 100);
+
     // Controller statuses
     uint8_t st[10] = {0x04, 0xCA, 7, 0x01, 120, 0x32, 0x85, 9, 0, 0};
     st[8] = st[3] ^ st[5];
