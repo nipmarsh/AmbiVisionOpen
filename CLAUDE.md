@@ -141,6 +141,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   (no output curve, colour order or escaping). While it is enabled the MagicLink is held closed. LED ceiling:
   511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). Controllers are found by mDNS (pure `mdns.cpp`,
   `WLED_SCAN`) and followed by their MAC when DHCP moves them. `sh tools/smoke-wled.sh` runs it end to end.
+  Its white balance is measured by the camera (`CALIBRATE={strip}`, `runStripJob`): white flashes alternating
+  off / on / off, halo on the wall under the screen compared point by point, null method until neutral once the
+  bottom `ZONE_GAINS` is removed. The pattern goes through the strip's tables, so the result is the product.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.
