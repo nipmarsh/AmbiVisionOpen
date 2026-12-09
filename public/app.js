@@ -556,6 +556,7 @@ function zoneState() {
 let mireInfo = null;
 async function loadMireInfo() {
   try { mireInfo = await api('/api/mire'); } catch { mireInfo = { follow: false }; }
+  if (mireInfo.follow === undefined) mireInfo.follow = false;
   renderCompare();
 }
 const mireUrl = () => {
@@ -790,7 +791,29 @@ async function takePhoto({ capture = true, settle = 0 } = {}) {
   return img;
 }
 /** Tells the demo mode what the screen is supposed to show (no effect with a real device). */
-const screenShows = (what) => document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
+// What the screen must show for a measurement: the demo's simulated camera follows it, and so does the test pattern
+// opened on the projector (mire.html?follow=1, colour index of mire.html)
+const MIRE_OF = { white: 0, black: 1, gray: 6 };
+const screenShows = (what) => {
+  document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
+  api('/api/mire', { c: MIRE_OF[what] ?? 0 }).catch(() => { /* phone app: the pattern is changed by hand */ });
+};
+/** Line under a calibration instruction: where to open the pattern on the projector, and the colour it switches to. */
+function mireHint(what) {
+  const name = t({ white: 'white', black: 'black', gray: 'dark grey' }[what] || 'white');
+  if (!mireInfo) return h('p', { class: 'hint' }, h('a', { href: 'mire.html', target: '_blank', rel: 'noopener' }, t('test pattern')));
+  const url = mireInfo.follow ? mireUrl() : 'mire.html';
+  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireInfo.follow ? url : t('test pattern'));
+  return h('p', { class: 'hint' }, ...(mireInfo.follow
+    ? [t('Test pattern on the projector: open '), link, t(' full screen (F). It switches to {c} by itself.', { c: name })]
+    : [t('Open the '), link, t(' full screen on the projector and set it to {c} (tap, or ← →).', { c: name })]));
+}
+/** Sets the pattern and asks the user to start, with the pattern's address. */
+async function askWithMire(W, what, title, text, okLabel) {
+  if (!mireInfo) await loadMireInfo();
+  screenShows(what);
+  return W.ask(title, text, okLabel, mireHint(what));
+}
 
 $('#takePhoto').addEventListener('click', async () => {
   const j = job(t('Taking a photo…'));
@@ -812,9 +835,9 @@ function wizard(el) {
     show(...nodes) { el.replaceChildren(...nodes.filter((n) => n != null)); el.classList.add('show'); },
     hide() { el.replaceChildren(); el.classList.remove('show'); },
     /** Shows an instruction and waits for a click on "Continue". */
-    ask(title, text, okLabel = t('Continue')) {
+    ask(title, text, okLabel = t('Continue'), ...extra) {
       return new Promise((resolve) => {
-        this.show(h('b', {}, title), h('p', {}, text), h('div', { class: 'btns' },
+        this.show(h('b', {}, title), h('p', {}, text), ...extra, h('div', { class: 'btns' },
           h('button', { class: 'btn primary', onclick: () => resolve(true) }, okLabel),
           h('button', { class: 'btn', onclick: () => { this.hide(); resolve(false); } }, t('Cancel'))));
       });
@@ -857,7 +880,7 @@ const detW = wizard($('#detectWizard'));
 // only on the saved corners). The remote starts, shows, reads back.
 const detLog = h('div', { class: 'cal-log' });
 async function boxGeometry(name, title, W, intro) {
-  if (!await W.ask(title, intro, t('Start'))) return;
+  if (!await askWithMire(W, 'white', title, intro, t('Start'))) return;
   detLog.replaceChildren();
   await cmd('setMode', MODE.CAPTURE);
   const st = await runBoxCalibration(name, title, W, detLog);
@@ -949,8 +972,7 @@ async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
 // --- Step 0: exposure, run by the device (exposure locked to the projector, reference gain)
 onCalib('#calibExposure', async () => {
   calLog.replaceChildren();
-  screenShows('white');
-  if (!await calW.ask(t('0. Camera exposure'), t('Show the WHITE test pattern full screen, room light off, then continue. The device switches the LEDs off, locks its exposure to the projector and measures the white level. About 1 min.'))) return;
+  if (!await askWithMire(calW, 'white', t('0. Camera exposure'), t('Show the WHITE test pattern full screen, room light off, then continue. The device switches the LEDs off, locks its exposure to the projector and measures the white level. About 1 min.'))) return;
   calProgress(t('0. Exposure…'));
   const st = await runBoxCalibration('exposure', t('0. Exposure'));
   await api('/api/refresh', {}).catch(() => {});
@@ -972,8 +994,7 @@ onCalib('#calibExposure', async () => {
 onCalib('#calibCamera', async () => {
   calLog.replaceChildren();
   if (!exposureCalibrated()) { renderCalibState(); toast(t('Do step 0 first: exposure')); return; }
-  screenShows('white');
-  if (!await calW.ask(t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself and saves them. About 30 s.'))) return;
+  if (!await askWithMire(calW, 'white', t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself and saves them. About 30 s.'))) return;
   calProgress(t('The device is setting the camera gains…'));
   // Messages according to the code returned by the firmware.
   const texts = {
@@ -1825,7 +1846,7 @@ function renderSettings() {
 const stripW = wizard($('#stripWizard'));
 $('#measureStrip').addEventListener('click', async () => {
   const title = t('Strip colours');
-  if (!await stripW.ask(title, t('Projector on, any picture (a video is fine). The strip flashes white while the camera measures its light on the wall under the screen, and corrects it until that light is neutral. About 1 min.'), t('Start'))) return;
+  if (!await askWithMire(stripW, 'black', title, t('Projector on, any picture (a video is fine, black is best). The strip flashes white while the camera measures its light on the wall under the screen, and corrects it until that light is neutral. About 1 min.'), t('Start'))) return;
   const logEl = h('div', { class: 'cal-log' });
   if (S.currentMode !== MODE.CAPTURE) await cmd('setMode', MODE.CAPTURE);
   const st = await runBoxCalibration('strip', title, stripW, logEl);
