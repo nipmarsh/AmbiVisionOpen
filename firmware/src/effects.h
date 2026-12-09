@@ -18,7 +18,8 @@ struct Profile {
     int eyestrain = 60;   // 0..250: change limit (eye strain), in steps per frame at 30 fps
     int fps = 30;         // maximum output rate (5..60)
     bool average = false; // "average" sub-mode: every LED shows the average colour
-    int darkFloor = 8;    // residual white of dark scenes (0..40)
+    float darkFloor = 8;  // residual white of dark scenes (DARK_FLOOR 0..40, as LIGHT on the strip: raised here
+                          // through the output gamma, GAMMAS, which would otherwise crush it to a pink 2/1/0)
 };
 Profile profileFor(const DeviceConfig &c);
 

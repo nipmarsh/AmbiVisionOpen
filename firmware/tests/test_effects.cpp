@@ -31,5 +31,12 @@ int main()
     CHECK(darkThreshold(16, 48, 40) < darkThreshold(16, 48, 60)); // still acts above 40 (it no longer did)
     CHECK(near(darkThreshold(30, 20, 70), 30)); // ceiling below the reference: no scaling range
     CHECK(near(darkThreshold(0, 48, 100), 48)); CHECK(near(darkThreshold(16, 48, 250), 48));
+    {   // the dark floor is light on the strip: raised through the output gamma, unchanged at gamma 1
+        DeviceConfig c;
+        c.darkFloor = 14;
+        CHECK(std::fabs(fx::profileFor(c).darkFloor - 14) < 0.01);
+        c.gammaRed = c.gammaGreen = c.gammaBlue = 150;
+        CHECK(std::fabs(255 * std::pow(fx::profileFor(c).darkFloor / 255, 1.5) - 14) < 0.01);
+    }
     return report("effects");
 }

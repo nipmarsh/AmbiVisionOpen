@@ -210,9 +210,13 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
     (`calauto::ledShading`, the corners), applied to the captured colours before every output.
   - Then `CALIBRATE={colours}` (chained by the remote, which switches the patterns): on the red, green and blue
     patterns the sensor saturation is swept, and the highest that clips no channel is kept (`calauto::pickSaturation`:
-    unclipped channels are straight lines in the saturation). At that saturation a 3×3 colour matrix in linear light
-    (`calauto::primaryMatrix`, black/red/green/blue/white) is applied first to the captured colours. Both are kept in
-    `<settings>.colours`. The original's saturation 0x65 turned the orange pattern pure red under the laser projector.
+    unclipped channels are straight lines in the saturation). The camera's cross-talk grows with its gain (red seen
+    72/0/6 at gain 16, 173/33/39 at 64), so black and the primaries are measured at several gains: one 3×3 matrix in
+    linear light per gain (`calauto::colourTable`, white balance from the base gain), interpolated on each picture's
+    gain and applied first to the captured colours. Saturation and matrices are kept in `<settings>.colours`. The
+    original's saturation 0x65 turned the orange pattern pure red under the laser projector.
+  - `GAMMAS` is the strip's output gamma (side tables, MagicLink and WLED): the strip turns values into light
+    linearly. The dark-scene floor (`DARK_FLOOR`) is light on the strip, raised through the gamma in `fx::profileFor`.
   - V4L2 only reaches the driver when a control's value changes, and controls outlive the program while the sensor's
     registers do not: `Camera::initSensor` writes every manual value through a different one first. Below gain 16
     the exposure is shortened by whole wheel periods (`setWheelPeriods`), never continuously.

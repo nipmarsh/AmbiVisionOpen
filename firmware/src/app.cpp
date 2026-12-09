@@ -79,29 +79,55 @@ App::App(const std::string &settingsPath, core::Loop *loop)
         }
         logw("tint per LED: %s not written", p.c_str());
     });
-    // Colour matrix of the camera (camera calibration): 9 numbers then the sensor saturation, next to the settings
+    // Colour matrices of the camera by gain (camera calibration), next to the settings: "colours 2 <saturation>",
+    // then one line per gain, "<gain> <9 numbers>". (A first version held one matrix then the saturation.)
     {
-        std::vector<float> m;
+        calauto::ColourTable tab;
+        int sat = 0;
         if (FILE *f = std::fopen((path_ + ".colours").c_str(), "r")) {
-            float v;
-            while (m.size() < 10 && std::fscanf(f, "%f", &v) == 1) m.push_back(v);
+            char tag[16] = {};
+            int ver = 0;
+            if (std::fscanf(f, "%15s %d %d", tag, &ver, &sat) == 3 && std::string(tag) == "colours" && ver == 2) {
+                int g;
+                std::array<float, 9> m;
+                while (std::fscanf(f, "%d %f %f %f %f %f %f %f %f %f", &g, &m[0], &m[1], &m[2], &m[3], &m[4], &m[5], &m[6], &m[7], &m[8]) == 10) {
+                    if (!tab.gains.empty() && g <= tab.gains.back()) break;
+                    tab.gains.push_back(g);
+                    tab.m.push_back(m);
+                }
+            } else {
+                std::rewind(f);
+                std::vector<float> v;
+                float x;
+                while (v.size() < 10 && std::fscanf(f, "%f", &x) == 1) v.push_back(x);
+                if (v.size() >= 9) {
+                    std::array<float, 9> m;
+                    std::copy(v.begin(), v.begin() + 9, m.begin());
+                    tab.gains.push_back(16);
+                    tab.m.push_back(m);
+                    sat = v.size() == 10 ? int(v[9]) : 0;
+                }
+            }
             std::fclose(f);
         }
-        if (m.size() >= 9) logi("colour matrix loaded (sensor saturation %d)", m.size() == 10 ? int(m[9]) : 40);
-        engine_->setMatrix(m.size() >= 9 ? m : std::vector<float>());
+        if (!tab.m.empty()) logi("colour matrices loaded: %zu gains, sensor saturation %d", tab.m.size(), sat);
+        engine_->setColours(tab, sat);
     }
-    engine_->onMatrix([this](const std::vector<float> &m) {
+    engine_->onColours([this](const calauto::ColourTable &tab, int sat) {
         const std::string p = path_ + ".colours", tmp = p + ".tmp";
-        if (m.size() < 9) { std::remove(p.c_str()); return; }
+        if (tab.m.empty()) { std::remove(p.c_str()); return; }
         if (FILE *f = std::fopen(tmp.c_str(), "w")) {
-            // the matrix in 3 rows, then the sensor saturation it was measured at
-            for (size_t i = 0; i < 9; ++i) std::fprintf(f, "%.5f%c", double(m[i]), i % 3 == 2 ? '\n' : ' ');
-            if (m.size() >= 10) std::fprintf(f, "%d\n", int(m[9]));
+            std::fprintf(f, "colours 2 %d\n", sat);
+            for (size_t i = 0; i < tab.m.size(); ++i) {
+                std::fprintf(f, "%d", tab.gains[i]);
+                for (float v : tab.m[i]) std::fprintf(f, " %.5f", double(v));
+                std::fprintf(f, "\n");
+            }
             const bool ok = std::fflush(f) == 0 && ::fsync(fileno(f)) == 0;
             std::fclose(f);
             if (ok && std::rename(tmp.c_str(), p.c_str()) == 0) return;
         }
-        logw("colour matrix: %s not written", p.c_str());
+        logw("colour matrices: %s not written", p.c_str());
     });
     engine_->onCalibApplied([this](int r, int g, int b) {
         cfg_.cameraGainR = r;
@@ -365,7 +391,7 @@ void App::factoryReset()
     std::remove((path_ + ".shading").c_str());      // tint per LED of this camera and screen
     std::remove((path_ + ".colours").c_str());      // colour matrix of this camera and projector
     engine_->setShading({});
-    engine_->setMatrix({});
+    engine_->setColours({}, 0);
     std::remove(sshPasswordMarker().c_str());
     sshPasswordSet_ = false;
     sys::resetSshPassword();

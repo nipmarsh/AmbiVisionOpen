@@ -227,6 +227,83 @@ bool primaryMatrix(const double k[3], const double r[3], const double g[3], cons
     return true;
 }
 
+// Cross-talk of the camera at one gain, in linear light: K = diag(d)·C⁻¹, C's columns the primaries (black
+// removed), d their own channel: K turns each primary into its own channel alone, at the level seen
+static bool crossTalk(const double k[3], const double r[3], const double g[3], const double b[3], double K[3][3])
+{
+    auto lin = [](double v) { v = std::max(0.0, std::min(255.0, v)) / 255.0; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    double C[3][3];
+    const double *p[3] = {r, g, b};
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col) C[row][col] = std::max(0.0, lin(p[col][row]) - lin(k[row]));
+    const double det = C[0][0] * (C[1][1] * C[2][2] - C[1][2] * C[2][1]) - C[0][1] * (C[1][0] * C[2][2] - C[1][2] * C[2][0]) +
+                       C[0][2] * (C[1][0] * C[2][1] - C[1][1] * C[2][0]);
+    const double scale = C[0][0] * C[1][1] * C[2][2];
+    if (!(scale > 1e-6) || !(std::fabs(det) > 0.05 * scale)) return false;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            const int a = (j + 1) % 3, b2 = (j + 2) % 3, c = (i + 1) % 3, d = (i + 2) % 3;
+            K[i][j] = C[i][i] * (C[a][c] * C[b2][d] - C[a][d] * C[b2][c]) / det;
+        }
+    return true;
+}
+
+bool colourTable(const std::vector<GainColours> &seen, size_t base, const double w[3], ColourTable &out)
+{
+    out = ColourTable();
+    if (base >= seen.size()) return false;
+    const GainColours &b0 = seen[base];
+    float mb[9];
+    double Kb[3][3];
+    if (!primaryMatrix(b0.k, b0.r, b0.g, b0.b, w, mb) || !crossTalk(b0.k, b0.r, b0.g, b0.b, Kb)) return false;
+    // white balance of the base gain: primaryMatrix = diag(wc)·K
+    double wc[3];
+    for (int i = 0; i < 3; ++i) {
+        if (!(std::fabs(Kb[i][i]) > 1e-9)) return false;
+        wc[i] = mb[i * 3 + i] / Kb[i][i];
+    }
+    std::vector<std::pair<int, std::array<float, 9>>> rows;
+    for (size_t s = 0; s < seen.size(); ++s) {
+        std::array<float, 9> m{};
+        if (s == base) {
+            std::copy(mb, mb + 9, m.begin());
+        } else {
+            double K[3][3];
+            if (!crossTalk(seen[s].k, seen[s].r, seen[s].g, seen[s].b, K)) continue;
+            bool ok = true;
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    const double v = wc[i] * K[i][j];
+                    if (!(std::fabs(v) <= 3)) ok = false;
+                    m[size_t(i * 3 + j)] = float(v);
+                }
+            if (!ok) continue;
+        }
+        rows.push_back({seen[s].gain, m});
+    }
+    std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    for (const auto &r : rows) {
+        if (!out.gains.empty() && out.gains.back() == r.first) continue;
+        out.gains.push_back(r.first);
+        out.m.push_back(r.second);
+    }
+    return true;
+}
+
+void ColourTable::at(int gain, float o[9]) const
+{
+    if (m.empty()) {
+        for (int i = 0; i < 9; ++i) o[i] = i % 4 == 0 ? 1.f : 0.f;
+        return;
+    }
+    if (gain <= gains.front() || m.size() == 1) { std::copy(m.front().begin(), m.front().end(), o); return; }
+    if (gain >= gains.back()) { std::copy(m.back().begin(), m.back().end(), o); return; }
+    size_t i = 1;
+    while (gains[i] < gain) ++i;
+    const double t = std::log(double(gain) / gains[i - 1]) / std::log(double(gains[i]) / gains[i - 1]);
+    for (int k = 0; k < 9; ++k) o[k] = float(m[i - 1][size_t(k)] + (m[i][size_t(k)] - m[i - 1][size_t(k)]) * t);
+}
+
 size_t pickSaturation(const std::vector<int> &sats, const std::vector<std::array<double, 3>> seen[3], const double black[3], double margin)
 {
     size_t lowest = 0;

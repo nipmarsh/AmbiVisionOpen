@@ -1012,7 +1012,7 @@ onCalib('#calibExposure', async () => {
 onCalib('#calibCamera', async () => {
   calLog.replaceChildren();
   if (!exposureCalibrated()) { renderCalibState(); toast(t('Do step 0 first: exposure')); return; }
-  if (!await askWithMire(calW, 'white', t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself, then measures the colours on the black, red, green, blue and white patterns (switched by themselves when the projector follows the remote). About 1 min.'))) return;
+  if (!await askWithMire(calW, 'white', t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself, then measures the colours on the black, red, green, blue and white patterns (switched by themselves when the projector follows the remote). About 2 min.'))) return;
   calProgress(t('The device is setting the camera gains…'));
   // Messages according to the code returned by the firmware.
   const texts = {

@@ -72,6 +72,24 @@ bool ledShading(const std::vector<double> &leds, const unsigned sides[4], int si
 // (a projector's narrow laser primaries leak into the other channels) is undone, mixtures (orange, skin) follow.
 // false if the patterns do not separate (a channel missing, singular or extreme matrix: |coefficient| > 3).
 bool primaryMatrix(const double k[3], const double r[3], const double g[3], const double b[3], const double w[3], float m[9]);
+// The camera's colours also depend on its GAIN (measured on the red pattern: from gain 46 to 59 red grew ×1.23
+// in light, as the gain, but green ×2.1 and blue ×1.6: a red that came from a dark picture looked paler). So the
+// primaries are measured at several gains, and the matrix follows the gain of each picture.
+struct GainColours {
+    int gain = 16;
+    double k[3] = {}, r[3] = {}, g[3] = {}, b[3] = {}; // black, red, green, blue patterns at that gain
+};
+struct ColourTable {
+    std::vector<int> gains;                // increasing
+    std::vector<std::array<float, 9>> m;   // matrix at each gain
+    // matrix at `gain`: interpolated in log(gain) between the measured ones, the nearest one outside them
+    void at(int gain, float out[9]) const;
+};
+// seen[base] holds the gain the white `w` was measured at: its matrix is primaryMatrix(); the others undo the
+// cross-talk measured at their own gain (each primary keeps its own channel's level, the others go to 0) with the
+// white balance of the base gain. A gain whose patterns do not separate is left out; false if the base fails.
+bool colourTable(const std::vector<GainColours> &seen, size_t base, const double w[3], ColourTable &out);
+
 // Applies it to `n` R,G,B colours in place (0..255 values, through linear light, clamped to 0..255)
 void applyMatrix(const float m[9], uint8_t *rgb, size_t n);
 

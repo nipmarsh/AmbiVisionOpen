@@ -139,5 +139,55 @@ int main()
       ab2[0][1][0] = 61; ab2[0][1][1] = 2;
       make(ab2, seen);
       CHECK(sats[pickSaturation(sats, seen, black)] == 24); }
+    // colour table by gain: a camera whose cross-talk grows with the gain; each gain's red becomes pure red
+    { auto enc = [](double x) { x = std::max(0.0, std::min(1.0, x)); return 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055); };
+      auto lin = [](double v) { const double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+      // camera (linear) = gain/16 · A(gain) · colour, leak l(gain) of each primary into the other channels
+      auto cam = [&](int gain, const double t[3], double out[3]) {
+          const double l = 0.02 * gain / 16.0, s = gain / 16.0 * 0.3;
+          for (int i = 0; i < 3; ++i) out[i] = enc(s * (t[i] + l * (t[(i + 1) % 3] + t[(i + 2) % 3])));
+      };
+      const double tk[3] = {0, 0, 0}, tr[3] = {1, 0, 0}, tg[3] = {0, 1, 0}, tb[3] = {0, 0, 1}, tw[3] = {1, 1, 1};
+      std::vector<GainColours> seen;
+      for (int gain : {16, 32, 64}) {
+          GainColours gc;
+          gc.gain = gain;
+          cam(gain, tk, gc.k); cam(gain, tr, gc.r); cam(gain, tg, gc.g); cam(gain, tb, gc.b);
+          seen.push_back(gc);
+      }
+      double w[3];
+      cam(16, tw, w);
+      ColourTable tab;
+      CHECK(colourTable(seen, 0, w, tab));
+      CHECK(tab.gains.size() == 3 && tab.gains.front() == 16 && tab.gains.back() == 64);
+      // red at gain 64 (leak 8 %): pure red through the table's matrix at 64
+      double c[3];
+      cam(64, tr, c);
+      float m[9];
+      tab.at(64, m);
+      uint8_t px[3] = {uint8_t(std::lround(c[0])), uint8_t(std::lround(c[1])), uint8_t(std::lround(c[2]))};
+      applyMatrix(m, px, 1);
+      CHECK(px[1] <= 2 && px[2] <= 2 && px[0] > 150);
+      // in between (gain 45, leak 5.6 %): interpolated, still close to pure red
+      cam(45, tr, c);
+      tab.at(45, m);
+      uint8_t q[3] = {uint8_t(std::lround(c[0])), uint8_t(std::lround(c[1])), uint8_t(std::lround(c[2]))};
+      applyMatrix(m, q, 1);
+      CHECK(lin(q[1]) / lin(q[0]) < 0.006 && lin(q[2]) / lin(q[0]) < 0.006);
+      // without correction the green share would have been ~5 %
+      CHECK(lin(c[1]) / lin(c[0]) > 0.04);
+      // white at the base gain stays neutral
+      tab.at(16, m);
+      uint8_t ww[3] = {uint8_t(std::lround(w[0])), uint8_t(std::lround(w[1])), uint8_t(std::lround(w[2]))};
+      applyMatrix(m, ww, 1);
+      CHECK(std::abs(ww[0] - ww[1]) <= 1 && std::abs(ww[1] - ww[2]) <= 1);
+      // outside the measured gains: the nearest
+      float a[9], b2[9];
+      tab.at(8, a); tab.at(16, b2);
+      CHECK(std::equal(a, a + 9, b2));
+      // empty table: identity
+      ColourTable none;
+      none.at(30, a);
+      CHECK(a[0] == 1 && a[4] == 1 && a[8] == 1 && a[1] == 0); }
     return report("calib_auto");
 }

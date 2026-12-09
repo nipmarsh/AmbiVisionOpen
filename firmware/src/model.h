@@ -39,8 +39,8 @@ struct DeviceConfig {
     int wallMode = 0, wallManualColor = 0;
     int colorsStabilization = 0;
     // Extension: gain per side and per channel in % (left, top, right, bottom × R, G, B)
-    // WLED strip only: white balance (LED_WHITE, K, 6600 = neutral). No strip gamma: the colours are calibrated
-    // on a linear output, a gamma on top (tried: WLED's 2.8) only spoils them.
+    // WLED strip only: white balance (LED_WHITE, K, 6600 = neutral). WLED's own gamma stays off (its 2.8 spoilt the
+    // colours): the output gamma is GAMMAS above, shared with the MagicLink (1.5 chosen by eye on the box).
     int wledWhiteK = 6600;
     int wledGain[3] = {100, 100, 100}; // measured by CALIBRATE={strip} (LED_WHITE r g b, %)
     // Measured by the camera calibration on the grey pattern (the camera's per-side colour shading): it corrects

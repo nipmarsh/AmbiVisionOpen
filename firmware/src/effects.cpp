@@ -128,7 +128,11 @@ Profile profileFor(const DeviceConfig &c)
     p.mixing = user ? c.userMixingRatio : c.generalMixingRatio;
     p.eyestrain = user ? c.userEyestrainDeadzone : c.generalEyestrainDeadzone;
     p.fps = user ? c.userFPS : c.generalFPS;
-    p.darkFloor = std::max(0, std::min(40, c.darkFloor));
+    // The floor is light on the strip: the output gamma (GAMMAS, mean of the three) comes after, so it is raised
+    // through its inverse here (40 at gamma 1.5: 14 on the strip, as at gamma 1)
+    const double gm = std::max(10, c.gammaRed + c.gammaGreen + c.gammaBlue) / 300.0;
+    const double fl = std::max(0, std::min(40, c.darkFloor)) / 255.0;
+    p.darkFloor = float(255.0 * std::pow(fl, 1.0 / gm));
     switch (c.captureMode) {
     case 2: p.smoothing = std::min(30, p.smoothing * 2); break; // soft
     case 3: p.smoothing /= 3; p.eyestrain /= 2; break;        // fast

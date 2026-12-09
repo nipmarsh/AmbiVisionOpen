@@ -5,6 +5,7 @@
 #include "activity.h"
 #include "audio_fx.h"
 #include "calib.h"
+#include "calib_auto.h"
 #include "core/loop.h"
 #include "core/thread.h"
 #include "effects.h"
@@ -100,11 +101,11 @@ public:
     // setShading: any thread; onShading: a new measurement, to keep (main loop)
     void setShading(std::vector<float> s);
     void onShading(std::function<void(const std::vector<float> &)> f) { shadingCb_ = std::move(f); }
-    // Colour matrix of the camera (calauto::primaryMatrix, 9 values, then the sensor saturation it was measured at;
-    // empty: none, default saturation), applied first to the captured colours, capture mode only.
-    // setMatrix: any thread; onMatrix: a new measurement (10 values), to keep (main loop)
-    void setMatrix(std::vector<float> m);
-    void onMatrix(std::function<void(const std::vector<float> &)> f) { matrixCb_ = std::move(f); }
+    // Colour matrices of the camera by gain (calauto::colourTable; empty: none) and the sensor saturation they were
+    // measured at (≤ 0: default), applied first to the captured colours with the matrix of the picture's gain,
+    // capture mode only. setColours: any thread; onColours: a new measurement, to keep (main loop)
+    void setColours(calauto::ColourTable t, int saturation);
+    void onColours(std::function<void(const calauto::ColourTable &, int)> f) { coloursCb_ = std::move(f); }
 
     // Content presence from moving pictures (drives standby; see activity.h). Safe across threads.
     bool contentActive() const { return contentActive_; }
@@ -145,8 +146,8 @@ private:
     std::function<void(int, int, int)> calibApplied_;
     std::function<void(const std::vector<float> &)> shadingCb_;
     std::shared_ptr<const std::vector<float>> shading_; // under mutex_
-    std::function<void(const std::vector<float> &)> matrixCb_;
-    std::shared_ptr<const std::vector<float>> matrix_;  // under mutex_ (9 values)
+    std::function<void(const calauto::ColourTable &, int)> coloursCb_;
+    std::shared_ptr<const calauto::ColourTable> colours_; // under mutex_
     // Moving-picture detection (dedicated motionJob_ thread; detector_ and motionPrev_ are only touched
     // by that thread, serialised by motionBusy_ + join)
     act::ActivityDetector detector_;

@@ -289,8 +289,11 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
         for (int c = 0; c < 3; ++c) {
             const float kc = k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f;
             for (int i = 0; i < 256; ++i) {
-                const int g = int(std::pow(i / 255.0, p.gamma[c] / 100.0) * 255.0);
-                int v = std::min(255, int(float(g) * kc));
+                // gamma 100: exactly the original (two truncations); otherwise one rounding, so the low levels
+                // keep their balance (a white of 14 at gamma 1.5 was truncated to 2/1/0: pink)
+                int v;
+                if (p.gamma[c] == 100) v = std::min(255, int(float(int(std::pow(i / 255.0, 1.0) * 255.0)) * kc));
+                else v = std::min(255, int(std::lround(std::pow(i / 255.0, p.gamma[c] / 100.0) * 255.0 * kc)));
                 v = std::min(v, std::max(0, std::min(255, lim[c])));
                 out.lut[s][c][i] = uint8_t(eightBits ? v : v >> 3);
             }

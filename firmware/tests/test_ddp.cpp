@@ -2,6 +2,7 @@
 // (side tables + strip start, R,G,B order) and the /json/info answer.
 #include "../src/ddp.h"
 #include "check.h"
+#include <cmath>
 #include <string>
 
 static unsigned be32(const ml::Bytes &p, size_t i) { return unsigned(p[i]) << 24 | unsigned(p[i + 1]) << 16 | unsigned(p[i + 2]) << 8 | p[i + 3]; }
@@ -123,5 +124,17 @@ int main()
         CHECK(!ddp::parseInfo(R"({"leds":{"count":100000},"ver":"x"})", i)); // beyond ddp::MAX_LEDS
     }
 
+    {   // output gamma: the faint white of dark scenes stays balanced (it was truncated to 2/1/0, pink, at 1.5)
+        ml::LutParams lp;
+        lp.gamma[0] = lp.gamma[1] = lp.gamma[2] = 150;
+        lp.side[0] = 50; lp.overall = 100;
+        ml::SideLuts l;
+        ml::buildLuts(l, lp, true, 9, false);
+        const int v = int(std::lround(255.0 * std::pow(37 / 255.0, 1.5)));    // 14: the floor raised by effects
+        CHECK(l.lut[0][0][37] == v && l.lut[0][1][37] == v && l.lut[0][2][37] == v);
+        lp.gamma[0] = lp.gamma[1] = lp.gamma[2] = 100;                       // gamma 1: the original's tables
+        ml::buildLuts(l, lp, true, 9, false);
+        CHECK(l.lut[0][0][14] == 14 && l.lut[0][0][255] == 255);
+    }
     return report("ddp");
 }
