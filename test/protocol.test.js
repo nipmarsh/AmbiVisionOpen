@@ -239,7 +239,7 @@ test('countAcks: the firmware answer "AmbiVisionOk", several in one TCP chunk', 
   assert.equal(parsePayload('AmbiVisionOk\n').type, 'CONFIRMATION');
 });
 
-test('Strip colours: LED_WHITE= k{K} and LED_GAMMA= {×10} (output in use)', () => {
+test('Strip colours: LED_WHITE= k{K} and LED_GAMMA= {×10} (WLED strip)', () => {
   const st = parsePayload('5 LED_WHITE= k{5200}\n LED_GAMMA= {28}\n').state;
   assert.equal(st.ledWhite, 5200);
   assert.equal(st.ledGamma, 2.8);

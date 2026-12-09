@@ -51,7 +51,7 @@ static std::string fingerprint(const DeviceConfig &c)
     AMBI_POINTS(FP_PT)
     o << c.magicLinkID << "\n";
     for (int i = 0; i < 12; ++i) o << c.zoneGain[i / 3][i % 3] << ",";
-    for (int i = 0; i < 2; ++i) o << c.ledWhiteK[i] << "," << c.ledGamma[i] << ",";
+    o << c.wledWhiteK << "," << c.wledGamma << ",";
     for (const HueLight &h : c.hueLights) o << "\n" << h.name << "\t" << h.id << "\t" << h.from << "\t" << h.to << "\t" << h.x << "\t" << h.y;
     return o.str();
 }
@@ -102,12 +102,11 @@ DeviceConfig load(const std::string &path)
     const std::vector<std::string> g = split(s.getString(SECTION, "zoneGains"), ',', true);
     if (g.size() == 12)
         for (int i = 0; i < 12; ++i) c.zoneGain[i / 3][i % 3] = strToInt(g[size_t(i)]);
+    // builds 112-113 stored "MagicLink,WLED" pairs: the WLED value is the second one
     const std::vector<std::string> wk = split(s.getString(SECTION, "ledWhiteK"), ',', true);
-    if (wk.size() == 2)
-        for (int i = 0; i < 2; ++i) c.ledWhiteK[i] = strToInt(wk[size_t(i)]);
+    if (!wk.empty()) c.wledWhiteK = strToInt(wk.back());
     const std::vector<std::string> lg = split(s.getString(SECTION, "ledGamma"), ',', true);
-    if (lg.size() == 2)
-        for (int i = 0; i < 2; ++i) c.ledGamma[i] = strToInt(lg[size_t(i)]);
+    if (!lg.empty()) c.wledGamma = strToInt(lg.back());
     for (const std::string &l : s.getStringList(SECTION, "hueLightsV2")) {
         const std::vector<std::string> f = split(l, '\t', false);
         if (f.size() < 6) continue;
@@ -142,8 +141,8 @@ static bool writeIni(const std::string &tmp, const DeviceConfig &c)
     std::string g;
     for (int i = 0; i < 12; ++i) g += (i ? "," : "") + std::to_string(c.zoneGain[i / 3][i % 3]);
     s.setString(SECTION, "zoneGains", g);
-    s.setString(SECTION, "ledWhiteK", std::to_string(c.ledWhiteK[0]) + "," + std::to_string(c.ledWhiteK[1]));
-    s.setString(SECTION, "ledGamma", std::to_string(c.ledGamma[0]) + "," + std::to_string(c.ledGamma[1]));
+    s.setString(SECTION, "ledWhiteK", std::to_string(c.wledWhiteK));
+    s.setString(SECTION, "ledGamma", std::to_string(c.wledGamma));
     std::vector<std::string> lights;
     lights.reserve(c.hueLights.size());
     for (const HueLight &h : c.hueLights)

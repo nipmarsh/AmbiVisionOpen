@@ -522,7 +522,8 @@ $('#showWhite').addEventListener('click', async () => {
   renderHome();
 });
 function renderWhite() {
-  $('#whiteCard').hidden = S.ledWhite == null;
+  // WLED strip only (the MagicLink strip keeps the shaping of its controller)
+  $('#whiteCard').hidden = S.ledWhite == null || !S.wled?.enabled;
   whiteSlider.set(S.ledWhite);
   gammaSlider.set(S.ledGamma);
   $('#showWhite').textContent = whiteShow ? t('Stop showing white (back to the previous mode)') : t('Show white on the strip');

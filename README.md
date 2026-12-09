@@ -421,8 +421,8 @@ over the sides. Then, in the **LED** tab, set the LEDs per side and the strip st
 type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *Strip colours*: *Show
 white on the strip*, then lower the **colour temperature** until the white looks neutral (WS2815 whites tend
 to look blue: around 5000 K; 6600 K changes nothing), and set the **gamma correction** (WLED recommends 2.8
-for these strips: truer, more saturated colours, darker dark scenes; 1.0 = none). Both are kept apart for
-the MagicLink strip and the WLED strip. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
+for these strips: truer, more saturated colours, darker dark scenes; 1.0 = none). This card only shows
+with WLED: the MagicLink strip keeps the shaping of its own controller. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 
 ## 9. Updates, SSH, factory reset

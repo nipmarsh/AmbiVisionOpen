@@ -296,14 +296,12 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             c.reductionBlue = clampi(e.byLabel('b', c.reductionBlue), 0, 255);
             ch.colors = true;
         } else if (k == "LED_WHITE") {
-            // Extension: white balance of the strip of the output in use, as a colour temperature k{K}
-            int &w = c.ledWhiteK[c.wledEnabled ? 1 : 0];
-            w = clampi(e.byLabel('k', w), 2500, 10000);
+            // Extension: white balance of the WLED strip, as a colour temperature k{K}
+            c.wledWhiteK = clampi(e.byLabel('k', c.wledWhiteK), 2500, 10000);
             ch.colors = true;
         } else if (k == "LED_GAMMA") {
-            // Extension: gamma ×10 of the strip of the output in use (10 = none, WLED recommends 28)
-            int &g = c.ledGamma[c.wledEnabled ? 1 : 0];
-            g = clampi(e.num(0, g), 10, 30);
+            // Extension: gamma ×10 of the WLED strip (10 = none, WLED recommends 28)
+            c.wledGamma = clampi(e.num(0, c.wledGamma), 10, 30);
             ch.colors = true;
         } else if (k == "WLED_SCAN") {
             ch.wledScan = true;
@@ -530,8 +528,8 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " BRIGHTNESS= l{" << c.cLeftBrightness << "} t{" << c.cTopBrightness << "} r{" << c.cRightBrightness << "} b{" << c.cBottomBrightness << "}\n";
     o << " GAMMAS= r{" << c.gammaRed << "} g{" << c.gammaGreen << "} b{" << c.gammaBlue << "}\n";
     o << " SCALE= r{" << c.reductionRed << "} g{" << c.reductionGreen << "} b{" << c.reductionBlue << "}\n";
-    o << " LED_WHITE= k{" << c.ledWhiteK[c.wledEnabled ? 1 : 0] << "}\n";
-    o << " LED_GAMMA= {" << c.ledGamma[c.wledEnabled ? 1 : 0] << "}\n";
+    o << " LED_WHITE= k{" << c.wledWhiteK << "}\n";
+    o << " LED_GAMMA= {" << c.wledGamma << "}\n";
     o << " ZONE_GAINS=";
     const char sides[4] = {'l', 't', 'r', 'b'};
     for (int s = 0; s < 4; ++s) o << " " << sides[s] << "{" << c.zoneGain[s][0] << "}{" << c.zoneGain[s][1] << "}{" << c.zoneGain[s][2] << "}";
@@ -738,8 +736,8 @@ void sanitize(DeviceConfig &c)
     cl(c.reductionRed, 0, 255); cl(c.reductionGreen, 0, 255); cl(c.reductionBlue, 0, 255);
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
-    for (int &v : c.ledWhiteK) cl(v, 2500, 10000);
-    for (int &v : c.ledGamma) cl(v, 10, 30);
+    cl(c.wledWhiteK, 2500, 10000);
+    cl(c.wledGamma, 10, 30);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);
     for (Point *pt : {&c.screenTrackA, &c.screenTrackB, &c.screenTrackC, &c.screenTrackD}) {

@@ -424,8 +424,6 @@ void App::applyConfig()
     s.luts.side[0] = cfg_.cLeftBrightness; s.luts.side[1] = cfg_.cTopBrightness;
     s.luts.side[2] = cfg_.cRightBrightness; s.luts.side[3] = cfg_.cBottomBrightness;
     s.luts.overall = cfg_.overallBrigthness;
-    s.luts.kelvin = cfg_.ledWhiteK[0];
-    s.luts.stripGamma = cfg_.ledGamma[0];
     s.luts.limit[0] = cfg_.reductionRed; s.luts.limit[1] = cfg_.reductionGreen; s.luts.limit[2] = cfg_.reductionBlue;
     // ZONE_GAINS corrects the camera's per-side colour shading: captured colours only (in ambiance or audio
     // mode it tinted fixed colours, e.g. a green white)
@@ -475,8 +473,8 @@ void App::applyConfig()
     w.addr = cfg_.wledAddr;
     w.layout = s.layout;
     w.luts = s.luts;
-    w.luts.kelvin = cfg_.ledWhiteK[1]; // the WLED strip has its own LEDs: its own white and gamma
-    w.luts.stripGamma = cfg_.ledGamma[1];
+    w.luts.kelvin = cfg_.wledWhiteK; // the WLED strip has its own LEDs: its own white and gamma
+    w.luts.stripGamma = cfg_.wledGamma;
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
     wled_->configure(w);

@@ -53,7 +53,7 @@ const FR = {
   "LED sync (MagicLink)": "Synchronisation des LED (MagicLink)",
   "LED strip output": "Sortie vers la bande LED",
   "Strip colours": "Couleurs de la bande",
-  "Each strip has its own white and its own response: set them with white shown on the strip. Kept apart for the MagicLink strip and the WLED strip.": "Chaque bande a son propre blanc et sa propre réponse : règle-les avec du blanc affiché sur la bande. Réglages séparés pour la bande MagicLink et la bande WLED.",
+  "WLED strip: set its white and its response with white shown on the strip.": "Bande WLED : règle son blanc et sa réponse avec du blanc affiché sur la bande.",
   "White balance (colour temperature)": "Balance des blancs (température de couleur)",
   "− warmer (less blue)": "− plus chaud (moins bleu)",
   "colder +": "plus froid +",

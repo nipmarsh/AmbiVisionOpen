@@ -122,7 +122,7 @@ export const build = {
   // 1280×720 capture (16:9 band of the field at double resolution) or 640×480
   cameraHd: (on) => settings(` CAMERA_HD={${b(on)}}\n`),
   // Per-side LED output gains, in % (100 = neutral): { l:[r,g,b], t, r, b }
-  // Strip in use (MagicLink or WLED, stored apart by the box): white balance as a colour temperature
+  // WLED strip: white balance as a colour temperature
   // (K, 2500..10000 by 100, 6600 = neutral) and gamma (1.0..3.0, sent ×10; WLED recommends 2.8)
   ledWhite: (k) => settings(` LED_WHITE= k{${Math.max(2500, Math.min(10000, Math.round(k / 100) * 100))}}\n`),
   ledGamma: (g) => settings(` LED_GAMMA= {${Math.max(10, Math.min(30, Math.round(g * 10)))}}\n`),
