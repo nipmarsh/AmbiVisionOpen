@@ -59,6 +59,13 @@ const FR = {
   "WLED strip: the device sends it the same colours as the MagicLink (its white balance included). Adjust the temperature by eye if you wish.": "Bande WLED : le boîtier lui envoie les mêmes couleurs qu'au MagicLink (sa balance des blancs comprise). Ajuste la température à l'œil si tu veux.",
   "Channel gains: red {r} % · green {g} % · blue {b} %": "Gains des canaux : rouge {r} % · vert {g} % · bleu {b} %",
   "6600 K changes nothing. Lower it for a warmer white.": "6600 K ne change rien. Baisse-la pour un blanc plus chaud.",
+  "Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself, then measures the colours on the black, red, green, blue and white patterns (switched by themselves when the projector follows the remote). About 1 min.": "Affiche une image blanche plein écran (mire), lumière de la pièce éteinte, puis continue. Le boîtier éteint les LED, règle les gains tout seul, puis mesure les couleurs sur les mires noire, rouge, verte, bleue et blanche (changées toutes seules quand le projecteur suit la télécommande). Environ 1 min.",
+  "Set the test pattern to {c}, then continue.": "Mets la mire en {c}, puis continue.",
+  "Camera colours": "Couleurs de la caméra",
+  "Colour matrix not measured: colours as seen by the camera.": "Matrice de couleur non mesurée : couleurs telles que la caméra les voit.",
+  "red": "rouge",
+  "green": "vert",
+  "blue": "bleu",
   // Matter bridge
   "Google Home, Alexa (Matter)": "Google Home, Alexa (Matter)",
   "The device shows up in Google Home, Alexa, Apple Home or Home Assistant as three devices: <b>Ambilight</b> (follows the screen), <b>Ambiance</b> (fixed colour) and <b>Musique</b>, with the brightness.": "Le boîtier apparaît dans Google Home, Alexa, Apple Home ou Home Assistant sous la forme de trois appareils : <b>Ambilight</b> (suit l'écran), <b>Ambiance</b> (couleur fixe) et <b>Musique</b>, avec la luminosité.",

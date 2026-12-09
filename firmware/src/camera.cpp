@@ -227,7 +227,7 @@ bool Camera::open(const std::string &dev, int width, int height, int fps)
 void Camera::close()
 {
     std::lock_guard<std::recursive_mutex> l(ctlM_);
-    emaxCache_ = expoSet_ = gainSet_ = -1;
+    emaxCache_ = expoSet_ = gainSet_ = satSet_ = -1;
     if (fd_ < 0) return;
     v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     xioctl(VIDIOC_STREAMOFF, &type);
@@ -388,15 +388,27 @@ void Camera::initSensor()
         return;
     }
     // Everything MANUAL (otherwise auto-exposure fights the imposed gain: measured, dark grey 176/255 at gain 5
-    // and 189 at gain 250). Exposure locked to the projector colour wheel (baseExposure); saturation 0x65.
+    // and 189 at gain 250). Exposure locked to the projector colour wheel (baseExposure).
+    // Saturation 40 until the camera calibration measures it (calauto::pickSaturation): the original's 0x65 crushed
+    // mid colours under laser light (orange pattern seen as 222/0/0, still 161/7/0 at 64; 165/50/24 at 40).
     setCtrl(V4L2_CID_EXPOSURE_AUTO, V4L2_EXPOSURE_MANUAL);
     setCtrl(V4L2_CID_AUTOGAIN, 0);
     setCtrl(V4L2_CID_AUTO_WHITE_BALANCE, 0);
+    // V4L2 only calls the driver when a control's value CHANGES, and the controls outlive the program while the
+    // sensor's registers do not (stream start, previous mode): after a restart the driver said exposure 740 but
+    // the sensor exposed a fraction of the wheel period (screen in red/green/blue bands, colour wheel on the
+    // LEDs). Each value is therefore written through a different one first, so it really reaches the sensor.
+    auto force = [this](unsigned id, int v) { setCtrl(id, v > 1 ? v - 1 : v + 1); setCtrl(id, v); };
     const int emax = baseExposure();
-    if (emax > 0) setCtrl(V4L2_CID_EXPOSURE, emax);
+    if (emax > 0) force(V4L2_CID_EXPOSURE, emax);
+    force(V4L2_CID_ANALOGUE_GAIN, 16);
+    force(V4L2_CID_RED_BALANCE, 1569);
+    force(V4L2_CID_BLUE_BALANCE, 1483);
+    force(V4L2_CID_SATURATION, 40);
+    satSet_ = 40;
+    expoSet_ = gainSet_ = -1;
     setAwb(0x32A, 0x203, 0x248);
     setGain(100);
-    setCtrl(V4L2_CID_SATURATION, 0x65);
     logi("camera: manual settings through V4L2 controls (exposure %d lines)", emax);
 }
 
@@ -408,11 +420,34 @@ void Camera::setGain(int g)
     g = std::max(0, std::min(1023, g)); // 10 bits
     // The sensor does not go below ×1 (gain 16: measured, 0 and 16 give the same picture). Below that, the
     // exposure time is shortened in the same proportion: 0..16 darkens further (0 = 1 line, almost black), for
-    // a very bright screen.
+    // a very bright screen. Locked to the projector wheel (n periods), it is shortened by whole periods (k/n,
+    // at least one): 655 lines out of 740 (gain 14) put the wheel's colour bands back on the LEDs.
     const int emax = std::max(1, baseExposure());
-    const int expo = g >= 16 ? emax : std::max(1, emax * g / 16), ag = std::max(g, 16);
+    int expo = g >= 16 ? emax : std::max(1, emax * g / 16);
+    if (g < 16 && wheelPeriods_ > 0) {
+        const int k = std::max(1, wheelPeriods_ * g / 16);
+        expo = std::max(1, int(std::lround(double(emax) * k / wheelPeriods_)));
+    }
+    const int ag = std::max(g, 16);
     if (expo != expoSet_ && setCtrl(V4L2_CID_EXPOSURE, expo)) expoSet_ = expo;
     if (ag != gainSet_ && setCtrl(V4L2_CID_ANALOGUE_GAIN, ag)) gainSet_ = ag;
+}
+
+void Camera::setWheelPeriods(int n)
+{
+    std::lock_guard<std::recursive_mutex> l(ctlM_);
+    n = std::max(0, n);
+    if (n == wheelPeriods_) return;
+    wheelPeriods_ = n;
+    if (sensorFd_ >= 0 && lastGain_ >= 0) setGain(lastGain_);
+}
+
+void Camera::setSaturation(int s)
+{
+    std::lock_guard<std::recursive_mutex> l(ctlM_);
+    if (sensorFd_ < 0) return;
+    s = std::max(0, std::min(255, s));
+    if (s != satSet_ && setCtrl(V4L2_CID_SATURATION, s)) satSet_ = s;
 }
 
 void Camera::setAwb(int r, int g, int b)

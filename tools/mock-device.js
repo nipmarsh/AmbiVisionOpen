@@ -166,6 +166,32 @@ function cancelExposureJob() {
   calLine(false, 100, 5, 'exposure');
 }
 
+// Colour matrix (CALIBRATE={colours}): asks for each pattern (pattern:<n>), then logs a result
+let colours = null;
+function coloursAsk() {
+  const pats = [1, 2, 3, 4, 0];
+  const n = pats[colours.step];
+  s.lines.CALIBRATION_ASK = ` CALIBRATION_ASK= {pattern:${n}}`;
+  calLine(true, 5 + 18 * colours.step, 0, 'colours', true);
+}
+function startColoursJob() {
+  delete s.lines.CALIBRATION_LOG; delete s.lines.CALIBRATION_ASK;
+  colours = { step: 0 };
+  coloursAsk();
+}
+function continueColoursJob() {
+  const logs = ['Colours: black seen as 1/1/1.', 'Colours: red seen, by saturation: 101 185/0/0 · 40 83/0/3 · 16 45/6/10.',
+    'Colours: green seen, by saturation: 101 0/144/0 · 40 12/91/9 · 16 39/72/37.', 'Colours: blue seen, by saturation: 101 0/0/241 · 40 0/0/123 · 16 3/4/61.',
+    'Colours: white seen as 155/151/152.'];
+  delete s.lines.CALIBRATION_ASK;
+  calLog(logs[colours.step]);
+  if (++colours.step < 5) { setTimeout(() => colours && coloursAsk(), 500); calLine(true, 5 + 18 * colours.step, 0, 'colours'); return; }
+  calLog('Sensor saturation: 32 (the highest that clips no channel of the projector\'s primaries).');
+  calLog('Colour matrix: [1.04 -0.09 0.00] [0.00 1.03 -0.00] [-0.03 -0.07 1.10].');
+  calLine(false, 100, 0, 'colours');
+  colours = null;
+}
+
 // Screen + lens, and lens only (calibrations run by the device): simulated result
 function geometryJob(name) {
   delete s.lines.CALIBRATION_LOG; delete s.lines.CALIBRATION_ASK;
@@ -239,7 +265,10 @@ function handle(text, reply) {
           else if (cal[1] === 'exposure') startExposureJob();
           else if (cal[1] === 'screen' || cal[1] === 'lens') geometryJob(cal[1]);
           else if (cal[1] === 'strip') stripJob();
+          else if (cal[1] === 'colours') startColoursJob();
+          else if (cal[1] === 'continue' && colours) continueColoursJob();
           else if (cal[1] === 'continue') continueExposureJob();
+          else if (cal[1] === 'cancel' && colours) { colours = null; delete s.lines.CALIBRATION_ASK; calLog('Cancelled.'); calLine(false, 100, 5, 'colours'); }
           else if (cal[1] === 'cancel' && expo) cancelExposureJob();
           else if (cal[1] === 'undo' || cal[1] === 'cancel') undoCameraCalib();
           continue; // hold / release: no standby hold, nothing to simulate

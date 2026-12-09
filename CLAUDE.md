@@ -208,6 +208,14 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   - Camera colour is solved with ridge and bounded least squares; a tint correction follows, from the colour the
     mapper gives each LED on the pattern: one gain per side (`ZONE_GAINS`) and the rest per LED
     (`calauto::ledShading`, the corners), applied to the captured colours before every output.
+  - Then `CALIBRATE={colours}` (chained by the remote, which switches the patterns): on the red, green and blue
+    patterns the sensor saturation is swept, and the highest that clips no channel is kept (`calauto::pickSaturation`:
+    unclipped channels are straight lines in the saturation). At that saturation a 3×3 colour matrix in linear light
+    (`calauto::primaryMatrix`, black/red/green/blue/white) is applied first to the captured colours. Both are kept in
+    `<settings>.colours`. The original's saturation 0x65 turned the orange pattern pure red under the laser projector.
+  - V4L2 only reaches the driver when a control's value changes, and controls outlive the program while the sensor's
+    registers do not: `Camera::initSensor` writes every manual value through a different one first. Below gain 16
+    the exposure is shortened by whole wheel periods (`setWheelPeriods`), never continuously.
   - The tests in `tests/test_calib*.cpp` hold values from `tools/calib-ref.js`.
 - **Hue** (`hue.cpp`):
   - SSDP discovery and pairing with the bridge button. Each light follows the average of a segment of

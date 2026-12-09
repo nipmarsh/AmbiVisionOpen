@@ -192,4 +192,96 @@ bool ledShading(const std::vector<double> &leds, const unsigned sides[4], int si
     return true;
 }
 
+bool primaryMatrix(const double k[3], const double r[3], const double g[3], const double b[3], const double w[3], float m[9])
+{
+    auto lin = [](double v) { v = std::max(0.0, std::min(255.0, v)) / 255.0; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    // C: columns = the primaries in linear light, black removed
+    double C[3][3], wl[3];
+    const double *p[3] = {r, g, b};
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) C[row][col] = std::max(0.0, lin(p[col][row]) - lin(k[row]));
+        wl[row] = std::max(0.0, lin(w[row]) - lin(k[row]));
+    }
+    const double det = C[0][0] * (C[1][1] * C[2][2] - C[1][2] * C[2][1]) - C[0][1] * (C[1][0] * C[2][2] - C[1][2] * C[2][0]) +
+                       C[0][2] * (C[1][0] * C[2][1] - C[1][1] * C[2][0]);
+    const double scale = C[0][0] * C[1][1] * C[2][2];
+    if (!(scale > 1e-6) || !(std::fabs(det) > 0.05 * scale)) return false;
+    double I[3][3];
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            const int a = (j + 1) % 3, b2 = (j + 2) % 3, c = (i + 1) % 3, d = (i + 2) % 3;
+            I[i][j] = (C[a][c] * C[b2][d] - C[a][d] * C[b2][c]) / det; // inverse = adjugate / det
+        }
+    // white through the inverse: how much of each primary it holds; each row scaled so it gives the white's mean
+    double alpha[3], mean = (wl[0] + wl[1] + wl[2]) / 3;
+    for (int i = 0; i < 3; ++i) alpha[i] = I[i][0] * wl[0] + I[i][1] * wl[1] + I[i][2] * wl[2];
+    if (!(mean > 1e-4)) return false;
+    for (int i = 0; i < 3; ++i) {
+        if (!(alpha[i] > 1e-4)) return false;
+        for (int j = 0; j < 3; ++j) {
+            const double v = I[i][j] / alpha[i] * mean;
+            if (!(std::fabs(v) <= 3)) return false;
+            m[i * 3 + j] = float(v);
+        }
+    }
+    return true;
+}
+
+size_t pickSaturation(const std::vector<int> &sats, const std::vector<std::array<double, 3>> seen[3], const double black[3], double margin)
+{
+    size_t lowest = 0;
+    for (size_t i = 1; i < sats.size(); ++i)
+        if (sats[i] < sats[lowest]) lowest = i;
+    double ok[64];
+    const size_t n = std::min<size_t>(sats.size(), 64);
+    for (size_t i = 0; i < n; ++i) ok[i] = 1;
+    for (int p = 0; p < 3; ++p)
+        for (int c = 0; c < 3; ++c) {
+            if (c == p) continue;
+            // least squares over the unclipped points
+            double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+            for (size_t i = 0; i < n && i < seen[p].size(); ++i) {
+                const double v = seen[p][i][size_t(c)] - black[c];
+                if (v < 6) continue;
+                const double x = sats[i];
+                sw += 1; sx += x; sy += v; sxx += x * x; sxy += x * v;
+            }
+            const double den = sw * sxx - sx * sx;
+            if (sw < 2 || !(std::fabs(den) > 1e-9)) continue; // too weak to measure, and to matter
+            const double b = (sw * sxy - sx * sy) / den, a = (sy - b * sx) / sw;
+            for (size_t i = 0; i < n; ++i)
+                if (a + b * sats[i] < margin) ok[i] = 0;
+        }
+    size_t best = n;
+    for (size_t i = 0; i < n; ++i)
+        if (ok[i] && (best == n || sats[i] > sats[best])) best = i;
+    return best == n ? lowest : best;
+}
+
+void applyMatrix(const float m[9], uint8_t *rgb, size_t n)
+{
+    static const std::array<float, 256> toLin = [] {
+        std::array<float, 256> a{};
+        for (int i = 0; i < 256; ++i) a[size_t(i)] = float(lut()[size_t(i)]);
+        return a;
+    }();
+    static constexpr int N = 4096;
+    static const std::array<uint8_t, N + 1> toEnc = [] {
+        std::array<uint8_t, N + 1> a{};
+        for (int i = 0; i <= N; ++i) {
+            const double x = double(i) / N;
+            const double e = x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055;
+            a[size_t(i)] = uint8_t(std::lround(std::max(0.0, std::min(1.0, e)) * 255));
+        }
+        return a;
+    }();
+    for (size_t i = 0; i < n; ++i, rgb += 3) {
+        const float l[3] = {toLin[rgb[0]], toLin[rgb[1]], toLin[rgb[2]]};
+        for (int c = 0; c < 3; ++c) {
+            const float v = m[c * 3] * l[0] + m[c * 3 + 1] * l[1] + m[c * 3 + 2] * l[2];
+            rgb[c] = toEnc[size_t(std::lround(std::max(0.f, std::min(1.f, v)) * N))];
+        }
+    }
+}
+
 } // namespace calauto

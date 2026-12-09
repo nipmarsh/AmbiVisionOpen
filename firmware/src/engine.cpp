@@ -106,6 +106,7 @@ void Engine::startJob(const std::string &name)
     if (name == "exposure") jobKind_ = 1;
     else if (name == "screen") jobKind_ = 3;
     else if (name == "lens") jobKind_ = 4;
+    else if (name == "colours") jobKind_ = 6;
 }
 
 Engine::JobText Engine::jobText() const
@@ -145,6 +146,16 @@ bool Engine::jobWaitUser(const std::string &ask)
     return !jobCancel_;
 }
 
+void Engine::setMatrix(std::vector<float> m)
+{
+    // 10th value: the sensor saturation the matrix was measured at
+    satCfg_ = m.size() >= 10 ? std::max(0, std::min(255, int(std::lround(m[9])))) : kDefaultSaturation;
+    if (m.size() > 9) m.resize(9);
+    auto p = m.size() == 9 ? std::make_shared<const std::vector<float>>(std::move(m)) : nullptr;
+    std::lock_guard<std::mutex> l(mutex_);
+    matrix_ = std::move(p);
+}
+
 void Engine::setShading(std::vector<float> s)
 {
     auto p = std::make_shared<const std::vector<float>>(std::move(s));
@@ -172,6 +183,7 @@ void Engine::jobFinish(int code)
 {
     ovGain_ = -1;
     ovExpo_ = -1;
+    ovSat_ = -1;
     ovDark_ = false;
     jobCode_ = code;
     jobPct_ = 100;
@@ -189,6 +201,12 @@ namespace {
 double frameUsOf(bool hd) { return hd ? 1e6 / 30.4 : 1e6 / 60.1; }
 // Exposure (‰ of the frame): the largest whole number of DLP wheel periods within the frame
 // (1 % tolerance: at 60 fps, 4 periods of 4167 µs exceed the frame by 0.2 %)
+// Whole wheel periods in that exposure (0: no period known)
+int periodsFor(int periodUs, bool hd)
+{
+    if (periodUs <= 0) return 0;
+    return std::max(0, int(std::floor(frameUsOf(hd) / periodUs + 0.01)));
+}
 int permilleFor(int periodUs, bool hd)
 {
     const double f = frameUsOf(hd);
@@ -393,6 +411,19 @@ void Engine::runZonesJob(const DeviceConfig &cfg)
             ok = leds.size() == acc.size();
             for (size_t i = 0; ok && i < leds.size(); ++i) acc[i] += leds[i] / 3.0;
         }
+        // through the colour matrix first, as the captured colours will be
+        std::shared_ptr<const std::vector<float>> mx;
+        {
+            std::lock_guard<std::mutex> l(mutex_);
+            mx = matrix_;
+        }
+        if (ok && mx)
+            for (size_t i = 0; i + 2 < acc.size(); i += 3) {
+                uint8_t p[3];
+                for (int k = 0; k < 3; ++k) p[k] = uint8_t(std::lround(std::max(0.0, std::min(255.0, acc[i + size_t(k)]))));
+                calauto::applyMatrix(mx->data(), p, 1);
+                for (int k = 0; k < 3; ++k) acc[i + size_t(k)] = p[k];
+            }
         int g[4][3];
         std::vector<float> sh;
         if (ok && calauto::ledShading(acc, sides, g, sh)) {
@@ -456,6 +487,103 @@ void Engine::runZonesJob(const DeviceConfig &cfg)
     };
     jobLog("Per-side tint corrected (R/G/B %): left " + f(0) + " · top " + f(1) + " · right " + f(2) + " · bottom " + f(3) + ".");
     jobFinish(0);
+}
+
+// Colour matrix: the remote puts each pattern on the projector ("pattern:<n>" asks, mire.html numbers), the LEDs
+// stay off; mean colour of the LEDs on black, red, green, blue and white -> calauto::primaryMatrix. Then the tint
+// (one gain per side + per LED) on the white, through the new matrix.
+void Engine::runColoursJob(const DeviceConfig &cfg)
+{
+    if (cfg.currentMode != MODE_CAPTURE) {
+        jobLog("Colours: switch to capture mode first.");
+        return jobFinish(4);
+    }
+    ovDark_ = true;
+    // gain frozen at its level on the white the camera step just measured: every pattern and saturation is seen
+    // at the same gain (the auto gain would brighten the black and dark primaries, and bend the saturation lines)
+    ovGain_ = std::max(16, gainNow_.load());
+    cv::Mat img;
+    std::vector<uint8_t> leds;
+    // mean colour of the LEDs not saturated over `frames` pictures, the first after `skip`
+    auto measure = [&](int skip, int frames, std::array<double, 3> &out) -> int {
+        out = {0, 0, 0};
+        int used = 0;
+        for (int f = 0; f < frames; ++f) {
+            if (!jobFrame(img, f ? 1 : skip, &leds)) {
+                jobLog(jobCancel_ ? "Cancelled." : "No more pictures from the camera.");
+                return jobCancel_ ? -5 : -4;
+            }
+            for (size_t i = 0; i + 2 < leds.size(); i += 3) {
+                if (std::max({leds[i], leds[i + 1], leds[i + 2]}) >= 250) continue;
+                for (int k = 0; k < 3; ++k) out[size_t(k)] += leds[i + size_t(k)];
+                ++used;
+            }
+        }
+        if (used == 0) return 0;
+        for (auto &v : out) v /= used;
+        return used;
+    };
+    auto txt = [](const std::array<double, 3> &v) { return calauto::fr(v[0], 0) + "/" + calauto::fr(v[1], 0) + "/" + calauto::fr(v[2], 0); };
+    auto ask = [&](int mire) { return jobWaitUser("pattern:" + std::to_string(mire)); };
+
+    // 1. black (ambient light, camera offset)
+    std::array<double, 3> black, white;
+    jobPct_ = 5;
+    if (!ask(1)) { jobLog("Cancelled."); return jobFinish(5); }
+    if (int r = measure(12, 3, black); r < 0) return jobFinish(-r);
+    jobLog("Colours: black seen as " + txt(black) + ".");
+
+    // 2. red, green, blue, each across the saturations
+    static const std::vector<int> sats = {101, 80, 64, 52, 40, 32, 24, 16};
+    static const char *names[3] = {"red", "green", "blue"};
+    std::vector<std::array<double, 3>> seen[3];
+    for (int p = 0; p < 3; ++p) {
+        jobPct_ = 15 + 20 * p;
+        if (!ask(2 + p)) { jobLog("Cancelled."); return jobFinish(5); }
+        for (size_t i = 0; i < sats.size(); ++i) {
+            ovSat_ = sats[i];
+            std::array<double, 3> v;
+            const int r = measure(i ? 4 : 12, 2, v);
+            if (r < 0) return jobFinish(-r);
+            if (r == 0) { jobLog(std::string("Colours: the ") + names[p] + " pattern saturates the camera."); return jobFinish(4); }
+            seen[p].push_back(v);
+        }
+        std::string l = std::string("Colours: ") + names[p] + " seen, by saturation:";
+        for (size_t i = 0; i < sats.size(); ++i) l += (i ? " · " : " ") + std::to_string(sats[i]) + " " + txt(seen[p][i]);
+        jobLog(l + ".");
+    }
+    const double k3[3] = {black[0], black[1], black[2]};
+    const size_t best = calauto::pickSaturation(sats, seen, k3);
+    const int sat = sats[best];
+    ovSat_ = sat;
+    jobLog("Sensor saturation: " + std::to_string(sat) + " (the highest that clips no channel of the projector's primaries).");
+
+    // 3. white at that saturation
+    jobPct_ = 75;
+    if (!ask(0)) { jobLog("Cancelled."); return jobFinish(5); }
+    if (int r = measure(12, 3, white); r <= 0) {
+        if (r == 0) jobLog("Colours: the white pattern saturates the camera.");
+        return jobFinish(r < 0 ? -r : 4);
+    }
+    jobLog("Colours: white seen as " + txt(white) + ".");
+
+    const double r3[3] = {seen[0][best][0], seen[0][best][1], seen[0][best][2]};
+    const double g3[3] = {seen[1][best][0], seen[1][best][1], seen[1][best][2]};
+    const double b3[3] = {seen[2][best][0], seen[2][best][1], seen[2][best][2]};
+    const double w3[3] = {white[0], white[1], white[2]};
+    float m[9];
+    if (!calauto::primaryMatrix(k3, r3, g3, b3, w3, m)) {
+        jobLog("Colours: the red, green and blue patterns do not separate in the picture (projector really showing them?): matrix not changed.");
+        return jobFinish(4);
+    }
+    std::vector<float> mv(m, m + 9);
+    mv.push_back(float(sat));
+    setMatrix(mv);
+    post([this, mv]() { if (matrixCb_) matrixCb_(mv); });
+    auto row = [&](int i) { return calauto::fr(m[i * 3], 2) + " " + calauto::fr(m[i * 3 + 1], 2) + " " + calauto::fr(m[i * 3 + 2], 2); };
+    jobLog("Colour matrix: [" + row(0) + "] [" + row(1) + "] [" + row(2) + "].");
+    jobPct_ = 85;
+    runZonesJob(cfg); // the white is on screen: tint through the new matrix (finishes the job)
 }
 
 void Engine::setAudio(const afx::Frame &f)
@@ -598,7 +726,7 @@ void Engine::run()
     unsigned spansVersion = ~0u;     // geometry whose copy zones were given to the camera
     cv::Mat yuv;
     std::vector<uint8_t> raw, out;
-    std::shared_ptr<const std::vector<float>> shading;
+    std::shared_ptr<const std::vector<float>> shading, matrix;
     const int64_t t0 = monoUs();
     afx::Renderer audioFx;
     ScreenStats screenStats;         // full-resolution statistics of the screen search
@@ -663,6 +791,7 @@ void Engine::run()
         {
             std::lock_guard<std::mutex> l(mutex_);
             shading = shading_; // per LED tint (camera calibration)
+            matrix = matrix_;   // colour matrix (camera calibration)
             if (version_ != seen) {
                 prev = c;
                 c = cfg_;
@@ -782,6 +911,8 @@ void Engine::run()
                 }
             }
             cam.setExposurePermille(ovExpo_ >= 0 ? ovExpo_.load() : permilleFor(c.dlpPeriodUs, camHd));
+            cam.setWheelPeriods(ovExpo_ >= 0 ? 0 : periodsFor(c.dlpPeriodUs, camHd));
+            cam.setSaturation(ovSat_ >= 0 ? ovSat_.load() : satCfg_.load());
             // Gain requested for THIS picture: the one set kGainDelay pictures earlier (the sensor applies a
             // new gain with a delay; measured on the device, see AMBI_GAIN_DELAY)
             const int gainEff = gainHist[(gainIdx + 8 - kGainDelay) % 8];
@@ -952,7 +1083,7 @@ void Engine::run()
                 {
                     std::lock_guard<std::mutex> l(mutex_);
                     if (k != 2) { lastIsJob_ = true; jobLog_.clear(); }
-                    jobStep_ = k == 1 ? "exposure" : k == 2 ? "zones" : k == 3 ? "screen" : "lens";
+                    jobStep_ = k == 1 ? "exposure" : k == 2 ? "zones" : k == 3 ? "screen" : k == 6 ? "colours" : "lens";
                     jobWaiting_ = false;
                 }
                 jobCancel_ = false;
@@ -966,6 +1097,7 @@ void Engine::run()
                     if (k == 1) runExposureJob(cc);
                     else if (k == 2) runZonesJob(cc);
                     else if (k == 3) runScreenJob(cc);
+                    else if (k == 6) runColoursJob(cc);
                     else runLensJob(cc);
                 });
             } else if (k == 2) {
@@ -1080,7 +1212,15 @@ void Engine::run()
             // Smoothing according to real elapsed time; output as soon as the picture is processed, at most profile.fps
             const float dt = lastSmooth ? float(now - lastSmooth) / 1e6f : 1.f / fx::Smoother::REF_FPS;
             lastSmooth = now;
-            const float rawAvg[3] = {st.average[0], st.average[1], st.average[2]};
+            float rawAvg[3] = {st.average[0], st.average[1], st.average[2]};
+            // colour matrix (camera calibration): the camera's cross-talk undone, on the LEDs and the average
+            if (matrix) {
+                calauto::applyMatrix(matrix->data(), raw.data(), raw.size() / 3);
+                uint8_t a8[3];
+                for (int k = 0; k < 3; ++k) a8[k] = uint8_t(std::lround(std::max(0.f, std::min(255.f, rawAvg[k]))));
+                calauto::applyMatrix(matrix->data(), a8, 1);
+                for (int k = 0; k < 3; ++k) rawAvg[k] = a8[k];
+            }
             float avg[3];
             fx::trustedAverage(rawAvg, avg); // dark scene: the tint of the average is reflections + noise
             // tint per LED (camera calibration): the colour shading along each side, corners included

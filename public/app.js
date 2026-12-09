@@ -795,6 +795,7 @@ async function takePhoto({ capture = true, settle = 0 } = {}) {
 // What the screen must show for a measurement: the demo's simulated camera follows it, and so does the test pattern
 // opened on the projector (mire.html?follow=1, colour index of mire.html)
 const MIRE_OF = { white: 0, black: 1, gray: 6 };
+const MIRE_NAMES = { 0: 'white', 1: 'black', 2: 'red', 3: 'green', 4: 'blue' };
 const screenShows = (what) => {
   document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
   api('/api/mire', { c: MIRE_OF[what] ?? 0 }).catch(() => { /* phone app: the pattern is changed by hand */ });
@@ -957,6 +958,22 @@ async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
     await api('/api/refresh', {}).catch(() => {});
     const st = S.calibration;
     logEl.replaceChildren(...(S.calibrationLog || []).map((l) => h('div', {}, l)));
+    // "pattern:<n>": the device wants that test pattern on the projector (mire.html numbering)
+    const pat = st?.waiting && /^pattern:(\d+)$/.exec(S.calibrationAsk || '');
+    if (pat) {
+      const c = +pat[1];
+      if (!mireInfo) await loadMireInfo();
+      if (mireInfo?.follow) {
+        await api('/api/mire', { c }).catch(() => {});
+        await sleep(1500); // the page polls every 500 ms, then the projector's own latency
+      } else if (!await W.ask(title, t('Set the test pattern to {c}, then continue.', { c: t(MIRE_NAMES[c] || 'white') }), t('Continue'))) {
+        await cmd('calibrate', 'cancel');
+        return null;
+      }
+      S.calibration = { ...st, waiting: false };
+      await cmd('calibrate', 'continue');
+      continue;
+    }
     if (st?.waiting) {
       const go = await W.ask(title, S.calibrationAsk || t('Continue when ready.'), 'Continuer');
       if (!go) { await cmd('calibrate', 'cancel'); return null; }
@@ -995,7 +1012,7 @@ onCalib('#calibExposure', async () => {
 onCalib('#calibCamera', async () => {
   calLog.replaceChildren();
   if (!exposureCalibrated()) { renderCalibState(); toast(t('Do step 0 first: exposure')); return; }
-  if (!await askWithMire(calW, 'white', t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself and saves them. About 30 s.'))) return;
+  if (!await askWithMire(calW, 'white', t('1. Camera white balance'), t('Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself, then measures the colours on the black, red, green, blue and white patterns (switched by themselves when the projector follows the remote). About 1 min.'))) return;
   calProgress(t('The device is setting the camera gains…'));
   // Messages according to the code returned by the firmware.
   const texts = {
@@ -1027,9 +1044,25 @@ onCalib('#calibCamera', async () => {
     await api('/api/refresh', {}).catch(() => {});
     await sleep(300);
     const code = st?.code ?? 4;
-    const [cls, title, msg] = texts[code] || texts[4];
+    let [cls, title, msg] = texts[code] || texts[4];
     const ok = code === 0 || code === 3;
     if (ok) markCameraCalibrated(true);
+    // then the colour matrix: the device asks for the black, red, green, blue and white patterns in turn (switched
+    // here by themselves when the projector follows the remote), and measures the tint again through it. The
+    // per-side tint chained by the device just before must be over first (one device calibration at a time).
+    let colours = null;
+    if (ok) {
+      for (let i = 0, idle = 0; i < 40 && idle < 2; i++) {
+        await sleep(500);
+        await readState().catch(() => {});
+        idle = S.calibration?.active ? 0 : idle + 1;
+      }
+      if (S.currentMode !== MODE.CAPTURE) await cmd('setMode', MODE.CAPTURE);
+      colours = await runBoxCalibration('colours', t('Camera colours'));
+      await readState().catch(() => {});
+      if (colours && colours.code !== 0) { cls = 'warnc'; msg += ' ' + t('Colour matrix not measured: colours as seen by the camera.'); }
+      screenShows('white');
+    }
     // the device chains the per-side tint (ZONE_GAINS): its log gives the correction
     calLog.replaceChildren(...(S.calibrationLog || []).map((l) => h('div', {}, l)));
     renderCapture();

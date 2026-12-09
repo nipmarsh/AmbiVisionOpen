@@ -85,6 +85,10 @@ public:
     void setGain(int gain);                // 16 = ×1; below 16 the exposure is shortened instead
     void setExposurePermille(int p);       // exposure in ‰ of the frame
     void setAwb(int r, int g, int b);      // white balance gains (reference values 0x32A, 0x203, 0x248)
+    void setSaturation(int s);             // sensor saturation 0..255 (written only when it changes)
+    // whole projector wheel periods in the exposure (0: unknown): below gain 16 the exposure is then shortened by
+    // whole periods, so it stays locked to the wheel
+    void setWheelPeriods(int n);
 
     int width() const { return w_; }
     int height() const { return h_; }
@@ -98,7 +102,8 @@ private:
     // Sensor settings applied from a dedicated thread (real-time gain): serialised with close()
     std::recursive_mutex ctlM_;
     int emaxCache_ = -1;            // maximum exposure of the open mode (read once)
-    int expoSet_ = -1, gainSet_ = -1; // last written values (only write what changes)
+    int wheelPeriods_ = 0;
+    int expoSet_ = -1, gainSet_ = -1, satSet_ = -1; // last written values (only write what changes)
     int sensorFd_ = -1;             // ov5640 sub-device (-1: not found)
     struct Buf { void *start; size_t len; };
     int fd_ = -1;

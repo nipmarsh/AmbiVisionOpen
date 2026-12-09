@@ -71,5 +71,73 @@ int main()
       CHECK_EQ(m.n, 2); CHECK(std::fabs(m.sat - 1.0 / 3) < 1e-9); CHECK(std::fabs(m.r - 100) < 0.6); }
     CHECK(fr(12.5, 1) == "12.5");
 
+    // colour matrix: a camera that leaks each primary into the other channels is undone
+    { // camera (linear) = A · true colour
+      const double A[3][3] = {{0.80, 0.10, 0.02}, {0.25, 0.70, 0.12}, {0.05, 0.15, 0.90}};
+      auto enc = [](double x) { x = std::max(0.0, std::min(1.0, x)); return 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * std::pow(x, 1 / 2.4) - 0.055); };
+      auto cam = [&](const double t[3], double out[3]) { for (int i = 0; i < 3; ++i) out[i] = enc(A[i][0] * t[0] + A[i][1] * t[1] + A[i][2] * t[2]); };
+      const double tk[3] = {0, 0, 0}, tr[3] = {0.9, 0, 0}, tg[3] = {0, 0.9, 0}, tb[3] = {0, 0, 0.9}, tw[3] = {0.9, 0.9, 0.9};
+      double k[3], r[3], g[3], b[3], w[3];
+      cam(tk, k); cam(tr, r); cam(tg, g); cam(tb, b); cam(tw, w);
+      float m[9];
+      CHECK(primaryMatrix(k, r, g, b, w, m));
+      // orange (linear 0.8, 0.18, 0) seen by the camera, corrected: green/red back to ~0.22, blue ~0
+      const double to[3] = {0.8, 0.18, 0};
+      double co[3];
+      cam(to, co);
+      uint8_t px[6] = {uint8_t(std::lround(co[0])), uint8_t(std::lround(co[1])), uint8_t(std::lround(co[2])),
+                       uint8_t(std::lround(w[0])), uint8_t(std::lround(w[1])), uint8_t(std::lround(w[2]))};
+      applyMatrix(m, px, 2);
+      auto lin = [](int v) { const double c = v / 255.0; return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+      CHECK(std::fabs(lin(px[1]) / lin(px[0]) - 0.225) < 0.03);
+      CHECK(px[2] <= 3);
+      CHECK(std::abs(int(px[3]) - int(px[4])) <= 1 && std::abs(int(px[4]) - int(px[5])) <= 1); // white neutral
+      // identity: a camera without cross-talk changes nothing
+      const double I3[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+      auto cam1 = [&](const double t[3], double out[3]) { for (int i = 0; i < 3; ++i) out[i] = enc(I3[i][0] * t[0] + I3[i][1] * t[1] + I3[i][2] * t[2]); };
+      cam1(tk, k); cam1(tr, r); cam1(tg, g); cam1(tb, b); cam1(tw, w);
+      CHECK(primaryMatrix(k, r, g, b, w, m));
+      uint8_t q[3] = {200, 120, 40};
+      applyMatrix(m, q, 1);
+      CHECK(std::abs(q[0] - 200) <= 1 && std::abs(q[1] - 120) <= 1 && std::abs(q[2] - 40) <= 1);
+      // a pattern missing (blue shows nothing): refused
+      const double none[3] = {0, 0, 0};
+      CHECK(!primaryMatrix(k, r, g, none, w, m)); }
+    // saturation: unclipped, each minor channel falls in a straight line as the saturation rises; the camera clips
+    // it at 0. Chosen: the highest saturation where every line stays ≥ 2.
+    { const std::vector<int> sats = {101, 80, 64, 48, 40, 32, 24, 16};
+      // channel = max(0, a − b·s): (a, b) per primary and minor channel
+      auto make = [&](const double ab[3][3][2], std::vector<std::array<double, 3>> seen[3]) {
+          for (int p = 0; p < 3; ++p) {
+              seen[p].clear();
+              for (int s : sats) {
+                  std::array<double, 3> v{};
+                  for (int c = 0; c < 3; ++c) v[size_t(c)] = c == p ? 200 : std::max(0.0, ab[p][c][0] - ab[p][c][1] * s);
+                  seen[p].push_back(v);
+              }
+          }
+      };
+      const double black[3] = {1, 1, 1};
+      std::vector<std::array<double, 3>> seen[3];
+      // red's green reaches 0 (above black) at s = 50 -> 48 is the highest kept (line 1 + 60 − 1.2·48 − 1 = 2.4)
+      const double ab[3][3][2] = {{{0, 0}, {61, 1.2}, {41, 0.5}}, {{41, 0.3}, {0, 0}, {51, 0.3}}, {{31, 0.2}, {41, 0.3}, {0, 0}}};
+      make(ab, seen);
+      CHECK(sats[pickSaturation(sats, seen, black)] == 48);
+      // a channel that genuinely stays weak (blue's red: 1 + 9 − 0.05·s) still allows a high saturation
+      double ab2[3][3][2];
+      for (int p = 0; p < 3; ++p) for (int c = 0; c < 3; ++c) for (int k = 0; k < 2; ++k) ab2[p][c][k] = ab[p][c][k];
+      ab2[0][1][0] = 200; ab2[0][1][1] = 0.5; // red's green no longer limits
+      ab2[0][2][0] = 200; ab2[0][2][1] = 0.5; // nor red's blue
+      ab2[2][0][0] = 10; ab2[2][0][1] = 0.05;
+      make(ab2, seen);
+      CHECK(sats[pickSaturation(sats, seen, black)] == 101);
+      // a channel too weak to measure (green's blue never 6 above black) does not limit
+      ab2[1][2][0] = 6; ab2[1][2][1] = 0.05;
+      make(ab2, seen);
+      CHECK(sats[pickSaturation(sats, seen, black)] == 101);
+      // a strong channel that the camera clips early (red's green 1 + 60 − 2·s: gone by 30): 24
+      ab2[0][1][0] = 61; ab2[0][1][1] = 2;
+      make(ab2, seen);
+      CHECK(sats[pickSaturation(sats, seen, black)] == 24); }
     return report("calib_auto");
 }

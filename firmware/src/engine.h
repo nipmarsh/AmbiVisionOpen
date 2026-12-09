@@ -100,6 +100,11 @@ public:
     // setShading: any thread; onShading: a new measurement, to keep (main loop)
     void setShading(std::vector<float> s);
     void onShading(std::function<void(const std::vector<float> &)> f) { shadingCb_ = std::move(f); }
+    // Colour matrix of the camera (calauto::primaryMatrix, 9 values, then the sensor saturation it was measured at;
+    // empty: none, default saturation), applied first to the captured colours, capture mode only.
+    // setMatrix: any thread; onMatrix: a new measurement (10 values), to keep (main loop)
+    void setMatrix(std::vector<float> m);
+    void onMatrix(std::function<void(const std::vector<float> &)> f) { matrixCb_ = std::move(f); }
 
     // Content presence from moving pictures (drives standby; see activity.h). Safe across threads.
     bool contentActive() const { return contentActive_; }
@@ -140,6 +145,8 @@ private:
     std::function<void(int, int, int)> calibApplied_;
     std::function<void(const std::vector<float> &)> shadingCb_;
     std::shared_ptr<const std::vector<float>> shading_; // under mutex_
+    std::function<void(const std::vector<float> &)> matrixCb_;
+    std::shared_ptr<const std::vector<float>> matrix_;  // under mutex_ (9 values)
     // Moving-picture detection (dedicated motionJob_ thread; detector_ and motionPrev_ are only touched
     // by that thread, serialised by motionBusy_ + join)
     act::ActivityDetector detector_;
@@ -157,6 +164,7 @@ private:
     // --- Device calibrations (calibJob_ thread) ---
     void runExposureJob(const DeviceConfig &cfg);
     void runZonesJob(const DeviceConfig &cfg);
+    void runColoursJob(const DeviceConfig &cfg); // colour matrix on the black/red/green/blue/white patterns, then the tint
     void runScreenJob(const DeviceConfig &cfg);  // screen search then lens
     void runLensJob(const DeviceConfig &cfg);    // lens only, on the saved corners
     bool measureLens(const DeviceConfig &cfg, const double camCorners[4][2]); // false: not measurable
@@ -172,7 +180,9 @@ private:
     std::thread calibJob_;
     std::atomic<bool> jobActive_{false}, jobCancel_{false}, jobContinue_{false};
     std::atomic<int> jobKind_{0};          // requested by startJob: 1 exposure, 2 per-side tint, 3 screen + lens, 4 lens, 5 strip
-    std::atomic<int> ovGain_{-1}, ovExpo_{-1}; // settings imposed by the calibration (-1: none)
+    std::atomic<int> ovGain_{-1}, ovExpo_{-1}, ovSat_{-1}; // settings imposed by the calibration (-1: none)
+    static constexpr int kDefaultSaturation = 40;          // sensor saturation without a colour calibration
+    std::atomic<int> satCfg_{kDefaultSaturation};          // saturation the colour matrix was measured at
     std::atomic<bool> ovDark_{false};      // LEDs off during the measurement
     std::atomic<int> jobPct_{0}, jobCode_{0};
     std::string jobStep_;                  // sous mutex_

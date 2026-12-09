@@ -13,6 +13,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <array>
 #include <vector>
 
 namespace calauto {
@@ -63,6 +64,27 @@ bool zoneGainsFromSides(const Mean sides[4], int out[4][3]);
 // shading along a side, strongest in the corners, that one gain per side leaves. false if a side has fewer than
 // 3 usable LEDs.
 bool ledShading(const std::vector<double> &leds, const unsigned sides[4], int sideGain[4][3], std::vector<float> &shading);
+
+// Colour matrix of the camera (camera calibration, LEDs off): the colours the camera gives on the black, red, green,
+// blue and white patterns (mean of the LEDs, 0..255 values sent to the strip). In LINEAR light, black removed, the
+// 3×3 matrix (row-major) that turns the red pattern into pure red, the green into pure green, the blue into pure
+// blue and the white into a neutral white of the same mean level: the camera's cross-talk between channels
+// (a projector's narrow laser primaries leak into the other channels) is undone, mixtures (orange, skin) follow.
+// false if the patterns do not separate (a channel missing, singular or extreme matrix: |coefficient| > 3).
+bool primaryMatrix(const double k[3], const double r[3], const double g[3], const double b[3], const double w[3], float m[9]);
+// Applies it to `n` R,G,B colours in place (0..255 values, through linear light, clamped to 0..255)
+void applyMatrix(const float m[9], uint8_t *rgb, size_t n);
+
+// Sensor saturation for the colour matrix: the camera's processing pulls each channel away from the grey level,
+// more as the saturation rises, and clips at 0. A channel clipped to 0 is lost for good (orange seen as pure
+// red); a low saturation only dulls the colours, which the matrix restores (with a little more noise).
+// seen[p][i]: mean colour on primary p (0 red, 1 green, 2 blue) at sats[i]; black: colour on the black pattern.
+// Unclipped, each of the two other channels of a primary is a straight line in the saturation: fitted on the
+// points clearly above black (≥ 6), it gives where the channel would reach 0. Returns the index of the HIGHEST
+// saturation where every such line stays at or above `margin`; the lowest saturation if none does. A channel with
+// fewer than two such points is too weak to measure, and to matter (blue's red, measured 9 at the lowest
+// saturation): it does not limit.
+size_t pickSaturation(const std::vector<int> &sats, const std::vector<std::array<double, 3>> seen[3], const double black[3], double margin = 2);
 
 // Number formatted for calibration log lines ("12.5")
 std::string fr(double v, int decimals);

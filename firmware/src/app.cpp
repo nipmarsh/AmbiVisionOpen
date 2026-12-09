@@ -79,6 +79,30 @@ App::App(const std::string &settingsPath, core::Loop *loop)
         }
         logw("tint per LED: %s not written", p.c_str());
     });
+    // Colour matrix of the camera (camera calibration): 9 numbers then the sensor saturation, next to the settings
+    {
+        std::vector<float> m;
+        if (FILE *f = std::fopen((path_ + ".colours").c_str(), "r")) {
+            float v;
+            while (m.size() < 10 && std::fscanf(f, "%f", &v) == 1) m.push_back(v);
+            std::fclose(f);
+        }
+        if (m.size() >= 9) logi("colour matrix loaded (sensor saturation %d)", m.size() == 10 ? int(m[9]) : 40);
+        engine_->setMatrix(m.size() >= 9 ? m : std::vector<float>());
+    }
+    engine_->onMatrix([this](const std::vector<float> &m) {
+        const std::string p = path_ + ".colours", tmp = p + ".tmp";
+        if (m.size() < 9) { std::remove(p.c_str()); return; }
+        if (FILE *f = std::fopen(tmp.c_str(), "w")) {
+            // the matrix in 3 rows, then the sensor saturation it was measured at
+            for (size_t i = 0; i < 9; ++i) std::fprintf(f, "%.5f%c", double(m[i]), i % 3 == 2 ? '\n' : ' ');
+            if (m.size() >= 10) std::fprintf(f, "%d\n", int(m[9]));
+            const bool ok = std::fflush(f) == 0 && ::fsync(fileno(f)) == 0;
+            std::fclose(f);
+            if (ok && std::rename(tmp.c_str(), p.c_str()) == 0) return;
+        }
+        logw("colour matrix: %s not written", p.c_str());
+    });
     engine_->onCalibApplied([this](int r, int g, int b) {
         cfg_.cameraGainR = r;
         cfg_.cameraGainG = g;
@@ -339,7 +363,9 @@ void App::factoryReset()
     saveNow();
     std::remove((path_ + ".hue-snapshot").c_str()); // light state of another owner
     std::remove((path_ + ".shading").c_str());      // tint per LED of this camera and screen
+    std::remove((path_ + ".colours").c_str());      // colour matrix of this camera and projector
     engine_->setShading({});
+    engine_->setMatrix({});
     std::remove(sshPasswordMarker().c_str());
     sshPasswordSet_ = false;
     sys::resetSshPassword();
@@ -1040,7 +1066,7 @@ void App::handle(const std::string &command, const Reply &reply)
         if (ch.wledScan) wled_->scan();
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
-            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens") engine_->startJob(ch.calibName);
+            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens" || ch.calibName == "colours") engine_->startJob(ch.calibName);
             else if (ch.calibName == "continue") engine_->continueJob();
             else {
                 if (ch.calibName == "cancel") engine_->cancelJob();
