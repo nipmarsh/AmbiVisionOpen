@@ -132,6 +132,9 @@ void applyZoneGains(SideLuts &luts, const int gain[4][3], int maxv);
 // short). Direct table access, without an intermediate array.
 Bytes encodeLeds(const StripLayout &s, const SideLuts &luts, const Bytes &rgb, bool color24bit,
                  uint8_t colorCurve);
+// Output curve tables of the controller (0, 2, 4, 8; RGBW: the red table on all three): curve 0 is linear, green
+// and blue at ~82 / 78 % (white balance of the strip)
+void curveTables(uint8_t colorCurve, bool rgbw, const uint8_t *&r, const uint8_t *&g, const uint8_t *&b);
 void encodeLeds(const StripLayout &s, const SideLuts &luts, const Bytes &rgb, bool color24bit, uint8_t colorCurve,
                 Bytes &out);
 void encodeLeds(const StripLayout &s, const SideLuts &luts, const uint8_t *rgb, size_t rgbLen, bool color24bit,

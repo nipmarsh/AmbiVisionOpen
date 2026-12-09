@@ -106,7 +106,6 @@ void Engine::startJob(const std::string &name)
     if (name == "exposure") jobKind_ = 1;
     else if (name == "screen") jobKind_ = 3;
     else if (name == "lens") jobKind_ = 4;
-    else if (name == "strip") jobKind_ = 5;
 }
 
 Engine::JobText Engine::jobText() const
@@ -146,7 +145,14 @@ bool Engine::jobWaitUser(const std::string &ask)
     return !jobCancel_;
 }
 
-bool Engine::jobFrame(cv::Mat &rgb, int skip)
+void Engine::setShading(std::vector<float> s)
+{
+    auto p = std::make_shared<const std::vector<float>>(std::move(s));
+    std::lock_guard<std::mutex> l(mutex_);
+    shading_ = std::move(p);
+}
+
+bool Engine::jobFrame(cv::Mat &rgb, int skip, std::vector<uint8_t> *leds)
 {
     std::unique_lock<std::mutex> l(jobM_);
     if (jobCancel_) return false;
@@ -158,6 +164,7 @@ bool Engine::jobFrame(cv::Mat &rgb, int skip)
     tapWant_ = false;
     if (!ok || jobCancel_ || tapImg_.empty()) return false;
     cv::cvtColor(tapImg_, rgb, cv::COLOR_YUV2RGB_I420);
+    if (leds) *leds = tapLeds_;
     return true;
 }
 
@@ -166,7 +173,6 @@ void Engine::jobFinish(int code)
     ovGain_ = -1;
     ovExpo_ = -1;
     ovDark_ = false;
-    ovPattern_ = -1;
     jobCode_ = code;
     jobPct_ = 100;
     {
@@ -372,7 +378,48 @@ void Engine::runZonesJob(const DeviceConfig &cfg)
     ovDark_ = true;
     cv::Mat img;
     jobLog("Tint of each side...");
-    if (!jobFrame(img, 15)) { jobLog("Per-side tint not measured."); return jobFinish(jobCancel_ ? 5 : 4); }
+    std::vector<uint8_t> leds;
+    if (!jobFrame(img, 15, &leds)) { jobLog("Per-side tint not measured."); return jobFinish(jobCancel_ ? 5 : 4); }
+    // Per LED: the colour the mapper gives each LED on the pattern, averaged over 3 pictures -> one gain per side
+    // and the shading along it (corners)
+    {
+        const unsigned sides[4] = {unsigned(std::max(0, cfg.cLeftLED)), unsigned(std::max(0, cfg.cTopLED)),
+                                   unsigned(std::max(0, cfg.cRightLED)), unsigned(std::max(0, cfg.cBottomLED))};
+        const size_t n = size_t(sides[0]) + sides[1] + sides[2] + sides[3];
+        std::vector<double> acc(leds.size(), 0.0);
+        bool ok = n > 0 && leds.size() == n * 3;
+        for (int k = 0; ok && k < 3; ++k) {
+            if (k && !jobFrame(img, 0, &leds)) { jobLog("Per-side tint not measured."); return jobFinish(jobCancel_ ? 5 : 4); }
+            ok = leds.size() == acc.size();
+            for (size_t i = 0; ok && i < leds.size(); ++i) acc[i] += leds[i] / 3.0;
+        }
+        int g[4][3];
+        std::vector<float> sh;
+        if (ok && calauto::ledShading(acc, sides, g, sh)) {
+            std::array<std::array<int, 3>, 4> ga;
+            for (int s = 0; s < 4; ++s) for (int k = 0; k < 3; ++k) ga[size_t(s)][size_t(k)] = g[s][k];
+            float lo = 1, hi = 1;
+            for (float v : sh) { lo = std::min(lo, v); hi = std::max(hi, v); }
+            setShading(sh);
+            post([this, ga, sh]() {
+                if (configPatch_)
+                    configPatch_([=](DeviceConfig &c) {
+                        for (int s = 0; s < 4; ++s) for (int k = 0; k < 3; ++k) c.zoneGain[s][k] = ga[size_t(s)][size_t(k)];
+                    });
+                if (shadingCb_) shadingCb_(sh);
+            });
+            auto f = [&](int s) {
+                std::string o;
+                for (int k = 0; k < 3; ++k) { const int d = g[s][k] - 100; o += (k ? "/" : "") + std::string(d > 0 ? "+" : "") + std::to_string(d); }
+                return o;
+            };
+            jobLog("Tint corrected (R/G/B %): left " + f(0) + " · top " + f(1) + " · right " + f(2) + " · bottom " + f(3) +
+                   "; along the sides and in the corners, per LED from " + calauto::fr((lo - 1) * 100, 0) + " to +" +
+                   calauto::fr((hi - 1) * 100, 0) + " %.");
+            return jobFinish(0);
+        }
+        jobLog("Tint per LED not measured (pattern too dark or saturated at the edges): one gain per side.");
+    }
     LedMapper jm;
     jm.configure(cfg, img.cols, img.rows);
     double br[4][4];
@@ -394,11 +441,13 @@ void Engine::runZonesJob(const DeviceConfig &cfg)
     }
     std::array<std::array<int, 3>, 4> ga;
     for (int s = 0; s < 4; ++s) for (int k = 0; k < 3; ++k) ga[size_t(s)][size_t(k)] = g[s][k];
+    setShading({});
     post([this, ga]() {
         if (configPatch_)
             configPatch_([=](DeviceConfig &c) {
                 for (int s = 0; s < 4; ++s) for (int k = 0; k < 3; ++k) c.zoneGain[s][k] = ga[size_t(s)][size_t(k)];
             });
+        if (shadingCb_) shadingCb_({});
     });
     auto f = [&](int s) {
         std::string o;
@@ -406,144 +455,6 @@ void Engine::runZonesJob(const DeviceConfig &cfg)
         return o;
     };
     jobLog("Per-side tint corrected (R/G/B %): left " + f(0) + " · top " + f(1) + " · right " + f(2) + " · bottom " + f(3) + ".");
-    jobFinish(0);
-}
-
-// White balance of the WLED strip: the bottom LEDs light the wall under the screen, which the camera sees. The
-// strip shows white through candidate gains, alternating with off; the difference of the halo (linear) removes the
-// projector's light and the video. Null method (calauto::stripStep): the gains are corrected until that halo is
-// neutral for the camera once its own tint there is removed (bottom ZONE_GAINS). At convergence the three
-// channels are at similar levels, so the camera's curve does not bias the result (a per-colour response matrix,
-// tried first, did: green moved by 35 % between two runs). The pattern still goes through the strip's tables
-// (gains and temperature in use, bottom ZONE_GAINS, which a neutral screen also gets): the result is the product,
-// it replaces the gains and the temperature goes back to 6600 K. Two runs from different gains agreed on it
-// (100/96/25 and 100/96/26).
-void Engine::runStripJob(const DeviceConfig &cfg)
-{
-    static constexpr int ITER = 10, CYCLES = 5;
-    if (!cfg.wledEnabled) {
-        jobLog("Strip colours: only with the WLED output.");
-        return jobFinish(4);
-    }
-    if (cfg.currentMode != MODE_CAPTURE) {
-        jobLog("Strip colours: switch to capture mode first.");
-        return jobFinish(4);
-    }
-    jobLog("Strip colours: the strip flashes white...");
-    cv::Mat img;
-    if (!jobFrame(img, 0)) { jobLog("No picture from the camera."); return jobFinish(jobCancel_ ? 5 : 4); }
-    LedMapper jm;
-    jm.configure(cfg, img.cols, img.rows);
-    std::vector<calauto::Pt> pts;
-    // wall under the screen, below the bright (saturated) reflection of the strip on the frame
-    for (const calauto::Pt &p : gridPts(jm, 0.08, 1.12, 0.92, 1.26, 40, 5))
-        if (p.x >= 0 && p.y >= 0 && p.x < img.cols && p.y < img.rows) pts.push_back(p);
-    if (pts.size() < 40) {
-        jobLog("Strip colours: the wall under the screen is not in the camera's view.");
-        return jobFinish(4);
-    }
-    // camera gain imposed (the flashes must not move it), raised until the halo stands well above the sensor's
-    // black level (at the gain of a video, red and green stayed in it)
-    int gain = std::max(1, gainNow_.load());
-    ovGain_ = gain;
-    // halo of `rgb`: picture with it, then picture with the strip off (`settle` pictures after each change: LED and
-    // gain latency), difference point by point; `sat`: share of the points saturated in either
-    // Off, on, off: the halo is `on` minus the mean of the two `off`, which cancels a steady drift of the
-    // projector's light on the wall while the video plays (at high gain it dominates the halo).
-    cv::Mat onImg, off1, off2;
-    auto measure = [&](int rgb, double m[3], double &sat, int settle) {
-        ovPattern_ = 0;
-        if (!jobFrame(off1, settle)) return false;
-        ovPattern_ = rgb;
-        if (!jobFrame(onImg, settle)) return false;
-        ovPattern_ = 0;
-        if (!jobFrame(off2, settle)) return false;
-        const calauto::Mean a = calauto::linearDiffAt(rgbOf(onImg), rgbOf(off1), pts);
-        const calauto::Mean b = calauto::linearDiffAt(rgbOf(onImg), rgbOf(off2), pts);
-        m[0] = (a.r + b.r) / 2; m[1] = (a.g + b.g) / 2; m[2] = (a.b + b.b) / 2;
-        sat = std::max(a.sat, b.sat);
-        return a.n > 0 && b.n > 0;
-    };
-    auto fail = [&]() {
-        jobLog(jobCancel_ ? "Cancelled." : "No more pictures from the camera.");
-        jobFinish(jobCancel_ ? 5 : 4);
-    };
-    // drive of the strip for the pattern white = g × what the tables apply: gains and temperature in use, bottom
-    // ZONE_GAINS (capture mode)
-    double g[3] = {1, 1, 1}, tab[3];
-    {
-        int wk[3], w0[3];
-        ml::kelvinRgb(cfg.wledWhiteK, wk);
-        ml::kelvinRgb(6600, w0);
-        for (int c = 0; c < 3; ++c)
-            tab[c] = std::max(0, std::min(100, cfg.wledGain[c])) / 100.0 * std::min(1.0, double(wk[c]) / w0[c]) * cfg.zoneGain[3][c] / 100.0;
-    }
-    int level = 255; // of the strongest channel
-    auto pattern = [&]() {
-        return int(std::lround(level * g[0])) << 16 | int(std::lround(level * g[1])) << 8 | int(std::lround(level * g[2]));
-    };
-    double dev = -1, prevDev = 1e9, damp = 0.6;
-    for (int it = 0; it < ITER; ++it) {
-        jobPct_ = 5 + 90 * it / ITER;
-        // halo of that white: level and gain adjusted first (no saturation, clearly above the floor)
-        std::vector<double> d[3];
-        for (int k = 0, tries = 0; k < CYCLES; ++k) {
-            double dd[3], sat;
-            if (!measure(pattern(), dd, sat, 8)) return fail();
-            const double mn = std::min({dd[0], dd[1], dd[2]});
-            // too many points saturated: level halved; halo in the sensor's floor: gain doubled (each at most 4 times)
-            if (tries < 8 && sat > 0.3 && level > 32) { level /= 2; ++tries; k = -1; for (auto &v : d) v.clear(); continue; }
-            if (tries < 8 && sat <= 0.1 && mn < 0.03 && gain < 250) {
-                gain = std::min(250, gain * 2);
-                ovGain_ = gain;
-                ++tries; k = -1; for (auto &v : d) v.clear();
-                continue;
-            }
-            for (int i = 0; i < 3; ++i) d[i].push_back(dd[i]);
-        }
-        double diff[3];
-        for (int i = 0; i < 3; ++i) {
-            std::sort(d[i].begin(), d[i].end());
-            diff[i] = d[i][d[i].size() / 2];
-        }
-        const int zone[3] = {cfg.zoneGain[3][0], cfg.zoneGain[3][1], cfg.zoneGain[3][2]};
-        const double was[3] = {g[0], g[1], g[2]};
-        // the camera responds more steeply than its linearisation says (the loop overshot and diverged at 0.85):
-        // step shortened whenever the deviation stops falling
-        double c[3];
-        for (int i = 0; i < 3; ++i) c[i] = diff[i] * zone[i] / 100.0;
-        const double cm = (c[0] + c[1] + c[2]) / 3;
-        {
-            double probe[3] = {g[0], g[1], g[2]};
-            const double d0 = calauto::stripStep(diff, zone, probe, 0); // deviation only
-            if (it && d0 >= 0 && d0 > prevDev * 0.8) damp = std::max(0.15, damp * 0.6);
-            prevDev = d0;
-        }
-        dev = calauto::stripStep(diff, zone, g, damp);
-        jobLog("Strip colours: pass " + std::to_string(it + 1) + ", gains " + calauto::fr(was[0] * 100, 0) + "/" + calauto::fr(was[1] * 100, 0) +
-               "/" + calauto::fr(was[2] * 100, 0) + " -> halo " + calauto::fr(c[0] / cm, 2) + "/" + calauto::fr(c[1] / cm, 2) + "/" +
-               calauto::fr(c[2] / cm, 2) + ", off by " + calauto::fr(dev * 100, 1) + " % (camera gain " +
-               std::to_string(gain) + ", level " + std::to_string(level) + ").");
-        if (dev < 0) {
-            jobLog("Strip colours: halo too faint on the wall under the screen: is the bottom of the strip visible to the camera?");
-            return jobFinish(4);
-        }
-        if (dev < 0.05) { for (int c = 0; c < 3; ++c) g[c] = was[c]; break; } // that white was neutral: kept
-    }
-    ovPattern_ = -1;
-    double eff[3], mx = 0;
-    for (int c = 0; c < 3; ++c) { eff[c] = g[c] * tab[c]; mx = std::max(mx, eff[c]); }
-    if (!(mx > 0)) { jobLog("Strip colours: no result."); return jobFinish(4); }
-    const std::array<int, 3> ga = {int(std::lround(eff[0] / mx * 100)), int(std::lround(eff[1] / mx * 100)), int(std::lround(eff[2] / mx * 100))};
-    post([this, ga]() {
-        if (configPatch_)
-            configPatch_([=](DeviceConfig &c) {
-                for (int k = 0; k < 3; ++k) c.wledGain[k] = std::max(15, ga[size_t(k)]);
-                c.wledWhiteK = 6600;
-            });
-    });
-    jobLog("Strip colours: gains R " + std::to_string(ga[0]) + " % · G " + std::to_string(ga[1]) + " % · B " + std::to_string(ga[2]) + " %" +
-           (dev < 0.05 ? "." : " (not fully settled: run it again)."));
     jobFinish(0);
 }
 
@@ -687,6 +598,7 @@ void Engine::run()
     unsigned spansVersion = ~0u;     // geometry whose copy zones were given to the camera
     cv::Mat yuv;
     std::vector<uint8_t> raw, out;
+    std::shared_ptr<const std::vector<float>> shading;
     const int64_t t0 = monoUs();
     afx::Renderer audioFx;
     ScreenStats screenStats;         // full-resolution statistics of the screen search
@@ -750,6 +662,7 @@ void Engine::run()
         DeviceConfig prev;
         {
             std::lock_guard<std::mutex> l(mutex_);
+            shading = shading_; // per LED tint (camera calibration)
             if (version_ != seen) {
                 prev = c;
                 c = cfg_;
@@ -860,7 +773,11 @@ void Engine::run()
                 std::lock_guard<std::mutex> l(jobM_);
                 if (tapWant_) {
                     ++tapSeq_;
-                    if (tapSeq_ >= tapTarget_) { tapImg_ = yuv.clone(); tapWant_ = false; }
+                    if (tapSeq_ >= tapTarget_) {
+                        tapImg_ = yuv.clone();
+                        if (mapped) tapLeds_ = raw; else tapLeds_.clear();
+                        tapWant_ = false;
+                    }
                     jobCv_.notify_all();
                 }
             }
@@ -1035,7 +952,7 @@ void Engine::run()
                 {
                     std::lock_guard<std::mutex> l(mutex_);
                     if (k != 2) { lastIsJob_ = true; jobLog_.clear(); }
-                    jobStep_ = k == 1 ? "exposure" : k == 2 ? "zones" : k == 3 ? "screen" : k == 5 ? "strip" : "lens";
+                    jobStep_ = k == 1 ? "exposure" : k == 2 ? "zones" : k == 3 ? "screen" : "lens";
                     jobWaiting_ = false;
                 }
                 jobCancel_ = false;
@@ -1049,7 +966,6 @@ void Engine::run()
                     if (k == 1) runExposureJob(cc);
                     else if (k == 2) runZonesJob(cc);
                     else if (k == 3) runScreenJob(cc);
-                    else if (k == 5) runStripJob(cc);
                     else runLensJob(cc);
                 });
             } else if (k == 2) {
@@ -1167,6 +1083,10 @@ void Engine::run()
             const float rawAvg[3] = {st.average[0], st.average[1], st.average[2]};
             float avg[3];
             fx::trustedAverage(rawAvg, avg); // dark scene: the tint of the average is reflections + noise
+            // tint per LED (camera calibration): the colour shading along each side, corners included
+            if (shading && shading->size() == raw.size())
+                for (size_t i = 0; i < raw.size(); ++i)
+                    raw[i] = uint8_t(std::min(255.f, float(raw[i]) * (*shading)[i] + 0.5f));
             smoother.process(profile, raw, avg, out, dt, gainComp);
             // Tuning trace (detailed log, every 0.5 s): gain, compensation, LED level and flicker
             // (mean change from one picture to the next, in levels 0..255)
@@ -1281,13 +1201,6 @@ void Engine::run()
         // Camera calibration running: LEDs off (in capture mode they would reproduce the white pattern, and
         // their halo on the screen would distort the white measurement).
         if (calib.active() || (jobActive_ && ovDark_)) std::fill(out.begin(), out.end(), uint8_t(0));
-        // Strip calibration: every LED at the requested grey level (or off), whatever the picture
-        if (const int pat = ovPattern_.load(); jobActive_ && pat >= 0)
-            for (size_t i = 0; i + 2 < out.size(); i += 3) {
-                out[i] = uint8_t(pat >> 16);
-                out[i + 1] = uint8_t(pat >> 8);
-                out[i + 2] = uint8_t(pat);
-            }
         // LEDs off: one frame per second is enough to keep black (period measured between emissions;
         // MagicLink only drops an identical frame if it follows the previous one by less than
         // MagicLink::HOLD_MS = 900 ms, submission times compared)

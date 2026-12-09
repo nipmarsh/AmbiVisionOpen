@@ -74,24 +74,35 @@ int main()
         ml::Bytes out;
         ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
         CHECK(out.size() == 12);
+        // output curve 0 of the MagicLink after the tables: red unchanged, green and blue at ~82 / 78 %
         CHECK(out[0] == 0xF5 && out[1] == 1 && out[2] == 2);  // left
-        CHECK(out[3] == 50 && out[4] == 11 && out[5] == 12);  // top, red halved
-        CHECK(out[6] == 100 && out[7] == 21);                 // top
-        CHECK(out[9] == 30 && out[11] == 32);                 // right
+        CHECK(out[3] == 50 && out[4] == 9 && out[5] == 10);  // top, red halved
+        CHECK(out[6] == 100 && out[7] == 17);                 // top
+        CHECK(out[9] == 30 && out[11] == 26);                 // right
         // offset 1: logical LED i goes to physical position i + 1
         s.offset = 1;
         ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
         CHECK(out[0] == 30 && out[3] == 0xF5 && out[6] == 50);
-        // same tables and order as the MagicLink path in 24 bits (G,R,B there); its curve 0 is the white balance
-        // of the original strip (green and blue at ~82 %), not applied to a WLED strip: red only is compared
+        // same colours as the MagicLink path in 24 bits (G,R,B there), output curve 0 included: the white balance
+        // that made the strip white with the MagicLink
         ml::LutParams lp;
         lp.gamma[0] = 220; lp.side[2] = 80; lp.overall = 70; lp.limit[0] = 200;
         ml::buildLuts(luts, lp, true, 9, false);
         ml::Bytes ml24 = ml::encodeLeds(s, luts, ml::Bytes(rgb, rgb + 12), true, 0);
         ddp::mapStrip(s, luts, rgb, sizeof rgb, out);
         CHECK(ml24.size() == out.size());
+        auto esc = [](uint8_t v) { return v == ml::END ? ml::END_ESC : v; };
         for (size_t k = 0; k + 2 < out.size(); k += 3)
-            CHECK(ml24[k + 1] == (out[k] == ml::END ? ml::END_ESC : out[k]));
+            CHECK(ml24[k] == esc(out[k + 1]) && ml24[k + 1] == esc(out[k]) && ml24[k + 2] == esc(out[k + 2]));
+        {   // white at full: 255 / 210 / 200, as the MagicLink sent it
+            ml::SideLuts id;
+            id.identity();
+            const uint8_t w[3] = {255, 255, 255};
+            ml::StripLayout one;
+            one.left = 1;
+            ddp::mapStrip(one, id, w, 3, out);
+            CHECK(out.size() == 3 && out[0] == 255 && out[1] == 210 && out[2] == 200);
+        }
         CHECK(out[3] < 0xF5); // red of the left LED, gamma 2.2 and 70 %: far below 0xF5
         // too short a picture: nothing
         ddp::mapStrip(s, luts, rgb, 9, out);

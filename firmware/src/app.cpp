@@ -15,11 +15,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <dirent.h>
 #include <sys/random.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 static constexpr char VERSION[] = "36L"; // reported version (L = open firmware, build Updater::BUILD)
 // Monotonic clock (immune to time settings: SET_CURRENT_TIME, NTP)
@@ -54,6 +56,29 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     engine_->onScreenFound([this](const ScreenResult &r) { onScreen(r); });
     // Gains retained by the camera calibration: saved and sent to the modules
     hue_->setSnapshotPath(path_ + ".hue-snapshot"); // state of the lights from before sync, kept on disk
+    // Tint per LED (camera calibration): kept next to the settings, one "r g b" line per LED in thousandths
+    {
+        std::vector<float> sh;
+        if (FILE *f = std::fopen((path_ + ".shading").c_str(), "r")) {
+            int r, g, b;
+            while (std::fscanf(f, "%d %d %d", &r, &g, &b) == 3) { sh.push_back(r / 1000.f); sh.push_back(g / 1000.f); sh.push_back(b / 1000.f); }
+            std::fclose(f);
+        }
+        if (!sh.empty()) logi("tint per LED: %zu LEDs", sh.size() / 3);
+        engine_->setShading(std::move(sh));
+    }
+    engine_->onShading([this](const std::vector<float> &sh) {
+        const std::string p = path_ + ".shading", tmp = p + ".tmp";
+        if (sh.empty()) { std::remove(p.c_str()); return; }
+        if (FILE *f = std::fopen(tmp.c_str(), "w")) {
+            for (size_t i = 0; i + 2 < sh.size(); i += 3)
+                std::fprintf(f, "%d %d %d\n", int(std::lround(sh[i] * 1000)), int(std::lround(sh[i + 1] * 1000)), int(std::lround(sh[i + 2] * 1000)));
+            const bool ok = std::fflush(f) == 0 && ::fsync(fileno(f)) == 0;
+            std::fclose(f);
+            if (ok && std::rename(tmp.c_str(), p.c_str()) == 0) return;
+        }
+        logw("tint per LED: %s not written", p.c_str());
+    });
     engine_->onCalibApplied([this](int r, int g, int b) {
         cfg_.cameraGainR = r;
         cfg_.cameraGainG = g;
@@ -313,6 +338,8 @@ void App::factoryReset()
     cfg_ = store::factoryDefaults(cfg_);
     saveNow();
     std::remove((path_ + ".hue-snapshot").c_str()); // light state of another owner
+    std::remove((path_ + ".shading").c_str());      // tint per LED of this camera and screen
+    engine_->setShading({});
     std::remove(sshPasswordMarker().c_str());
     sshPasswordSet_ = false;
     sys::resetSshPassword();
@@ -1013,7 +1040,7 @@ void App::handle(const std::string &command, const Reply &reply)
         if (ch.wledScan) wled_->scan();
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
-            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens" || ch.calibName == "strip") engine_->startJob(ch.calibName);
+            else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens") engine_->startJob(ch.calibName);
             else if (ch.calibName == "continue") engine_->continueJob();
             else {
                 if (ch.calibName == "cancel") engine_->cancelJob();

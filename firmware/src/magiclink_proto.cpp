@@ -298,7 +298,7 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
     }
 }
 
-static void curveTables(uint8_t colorCurve, bool rgbw, const uint8_t *&r, const uint8_t *&g, const uint8_t *&b)
+void curveTables(uint8_t colorCurve, bool rgbw, const uint8_t *&r, const uint8_t *&g, const uint8_t *&b)
 {
     using namespace curves;
     switch (colorCurve & 0x0E) {

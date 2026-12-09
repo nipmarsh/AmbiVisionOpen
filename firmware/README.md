@@ -111,15 +111,14 @@ calibration keys):
 
 | Line | Effect |
 |---|---|
-| `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in %, set by the camera calibration on the grey pattern (the camera's colour shading on each side): applied in capture mode only, never to the fixed colours of the other modes |
+| `ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}` | per-side, per-channel output gain, in %, set by the camera calibration on the pattern, from the colour the mapper gives each LED (the mean of each side). The rest of the camera's colour shading, along each side and strongest in the corners, is corrected per LED (`calauto::ledShading`, smoothed over ±4 LEDs, kept in `<settings>.shading`, erased by a factory reset): both in capture mode only, before any output (MagicLink, WLED, Hue), never on the fixed colours of the other modes |
 | `SSH_ENABLED={0/1}` | sshd running or stopped |
 | `SSH_PASSWORD={new}` / `SSH_PASSWORD={new}{old}` | first password for `lufa` (only if none was set this way), then changes, checked against `/etc/shadow` by `ambi-ssh-password` (root). 8–64 printable ASCII characters, no spaces or braces; never stored, logged or echoed. After 3 failures, refused for 5 min |
 | `CONNECTION_SEALED={pub}{iv}{data}` | Wi-Fi credentials sealed for `WIFI_SEAL` (hex: remote X25519 key, 12-byte IV, AES-256-GCM ciphertext + tag of `ssid \0 password`) |
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
-| `LED_WHITE= k{K} r{%} g{%} b{%}` | white balance of the WLED strip: a colour temperature (2000..8000, 6600 = neutral; channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`) times measured channel gains (15..100 %), in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
-| `CALIBRATE={strip}` | measures those gains (WLED, capture mode, ~1 min): the strip shows white through candidate gains, alternating off / on / off, and the camera measures its halo on the wall under the screen (difference point by point, linear, so the video and the projector's light cancel); the gains are corrected until that halo is neutral once the camera's own tint there (bottom `ZONE_GAINS`) is removed (null method: the camera's curve does not bias it). The result includes the tables the pattern went through; temperature back to 6600. WS2815 measured: 100/100/28, repeatable to ±1 % |
+| `LED_WHITE= k{K} r{%} g{%} b{%}` | white balance of the WLED strip: a colour temperature (2000..8000, 6600 = neutral; channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`) times channel gains (15..100 %, 100 by default), in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
 | `WLED= e{0/1} a{a.b.c.d} m{mac}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. `m{}` (12 hex, optional) identifies the controller; a new address without it forgets the stored one (relearnt from `/json/info`). With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
 | `WLED_SCAN={}` | mDNS search for WLED controllers (`mdns.*`, PTR `_wled._tcp.local`, 3 s), each checked with `GET /json/info`; `5` then sends `WLED_FOUND= s{1 while searching} d{ip\|name\|leds\|mac}…` |
 | `IR_CLEAR` | forget learnt IR codes |
@@ -155,8 +154,8 @@ caps at ~11 frames/s). `ddp.*` (pure, `tests/test_ddp.cpp`) builds the DDP packe
 (`wled00/e131.cpp`): flags 0x40 (| 0x01 push on the last packet), 4-bit sequence 1..15 per frame, type 0x0B
 (RGB24), destination 1, big-endian byte offset and length, at most 1440 bytes (480 LEDs) per packet, UDP 4048.
 `Wled` (`wled.*`) applies the MagicLink's side tables (gammas, side brightness, overall, `SCALE`, `ZONE_GAINS`,
-8 bits) and strip start, without its output curve (the white balance of the original strip), colour order or
-hardware smoothing, and sends from the capture thread (non-blocking UDP: a full buffer drops the frame).
+8 bits) and strip start, with its output curve 0 (the white balance of the strip: green ~82 %, blue ~78 %, so WLED gets exactly what
+the MagicLink controller got), without colour order or hardware smoothing, and sends from the capture thread (non-blocking UDP: a full buffer drops the frame).
 Engine emits at least one frame per second, black included, which keeps WLED in realtime mode (it falls back
 to its own effect after ~2.5 s without data). `GET /json/info` every 10 s gives presence, LED count and
 version; a new LED count is adopted and spread over the sides, like the MagicLink's. While WLED is in use, the

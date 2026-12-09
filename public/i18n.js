@@ -56,6 +56,9 @@ const FR = {
   "WLED strip: the device measures it with its camera, from the light of the bottom LEDs on the wall under the screen. Then adjust by eye if you wish.": "Bande WLED : le boîtier la mesure avec sa caméra, d'après la lumière des LED du bas sur le mur sous l'écran. Ajuste ensuite à l'œil si tu veux.",
   "Measure automatically": "Mesurer automatiquement",
   "Measured: red {r} % · green {g} % · blue {b} %": "Mesuré : rouge {r} % · vert {g} % · bleu {b} %",
+  "WLED strip: the device sends it the same colours as the MagicLink (its white balance included). Adjust the temperature by eye if you wish.": "Bande WLED : le boîtier lui envoie les mêmes couleurs qu'au MagicLink (sa balance des blancs comprise). Ajuste la température à l'œil si tu veux.",
+  "Channel gains: red {r} % · green {g} % · blue {b} %": "Gains des canaux : rouge {r} % · vert {g} % · bleu {b} %",
+  "6600 K changes nothing. Lower it for a warmer white.": "6600 K ne change rien. Baisse-la pour un blanc plus chaud.",
   // Matter bridge
   "Google Home, Alexa (Matter)": "Google Home, Alexa (Matter)",
   "The device shows up in Google Home, Alexa, Apple Home or Home Assistant as three devices: <b>Ambilight</b> (follows the screen), <b>Ambiance</b> (fixed colour) and <b>Musique</b>, with the brightness.": "Le boîtier apparaît dans Google Home, Alexa, Apple Home ou Home Assistant sous la forme de trois appareils : <b>Ambilight</b> (suit l'écran), <b>Ambiance</b> (couleur fixe) et <b>Musique</b>, avec la luminosité.",

@@ -32,6 +32,10 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
     // physical position j shows logical LED (j - offset) mod n (same convention as ml::encodeLeds)
     const unsigned b0 = s.left, b1 = s.left + s.top, b2 = s.left + s.top + s.right;
     const unsigned shift = n - s.offset % n;
+    // then the MagicLink's output curve 0: the white balance of the strip (green ~82 %, blue ~78 %), which made it
+    // white with the MagicLink; WLED gets exactly the colours the MagicLink controller got
+    const uint8_t *tr, *tg, *tb;
+    ml::curveTables(0, false, tr, tg, tb);
     out.resize(size_t(n) * 3);
     uint8_t *o = out.data();
     for (unsigned j = 0; j < n; ++j, o += 3) {
@@ -40,9 +44,9 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
         const unsigned side = unsigned(i >= b0) + unsigned(i >= b1) + unsigned(i >= b2);
         const uint8_t(*lut)[256] = luts.lut[side];
         const uint8_t *p = rgb + size_t(i) * 3;
-        o[0] = lut[0][p[0]];
-        o[1] = lut[1][p[1]];
-        o[2] = lut[2][p[2]];
+        o[0] = tr[lut[0][p[0]]];
+        o[1] = tg[lut[1][p[1]]];
+        o[2] = tb[lut[2][p[2]]];
     }
 }
 

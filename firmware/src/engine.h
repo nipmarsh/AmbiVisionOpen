@@ -95,6 +95,11 @@ public:
     void onConfigPatch(std::function<void(std::function<void(DeviceConfig &)>)> f) { configPatch_ = std::move(f); }
     // Retained gains (0..200 = 100 + JS gain) to save, posted to the main loop thread
     void onCalibApplied(std::function<void(int r, int g, int b)> f) { calibApplied_ = std::move(f); }
+    // Tint per LED (camera calibration, calauto::ledShading): multiplies the captured colour of each LED, capture
+    // mode only, whatever the output (MagicLink, WLED, Hue); ignored while its size is not the LED count × 3.
+    // setShading: any thread; onShading: a new measurement, to keep (main loop)
+    void setShading(std::vector<float> s);
+    void onShading(std::function<void(const std::vector<float> &)> f) { shadingCb_ = std::move(f); }
 
     // Content presence from moving pictures (drives standby; see activity.h). Safe across threads.
     bool contentActive() const { return contentActive_; }
@@ -133,6 +138,8 @@ private:
     std::atomic<int> calibReq_{0};         // 0 nothing, 1 start camera, 2 cancel, 3 undo
     CalibStatus calibStatus_;              // under mutex_
     std::function<void(int, int, int)> calibApplied_;
+    std::function<void(const std::vector<float> &)> shadingCb_;
+    std::shared_ptr<const std::vector<float>> shading_; // under mutex_
     // Moving-picture detection (dedicated motionJob_ thread; detector_ and motionPrev_ are only touched
     // by that thread, serialised by motionBusy_ + join)
     act::ActivityDetector detector_;
@@ -152,7 +159,6 @@ private:
     void runZonesJob(const DeviceConfig &cfg);
     void runScreenJob(const DeviceConfig &cfg);  // screen search then lens
     void runLensJob(const DeviceConfig &cfg);    // lens only, on the saved corners
-    void runStripJob(const DeviceConfig &cfg);   // white balance of the WLED strip, from its halo on the wall
     bool measureLens(const DeviceConfig &cfg, const double camCorners[4][2]); // false: not measurable
     std::atomic<bool> jobSearchDone_{false};
     std::atomic<bool> jobNeedsHd_{false};  // the running calibration wants full resolution
@@ -160,14 +166,14 @@ private:
     ScreenResult jobSearch_;               // under mutex_: result of the search started by runScreenJob
     void jobLog(const std::string &line);
     bool jobWaitUser(const std::string &ask);   // false: cancelled
-    bool jobFrame(cv::Mat &rgb, int skip = 0);  // next RGB picture (after `skip` pictures); false: cancelled
+    // next RGB picture (after `skip` pictures), and the mapper's colour per LED for it; false: cancelled
+    bool jobFrame(cv::Mat &rgb, int skip = 0, std::vector<uint8_t> *leds = nullptr);
     void jobFinish(int code);
     std::thread calibJob_;
     std::atomic<bool> jobActive_{false}, jobCancel_{false}, jobContinue_{false};
     std::atomic<int> jobKind_{0};          // requested by startJob: 1 exposure, 2 per-side tint, 3 screen + lens, 4 lens, 5 strip
     std::atomic<int> ovGain_{-1}, ovExpo_{-1}; // settings imposed by the calibration (-1: none)
     std::atomic<bool> ovDark_{false};      // LEDs off during the measurement
-    std::atomic<int> ovPattern_{-1};       // every LED at this colour, 0xRRGGBB (strip calibration; -1: none)
     std::atomic<int> jobPct_{0}, jobCode_{0};
     std::string jobStep_;                  // sous mutex_
     std::mutex jobM_;
@@ -176,6 +182,7 @@ private:
     uint64_t tapTarget_ = 0;               // under jobM_: number of the picture to copy
     bool lastIsJob_ = false;               // under mutex_: the last calibration started is a "device" one
     cv::Mat tapImg_;                       // under jobM_: I420 copy of the picture
+    std::vector<uint8_t> tapLeds_;         // under jobM_: the mapper's colours for that picture (before any tint)
     uint64_t tapSeq_ = 0;
     bool jobWaiting_ = false;              // sous mutex_
     std::string jobAsk_;                   // sous mutex_

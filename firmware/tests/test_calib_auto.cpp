@@ -41,48 +41,35 @@ int main()
       CHECK_EQ(g[0][0], 100); CHECK_EQ(g[1][0], 83); CHECK_EQ(g[1][1], 111); CHECK_EQ(g[3][2], 78); CHECK_EQ(g[3][0], 117);
       s[2].n = 0; CHECK(!zoneGainsFromSides(s, g)); }
 
+    // tint per LED: a side neutral in its middle and bluish (less green) in a corner gets its corner corrected
+    { const unsigned sides[4] = {10, 20, 10, 20};
+      std::vector<double> leds(60 * 3, 200.0);
+      // top side (LEDs 10..29): first 3 LEDs (top-left corner) less green; one saturated LED in the middle
+      for (int i = 10; i < 13; ++i) { leds[size_t(i) * 3] = 210; leds[size_t(i) * 3 + 1] = 160; leds[size_t(i) * 3 + 2] = 215; }
+      leds[20 * 3 + 1] = 255;
+      // right side: all reddish (one gain per side is enough there)
+      for (int i = 30; i < 40; ++i) leds[size_t(i) * 3] = 240;
+      int sg[4][3];
+      std::vector<float> sh;
+      CHECK(ledShading(leds, sides, sg, sh));
+      CHECK(sh.size() == 180);
+      CHECK_EQ(sg[0][0], 100); CHECK_EQ(sg[0][1], 100);           // left: neutral
+      CHECK(sg[2][0] < 95 && sg[2][1] > 103);                     // right: red lowered for the whole side
+      CHECK(std::fabs(sh[35 * 3] - 1) < 0.01f);                   // ... so nothing left per LED there
+      const float cornerG = sh[10 * 3 + 1], midG = sh[25 * 3 + 1];
+      CHECK(cornerG > 1.05f && cornerG > midG);                   // corner: more green than the side's mean
+      CHECK(sh[10 * 3 + 2] < 1.f);                                // ... and less blue
+      CHECK(std::fabs(sh[20 * 3 + 1] - sh[21 * 3 + 1]) < 0.02f);  // saturated LED: its neighbours' value
+      // the product side gain x LED stays the LED's own neutralising gain (smoothed)
+      CHECK(sh[25 * 3 + 1] * sg[1][1] / 100.f > 0.97f && sh[25 * 3 + 1] * sg[1][1] / 100.f < 1.01f);
+      std::vector<double> dark(60 * 3, 5.0);
+      CHECK(!ledShading(dark, sides, sg, sh)); }
+
     // mean: saturated points excluded and counted
     { const uint8_t px[] = {100, 100, 100, 255, 255, 255, 100, 100, 100, 50, 50, 50};
       const Mean m = meanAt({2, 2, px}, {{0, 0}, {1, 0}, {0, 1}});
       CHECK_EQ(m.n, 2); CHECK(std::fabs(m.sat - 1.0 / 3) < 1e-9); CHECK(std::fabs(m.r - 100) < 0.6); }
     CHECK(fr(12.5, 1) == "12.5");
 
-    // difference on the points valid in both pictures: a point saturated in one is dropped from both
-    { const uint8_t on[2 * 3] = {200, 200, 255, 100, 100, 100}, off[2 * 3] = {20, 20, 20, 50, 50, 50};
-      const Rgb A{2, 1, on}, B{2, 1, off};
-      const std::vector<Pt> pts = {{0, 0}, {1, 0}};
-      const Mean d = linearDiffAt(A, B, pts);
-      CHECK_EQ(d.n, 1); CHECK(std::fabs(d.sat - 0.5) < 1e-9);
-      CHECK(d.r > 0.09 && std::fabs(d.r - d.b) < 1e-9); }
-    // Strip white balance (null method): a simulated strip (blue 3× brighter, green 1.3×, camera tint 1/zone at
-    // the bottom) converges to gains making diff·zone neutral
-    { const int z[3] = {85, 107, 112};
-      const double strip[3] = {1.0, 1.3, 3.0};
-      double g[3] = {1, 1, 1}, dev = 1;
-      int it = 0;
-      for (; it < 12 && dev > 0.02; ++it) {
-          double d[3];
-          for (int k = 0; k < 3; ++k) d[k] = 0.05 * g[k] * strip[k] * 100.0 / z[k];
-          dev = stripStep(d, z, g);
-      }
-      CHECK(dev >= 0 && dev <= 0.02);
-      CHECK(it <= 8);
-      CHECK(std::fabs((g[0]) - (1.0)) <= (1e-9));
-      CHECK(std::fabs((g[1]) - (1 / 1.3)) <= (0.03));
-      CHECK(std::fabs((g[2]) - (1 / 3.0)) <= (0.03)); }
-    // already neutral: unchanged, deviation 0
-    { const int z[3] = {100, 100, 100};
-      double g[3] = {1, 0.5, 0.3};
-      const double d[3] = {0.03, 0.03, 0.03};
-      CHECK(std::fabs((stripStep(d, z, g)) - (0)) <= (1e-9));
-      CHECK(std::fabs((g[1]) - (0.5)) <= (1e-9)); CHECK(std::fabs((g[2]) - (0.3)) <= (1e-9)); }
-    // too faint -> -1; floor 0.1
-    { const int z[3] = {100, 100, 100};
-      double g[3] = {1, 1, 1};
-      const double faint[3] = {0.0005, 0.03, 0.03};
-      CHECK(stripStep(faint, z, g) < 0);
-      const double blue[3] = {0.01, 0.01, 0.9};
-      stripStep(blue, z, g);
-      CHECK(std::fabs((g[2]) - (0.1)) <= (1e-9)); }
     return report("calib_auto");
 }

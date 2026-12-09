@@ -31,10 +31,6 @@ struct Mean { double r = 0, g = 0, b = 0, sat = 0; int n = 0; };
 Mean meanAt(const Rgb &img, const std::vector<Pt> &pts, int satLevel = 250);
 // LINEAR mean (0..1) of a set of points, without saturated ones
 Mean linearMeanAt(const Rgb &img, const std::vector<Pt> &pts);
-// Linear mean of the difference a - b over the points valid (in the picture, no channel >= 250) in BOTH pictures:
-// a difference of two separate means would compare different places when saturation removes points from one
-// only. Mean.sat = share of the points dropped.
-Mean linearDiffAt(const Rgb &a, const Rgb &b, const std::vector<Pt> &pts);
 // Luminance (Rec. 601) of an sRGB mean
 inline double luma(const Mean &m) { return 0.299 * m.r + 0.587 * m.g + 0.114 * m.b; }
 
@@ -59,14 +55,14 @@ std::optional<ExposureResult> findExposure(const std::function<void(int)> &set,
 // (no reliable measurement).
 bool zoneGainsFromSides(const Mean sides[4], int out[4][3]);
 
-// Strip white balance (CALIBRATE={strip}), one step of a null method: the strip shows white through the gains `g`
-// (0..1, the strongest at 1) and `diff` is its halo on the wall under the screen, LINEAR, LEDs on minus off. The
-// camera sees a neutral light there with the tint 1/zone (bottom ZONE_GAINS, %), so the halo is neutral when
-// diff·zone is the same on the three channels. Moves `g` towards that (damped), strongest back at 1, floor 0.1;
-// returns the remaining deviation (max |channel / mean − 1|), or -1 if a channel is too faint to judge.
-// At convergence the three channels are at similar levels: the camera's curve no longer matters.
-// `damp`: exponent of the correction (1 = full step if the camera were linear; lower it when the result oscillates).
-double stripStep(const double diff[3], const int zone[3], double g[3], double damp = 0.85);
+// Tint of each LED (camera calibration, white or grey pattern, LEDs off): `leds` = the colours the mapper gives for
+// each LED in the strip's logical order (left, top, right, bottom: counts in `sides`), averaged over a few pictures,
+// in the 0..255 values sent to the strip. Per LED, the gains that make it neutral (mean / channel), smoothed along
+// its side (±4 LEDs, never across a corner; a LED too dark or saturated takes its neighbours'). Returns per side
+// the mean gain in % (60..160, ZONE_GAINS) and per LED the rest, relative to that mean (0.7..1.43): the colour
+// shading along a side, strongest in the corners, that one gain per side leaves. false if a side has fewer than
+// 3 usable LEDs.
+bool ledShading(const std::vector<double> &leds, const unsigned sides[4], int sideGain[4][3], std::vector<float> &shading);
 
 // Number formatted for calibration log lines ("12.5")
 std::string fr(double v, int decimals);

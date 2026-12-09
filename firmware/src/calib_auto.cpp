@@ -44,25 +44,6 @@ Mean linearMeanAt(const Rgb &img, const std::vector<Pt> &pts)
     return m;
 }
 
-Mean linearDiffAt(const Rgb &a, const Rgb &b, const std::vector<Pt> &pts)
-{
-    Mean m;
-    int bad = 0;
-    for (const Pt &p : pts) {
-        if (p.x < 0 || p.y < 0 || p.x >= a.w || p.y >= a.h || p.x >= b.w || p.y >= b.h) { ++bad; continue; }
-        const uint8_t *q = a.px + (size_t(p.y) * size_t(a.w) + size_t(p.x)) * 3;
-        const uint8_t *r = b.px + (size_t(p.y) * size_t(b.w) + size_t(p.x)) * 3;
-        if (q[0] >= 250 || q[1] >= 250 || q[2] >= 250 || r[0] >= 250 || r[1] >= 250 || r[2] >= 250) { ++bad; continue; }
-        m.r += lut()[q[0]] - lut()[r[0]];
-        m.g += lut()[q[1]] - lut()[r[1]];
-        m.b += lut()[q[2]] - lut()[r[2]];
-        ++m.n;
-    }
-    if (m.n) { m.r /= m.n; m.g /= m.n; m.b /= m.n; }
-    m.sat = (m.n + bad) ? double(bad) / (m.n + bad) : 0;
-    return m;
-}
-
 Mean meanAt(const Rgb &img, const std::vector<Pt> &pts, int satLevel)
 {
     Mean m;
@@ -152,24 +133,6 @@ std::optional<ExposureResult> findExposure(const std::function<void(int)> &set,
     return r;
 }
 
-double stripStep(const double diff[3], const int zone[3], double g[3], double damp)
-{
-    double c[3], mean = 0;
-    for (int k = 0; k < 3; ++k) {
-        if (!(diff[k] >= 0.002) || zone[k] <= 0) return -1;
-        c[k] = diff[k] * zone[k] / 100.0;
-        mean += c[k] / 3;
-    }
-    double dev = 0, mx = 0;
-    for (int k = 0; k < 3; ++k) {
-        dev = std::max(dev, std::fabs(c[k] / mean - 1));
-        g[k] *= std::pow(mean / c[k], damp);
-        mx = std::max(mx, g[k]);
-    }
-    for (int k = 0; k < 3; ++k) g[k] = std::max(0.1, std::min(1.0, g[k] / mx));
-    return dev;
-}
-
 bool zoneGainsFromSides(const Mean sides[4], int out[4][3])
 {
     for (int s = 0; s < 4; ++s) {
@@ -178,6 +141,53 @@ bool zoneGainsFromSides(const Mean sides[4], int out[4][3])
         const double m = (c.r + c.g + c.b) / 3;
         const double v[3] = {c.r, c.g, c.b};
         for (int k = 0; k < 3; ++k) out[s][k] = std::max(60, std::min(160, int(std::lround(100 * m / v[k]))));
+    }
+    return true;
+}
+
+bool ledShading(const std::vector<double> &leds, const unsigned sides[4], int sideGain[4][3], std::vector<float> &shading)
+{
+    static constexpr int HALF = 4;
+    const size_t n = size_t(sides[0]) + sides[1] + sides[2] + sides[3];
+    if (n == 0 || leds.size() < n * 3) return false;
+    shading.assign(n * 3, 1.f);
+    size_t first = 0;
+    for (int s = 0; s < 4; ++s) {
+        const size_t len = sides[s];
+        // raw gains of the usable LEDs (each channel clearly above black and below saturation)
+        std::vector<std::array<double, 3>> g(len);
+        std::vector<bool> ok(len, false);
+        size_t usable = 0;
+        for (size_t i = 0; i < len; ++i) {
+            const double *v = &leds[(first + i) * 3];
+            if (std::min({v[0], v[1], v[2]}) < 12 || std::max({v[0], v[1], v[2]}) > 248) continue;
+            const double m = (v[0] + v[1] + v[2]) / 3;
+            for (int k = 0; k < 3; ++k) g[i][size_t(k)] = m / v[k];
+            ok[i] = true;
+            ++usable;
+        }
+        if (len && usable < 3) return false;
+        // smoothing within the side: mean of the usable LEDs within ±HALF, widened until one is found
+        std::vector<std::array<double, 3>> sm(len);
+        std::array<double, 3> mean = {0, 0, 0};
+        for (size_t i = 0; i < len; ++i) {
+            std::array<double, 3> acc = {0, 0, 0};
+            int cnt = 0;
+            for (int w = HALF; cnt == 0; w *= 2)
+                for (long j = long(i) - w; j <= long(i) + w; ++j)
+                    if (j >= 0 && j < long(len) && ok[size_t(j)]) {
+                        for (int k = 0; k < 3; ++k) acc[size_t(k)] += g[size_t(j)][size_t(k)];
+                        ++cnt;
+                    }
+            for (int k = 0; k < 3; ++k) { sm[i][size_t(k)] = acc[size_t(k)] / cnt; mean[size_t(k)] += sm[i][size_t(k)] / double(len); }
+        }
+        for (int k = 0; k < 3; ++k) {
+            sideGain[s][k] = len ? std::max(60, std::min(160, int(std::lround(100 * mean[size_t(k)])))) : 100;
+            const double applied = sideGain[s][k] / 100.0;
+            for (size_t i = 0; i < len; ++i)
+                shading[(first + i) * 3 + size_t(k)] = float(std::max(0.7, std::min(1.43, sm[i][size_t(k)] / applied)));
+        }
+        first += len;
     }
     return true;
 }

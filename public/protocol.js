@@ -387,7 +387,7 @@ export function parsePayload(text) {
   {
     const l = lineOf(text, 'LED_WHITE=');
     const k = l?.match(/\bk\{(\d+)\}/); if (k) state.ledWhite = +k[1];
-    // gains measured by CALIBRATE={strip} (%)
+    // channel gains (%), on top of the temperature
     const g = (c) => +(l?.match(new RegExp(`\\b${c}\\{(\\d+)\\}`))?.[1] ?? 100);
     if (l != null && /\br\{/.test(l)) state.ledGains = { r: g('r'), g: g('g'), b: g('b') };
   }

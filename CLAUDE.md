@@ -147,12 +147,12 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
     at all): the limit is the radio module, not the STM32 code.
 - `Wled` (`wled.cpp`, packets in the pure `ddp.cpp`) is the alternative output (`WLED= e{1} a{ip}`): DDP over
   UDP 4048 to an ESP32 running WLED, sent straight from the capture thread with the MagicLink's side tables
-  (no output curve, colour order or escaping). While it is enabled the MagicLink is held closed. LED ceiling:
+  (no colour order or escaping). While it is enabled the MagicLink is held closed. LED ceiling:
   511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). Controllers are found by mDNS (pure `mdns.cpp`,
   `WLED_SCAN`) and followed by their MAC when DHCP moves them. `sh tools/smoke-wled.sh` runs it end to end.
-  Its white balance is measured by the camera (`CALIBRATE={strip}`, `runStripJob`): white flashes alternating
-  off / on / off, halo on the wall under the screen compared point by point, null method until neutral once the
-  bottom `ZONE_GAINS` is removed. The pattern goes through the strip's tables, so the result is the product.
+  It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
+  MagicLink show the same colours. The camera does not judge the LEDs' white like the eye (a camera measurement of
+  it, `CALIBRATE={strip}`, gave a green white and was removed): the temperature (`LED_WHITE`) is set by eye.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.
@@ -205,8 +205,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 - **Calibration** (`calib*.cpp`, driven by `Engine`):
   - Exposure is locked to a whole number of DLP colour-wheel periods, to avoid moving colour bands.
   - The reference gain is measured on a white pattern.
-  - Camera colour is solved with ridge and bounded least squares; a per-side tint correction
-    (`ZONE_GAINS`) follows.
+  - Camera colour is solved with ridge and bounded least squares; a tint correction follows, from the colour the
+    mapper gives each LED on the pattern: one gain per side (`ZONE_GAINS`) and the rest per LED
+    (`calauto::ledShading`, the corners), applied to the captured colours before every output.
   - The tests in `tests/test_calib*.cpp` hold values from `tools/calib-ref.js`.
 - **Hue** (`hue.cpp`):
   - SSDP discovery and pairing with the bridge button. Each light follows the average of a segment of
