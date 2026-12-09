@@ -168,6 +168,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - Each frame then performs one weighted YUV→RGB accumulation per cell. It is bit-exact with
      `cvtColor` + `warpPerspective` + `INTER_AREA` and has a NEON path (`AMBI_LED_NEON=0` forces scalar).
    - Cells are rebuilt only when the geometry or black bars move by ≥ 2 px.
+   - Black bars: per picture, the first row/column whose mean exceeds 12 (columns only between the top and
+     bottom bars); `bars::Tracker` (`bars.h`) follows the smallest over ~10 s, so a dark scene does not widen them
+     (it took the dark left edge of a scope film for an 80-column bar). New bars settle after ~10 s.
    - Statistics come from coarser grids: screen mean, ambient light, band peak (used by the auto gain),
      and the screen average colour taken from the **central** part of the screen only, so the LEDs'
      reflection on the screen edges does not tint it.

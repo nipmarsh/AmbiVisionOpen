@@ -21,6 +21,7 @@
 // Statistics (screen, ambient, black bars) use coarser nearest-pixel grids, converted pixel by pixel exactly
 // like cvtColor then BGR -> grey. No allocation per picture (reused buffers; only rebuilding the cells allocates).
 #pragma once
+#include "bars.h"
 #include "lens.h"
 #include "model.h"
 #include <opencv2/core.hpp>
@@ -50,6 +51,10 @@ public:
     cv::Vec4f blackBars() const { return cv::Vec4f(barTop_, barBottom_, barLeft_, barRight_); }
     // Insets actually applied to the capture zones (integers, 2 px hysteresis)
     cv::Vec4i appliedBars() const { return cv::Vec4i(apTop_, apBottom_, apLeft_, apRight_); }
+    // Trace: mean grey of every scanned row/column (top, bottom, left, right; from the edge inwards), refreshed
+    // about once a second while enabled
+    void setTraceBars(bool on) { traceBars_ = on; }
+    const std::vector<float> &barProfile(int side) const { return barProf_[side & 3]; }
     // Incremented at each (re)configuration, including automatic ones (picture size): rowSpans() changed
     unsigned geometryVersion() const { return geometryVersion_; }
     // Number of LED cell computations since creation (measurement, tests)
@@ -107,6 +112,10 @@ private:
     bool blackBars_ = true;
     float barTop_ = 0, barBottom_ = 0, barLeft_ = 0, barRight_ = 0; // smoothed insets (pixels)
     int apTop_ = 0, apBottom_ = 0, apLeft_ = 0, apRight_ = 0;       // applied insets (integers)
+    bars::Tracker tracker_;
+    bool traceBars_ = false;
+    int traceTick_ = 0;
+    std::vector<float> barProf_[4];
     unsigned cellBuilds_ = 0, geometryVersion_ = 0;
 
     // Fixed grids (computed at configuration)

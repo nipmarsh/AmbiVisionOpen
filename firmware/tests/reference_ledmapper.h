@@ -2,6 +2,7 @@
 // tests and the bench: full-frame BGR picture -> warpPerspective 320×180 -> resize(INTER_AREA) per band;
 // statistics on the straightened picture and on the full-frame grey.
 #pragma once
+#include "../src/bars.h"
 #include "../src/model.h"
 #include <algorithm>
 #include <cmath>
@@ -53,6 +54,7 @@ public:
         for (const cv::Point2f &p : src) quad.push_back(cv::Point(int(p.x), int(p.y)));
         cv::fillConvexPoly(ambientMask_, quad, cv::Scalar(0));
         barTop_ = barBottom_ = barLeft_ = barRight_ = 0;
+        tracker_.reset();
     }
     unsigned total() const { return unsigned(left_ + top_ + right_ + bottom_); }
     cv::Vec4f blackBars() const { return cv::Vec4f(barTop_, barBottom_, barLeft_, barRight_); }
@@ -95,12 +97,21 @@ private:
     float sOff_ = 0.02f, sW_ = 0.23f, tOff_ = 0.02f, tW_ = 0.23f;
     bool blackBars_ = true;
     float barTop_ = 0, barBottom_ = 0, barLeft_ = 0, barRight_ = 0;
+    bars::Tracker tracker_;
 
     void updateBlackBars()
     {
         cv::Mat rows, cols;
         cv::reduce(gray_, rows, 1, cv::REDUCE_AVG, CV_32F);
-        cv::reduce(gray_, cols, 0, cv::REDUCE_AVG, CV_32F);
+        // columns: only the rows between the top and bottom bars applied (point k at row 6k + 2.5)
+        {
+            const int k0 = std::min(H / 6, (int(std::lround(barTop_)) + 3) / 6);
+            const int k1 = std::max(k0, std::min(H / 6, (H - int(std::lround(barBottom_)) - 3 + 5) / 6));
+            cv::Mat in(0, W, gray_.type());
+            for (int k = k0; k < k1; ++k) in.push_back(gray_.row(std::min(H - 1, k * 6 + 2)));
+            if (in.rows) cv::reduce(in, cols, 0, cv::REDUCE_AVG, CV_32F);
+            else cols = cv::Mat::zeros(1, W, CV_32F);
+        }
         const float black = 12.f;
         auto scan = [&](const cv::Mat &v, int n, bool fromEnd) {
             const int lim = n / 4;
@@ -113,11 +124,12 @@ private:
         const float t = scan(rows, H, false), b = scan(rows, H, true);
         const float l = scan(cols, W, false), r = scan(cols, W, true);
         if (t >= H / 4 && b >= H / 4) return;
-        const float k = 0.05f;
-        barTop_ += (t - barTop_) * k;
-        barBottom_ += (b - barBottom_) * k;
-        barLeft_ += (l - barLeft_) * k;
-        barRight_ += (r - barRight_) * k;
+        const float m[4] = {t, b, l, r};
+        tracker_.update(m);
+        barTop_ = tracker_.smooth(0);
+        barBottom_ = tracker_.smooth(1);
+        barLeft_ = tracker_.smooth(2);
+        barRight_ = tracker_.smooth(3);
     }
     void sampleBand(const cv::Rect &rr, int count, bool vertical, bool reverse, std::vector<uint8_t> &out, float &peak)
     {

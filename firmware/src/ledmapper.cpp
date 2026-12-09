@@ -313,6 +313,7 @@ void LedMapper::configure(const DeviceConfig &c, int camWidth, int camHeight)
     bottom_ = std::max(0, std::min(lim, c.cBottomLED));
     blackBars_ = c.blackBars;
     barTop_ = barBottom_ = barLeft_ = barRight_ = 0;
+    tracker_.reset();
     apTop_ = apBottom_ = apLeft_ = apRight_ = 0;
     clearCells();
     stat_.clear();
@@ -547,31 +548,53 @@ void LedMapper::buildLedCells(const cv::Rect bands[4])
 void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_t *V)
 {
     // Black bars (letterbox / pillarbox): first row/column whose mean exceeds black, limited to 25 %;
-    // slow smoothing so as not to "pump" on dark scenes.
+    // bars::Tracker then keeps the smallest over ~10 s and smooths it, so dark scenes do not widen them.
     const Tables &tb = tables();
     // Scans `lines` rows (or columns) of `per` points from `first`; index of the first non-black one, or
     // `lines` if all are black. Stops at the first one: only a few rows read on a picture without bars.
-    auto scan = [&](const std::vector<Sample> &v, int first, int lines, int per) {
-        if (per <= 0) return float(lines);
-        const int threshold = BLACK * per; // somme > 12 × n  <=>  moyenne > 12
+    // Only points k0..k1 of each line are read (columns: the rows between the top and bottom bars, whose
+    // black would otherwise darken every column).
+    auto scan = [&](const std::vector<Sample> &v, int first, int lines, int per, int k0, int k1) {
+        if (per <= 0 || k1 <= k0) return float(lines);
+        const int threshold = BLACK * (k1 - k0); // somme > 12 × n  <=>  moyenne > 12
         for (int i = 0; i < lines; ++i) {
             const Sample *s = &v[size_t(first + i) * size_t(per)];
             int sum = 0, r, g, b;
-            for (int k = 0; k < per; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
+            for (int k = k0; k < k1; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
             if (sum > threshold) return float(i);
         }
         return float(lines);
     };
     const int rl = H / 4, cl = W / 4;
-    const float t = scan(barRows_, 0, rl, barRowsPer_), b = scan(barRows_, rl, rl, barRowsPer_);
+    if (traceBars_ && ++traceTick_ >= 30) {
+        traceTick_ = 0;
+        auto prof = [&](const std::vector<Sample> &v, int first, int lines, int per, std::vector<float> &out) {
+            out.assign(size_t(lines), 0.f);
+            for (int i = 0; i < lines && per > 0; ++i) {
+                const Sample *s = &v[size_t(first + i) * size_t(per)];
+                int sum = 0, r, g, b;
+                for (int k = 0; k < per; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
+                out[size_t(i)] = float(sum) / float(per);
+            }
+        };
+        prof(barRows_, 0, rl, barRowsPer_, barProf_[0]);
+        prof(barRows_, rl, rl, barRowsPer_, barProf_[1]);
+        prof(barCols_, 0, cl, barColsPer_, barProf_[2]);
+        prof(barCols_, cl, cl, barColsPer_, barProf_[3]);
+    }
+    const float tm = scan(barRows_, 0, rl, barRowsPer_, 0, barRowsPer_), bm = scan(barRows_, rl, rl, barRowsPer_, 0, barRowsPer_);
     // Whole screen black: keep the previous values (no column scan)
-    if (t >= rl && b >= rl) return;
-    const float l = scan(barCols_, 0, cl, barColsPer_), r = scan(barCols_, cl, cl, barColsPer_);
-    const float k = 0.05f;
-    barTop_ += (t - barTop_) * k;
-    barBottom_ += (b - barBottom_) * k;
-    barLeft_ += (l - barLeft_) * k;
-    barRight_ += (r - barRight_) * k;
+    if (tm >= rl && bm >= rl) return;
+    // column point k is at row k·BAR_COL_STEP + 2.5: those inside the top and bottom bars are left out
+    const int k0 = std::min(barColsPer_, (apTop_ + BAR_COL_STEP - 3) / BAR_COL_STEP);
+    const int k1 = std::max(k0, std::min(barColsPer_, (H - apBottom_ - 3 + BAR_COL_STEP - 1) / BAR_COL_STEP));
+    const float m[4] = {tm, bm, scan(barCols_, 0, cl, barColsPer_, k0, k1), scan(barCols_, cl, cl, barColsPer_, k0, k1)};
+    tracker_.update(m);
+    barTop_ = tracker_.smooth(0);
+    barBottom_ = tracker_.smooth(1);
+    barLeft_ = tracker_.smooth(2);
+    barRight_ = tracker_.smooth(3);
+    const float t = tracker_.target(0), b = tracker_.target(1), l = tracker_.target(2), r = tracker_.target(3);
     // Insets applied to the capture zones: integers, with hysteresis. The smoothed insets move a little at
     // every picture during a transition (~60 pictures for 40 px) and every changed rectangle forced all
     // cells (tens of thousands of points) to be reprojected at EVERY picture. Here an applied inset only

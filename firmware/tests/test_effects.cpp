@@ -1,5 +1,6 @@
 // Screen average trusted by the LEDs (fx::trustedAverage): in a dark scene its tint is faded to grey.
 #include "check.h"
+#include "../src/bars.h"
 #include "../src/effects.h"
 #include <cmath>
 using namespace fx;
@@ -79,6 +80,18 @@ int main()
         CHECK(changes == 0);
         for (int k = 0; k < 30; ++k) { in[0] = in[1] = in[2] = 64; sm.process(pr, in, avg, out); } // a real change
         CHECK(out[0] == 64);
+    }
+    {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
+        bars::Tracker tr;
+        const float scope[4] = {22, 22, 0, 0}, dark[4] = {22, 40, 80, 60}, full[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 200; ++i) tr.update(scope);
+        CHECK(std::fabs(tr.smooth(0) - 22) < 0.1f && tr.smooth(2) < 0.1f);
+        for (int i = 0; i < 150; ++i) tr.update(dark); // 5 s of dark scene
+        CHECK(std::fabs(tr.smooth(1) - 22) < 0.1f && tr.smooth(2) < 0.1f && tr.smooth(3) < 0.1f);
+        tr.update(full); // a full-height picture: the bars are smaller
+        CHECK(tr.target(0) == 0 && tr.target(1) == 0);
+        for (int i = 0; i < bars::Tracker::WINDOW + 120; ++i) tr.update(scope); // back to scope for good
+        CHECK(std::fabs(tr.smooth(0) - 22) < 0.5f);
     }
     return report("effects");
 }

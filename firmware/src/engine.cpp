@@ -944,6 +944,7 @@ void Engine::run()
         FrameStats st;
         bool mapped = false;
         if (got) {
+            mapper.setTraceBars(ambilog::debug());
             mapped = mapper.map(yuv, raw, st);
             // Device calibration: copy of the picture requested by its thread, settings it imposes
             if (jobActive_ && !fi.partial) {
@@ -1303,6 +1304,18 @@ void Engine::run()
                 ++traceN;
                 traceOut = out;
                 if (now - lastTrace >= 500 * MS) {
+                    {   // black bars: smoothed, applied, and the mean grey from each edge inwards (every 4th line)
+                        const cv::Vec4f bs = mapper.blackBars();
+                        const cv::Vec4i ba = mapper.appliedBars();
+                        std::string pr;
+                        for (int sd = 0; sd < 4; ++sd) {
+                            pr += sd ? " |" : "";
+                            const std::vector<float> &p = mapper.barProfile(sd);
+                            for (size_t k = 0; k < p.size(); k += 4) pr += " " + std::to_string(int(p[k] + 0.5f));
+                        }
+                        logd("bars: smooth %.1f %.1f %.1f %.1f applied %d %d %d %d profile%s", double(bs[0]), double(bs[1]),
+                             double(bs[2]), double(bs[3]), ba[0], ba[1], ba[2], ba[3], pr.c_str());
+                    }
                     logd("trace: gain %d (effective %d) peak %.0f compensation %.3f, LED in %.1f out %.1f, flicker %.2f",
                          gain, gainHist[(gainIdx + 8 - kGainDelay) % 8], double(st.peak),
                          double(gainComp),

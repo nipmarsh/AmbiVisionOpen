@@ -31,7 +31,7 @@ test_audio: test_audio.cpp $(SRC)/audio_fx.cpp $(SRC)/audio_fx.h check.h
 test_calib: test_calib.cpp $(SRC)/calib.cpp $(SRC)/calib.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_calib.cpp $(SRC)/calib.cpp
 
-test_effects: test_effects.cpp $(SRC)/effects.cpp $(SRC)/effects.h check.h
+test_effects: test_effects.cpp $(SRC)/effects.cpp $(SRC)/effects.h $(SRC)/bars.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_effects.cpp $(SRC)/effects.cpp
 
 test_activity: test_activity.cpp $(SRC)/activity.cpp $(SRC)/activity.h check.h
