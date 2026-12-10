@@ -86,6 +86,8 @@ struct DeviceConfig {
     // Adaptive threshold: margin above the measured camera noise (tenths, 0..50) and on/off (activity.h)
     int motionMargin = 15;
     bool motionAdapt = true;
+    // LED_SMOOTH (extension): spatial smoothing widths, sigmas in 1/10000 of the strip (0 = off); 71 / 143 = 3 / 6 of 421
+    int smoothLight = 71, smoothColour = 143;
     int calibDone = 0; // calibration steps done (bits: 1 exposure, 2 camera)
     bool nightLight = false, standbyInDaylight = false, workInDark = false;
     bool applyThresholdsToAllModes = false, switchToMood = false, moodAutoOff = true;

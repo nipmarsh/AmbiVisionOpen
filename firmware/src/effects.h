@@ -47,9 +47,11 @@ float darkThreshold(int gainRef, int gainMax, int boost);
 // groups per picture: 2.2 with 1/4 1/2 1/4, 0.46 with sigma 3 for both, 0.11 with sigma 5 for both (mean change
 // 4.3 levels), 0.01 with 3 for the light and 6 for the colour (mean change 3.1 levels). Nothing if the counts do
 // not match the size.
+// Widths as set by LED_SMOOTH (lightShare, colourShare: sigmas as shares of the strip; 0 = that pass off).
 constexpr float SMOOTH_SHARE = 3.f / 421.f;
 constexpr float COLOUR_SHARE = 6.f / 421.f;
-void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4]);
+void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4], float lightShare = SMOOTH_SHARE,
+                   float colourShare = COLOUR_SHARE);
 
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no
 // longer depends on the camera rate. The constants reproduce exactly the former per-frame smoothing at

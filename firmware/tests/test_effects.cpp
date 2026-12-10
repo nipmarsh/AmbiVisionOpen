@@ -82,6 +82,13 @@ int main()
         for (int k = 50; k < 110; ++k) { s[size_t(k) * 3] = 200; s[size_t(k) * 3 + 1] = 30; s[size_t(k) * 3 + 2] = 30; }
         fx::spatialSmooth(s, big);
         CHECK(s[80 * 3] >= 198 && s[80 * 3 + 1] <= 32);
+        // LED_SMOOTH: both passes off leaves the colours as they are; a wider light pass spreads a lone LED further
+        std::vector<uint8_t> off(421 * 3, 0), wide(421 * 3, 0);
+        off[200 * 3] = wide[200 * 3] = 255;
+        fx::spatialSmooth(off, big, 0.f, 0.f);
+        CHECK(off[200 * 3] == 255 && off[201 * 3] == 0);
+        fx::spatialSmooth(wide, big, 10.f / 421.f, 0.f);
+        CHECK(wide[200 * 3] < 100 && wide[215 * 3] > 0);
         // size not matching the counts: nothing
         std::vector<uint8_t> x(27, 50);
         x[4] = 200;

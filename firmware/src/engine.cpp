@@ -1285,7 +1285,7 @@ void Engine::run()
             {
                 const unsigned sides[4] = {unsigned(std::max(0, c.cLeftLED)), unsigned(std::max(0, c.cTopLED)),
                                            unsigned(std::max(0, c.cRightLED)), unsigned(std::max(0, c.cBottomLED))};
-                fx::spatialSmooth(raw, sides);
+                fx::spatialSmooth(raw, sides, float(c.smoothLight) / 1e4f, float(c.smoothColour) / 1e4f);
             }
             smoother.process(profile, raw, avg, out, dt, gainComp, &fineOut);
             fineOk = true;

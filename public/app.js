@@ -494,6 +494,41 @@ const whiteSlider = slider({
   onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
 });
 $('#whiteSliders').append(whiteSlider.el);
+// Smoothing along the strip (LED_SMOOTH, firmware with it only): widths in 1/10000 of the strip, shown in LEDs
+const SMOOTH_DEFAULTS = { light: 71, colour: 143 };
+const smoothLeds = (v) => {
+  if (!v) return t('No smoothing');
+  const c = S.ledsCount;
+  const n = c ? c.left + c.top + c.right + c.bottom : 0;
+  return n ? t('≈ {n} LEDs', { n: (Math.round(v * n / 1000) / 10).toLocaleString() }) : `${(v / 100).toLocaleString()} %`;
+};
+const sendSmooth = () => cmd('ledSmooth', S.ledSmooth);
+const smoothLight = slider({
+  key: 'smooth-l', label: t('Light smoothing'), min: 0, max: 300, step: 5, fmt: smoothLeds,
+  ends: [t('− sharper'), t('smoother +')],
+  onChange: (v) => { S.ledSmooth.light = v; sendSmooth(); },
+});
+const smoothColour = slider({
+  key: 'smooth-c', label: t('Colour smoothing'), min: 0, max: 500, step: 5, fmt: smoothLeds,
+  ends: [t('− more varied colours'), t('more even colours +')],
+  hint: t('Wider than the light: each LED keeps its brightness and takes the colour of its neighbourhood.'),
+  onChange: (v) => { S.ledSmooth.colour = v; sendSmooth(); },
+});
+$('#smoothSliders').append(smoothLight.el, smoothColour.el);
+$('#smoothDefaults').addEventListener('click', async () => {
+  if (!S.ledSmooth) return;
+  touch('smooth-l'); touch('smooth-c');
+  const r = await cmd('ledSmooth', SMOOTH_DEFAULTS);
+  if (confirmed(r)) { Object.assign(S.ledSmooth, SMOOTH_DEFAULTS); renderSmooth(); }
+});
+function renderSmooth() {
+  const s = S.ledSmooth;
+  $('#smoothCard').hidden = !s;
+  if (!s) return;
+  smoothLight.set(s.light);
+  smoothColour.set(s.colour);
+}
+
 // "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
 let whiteShow = null; // state saved while the strip shows white
 $('#showWhite').addEventListener('click', async () => {
@@ -514,6 +549,7 @@ $('#showWhite').addEventListener('click', async () => {
     Object.assign(S, { currentMode: w.mode, moodMode: w.moodMode, moodColor: w.color });
   }
   renderWhite();
+  renderSmooth();
   renderHome();
 });
 function renderWhite() {
@@ -603,6 +639,7 @@ function renderCompare() {
 
 function renderLeds() {
   renderWhite();
+  renderSmooth();
   renderCompare();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
   if (!isEditing('leds')) {

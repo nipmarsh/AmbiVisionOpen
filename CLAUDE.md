@@ -192,7 +192,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
      not turn into red or blue.
 5. `fx::spatialSmooth`, in linear light around the whole strip, corners included, sigmas in shares of the strip
    whatever its LED count: the light with sigma `SMOOTH_SHARE` (3 LEDs of 421), the colour wider (`COLOUR_SHARE`,
-   6 of 421; each LED keeps its light and takes the colour of its neighbourhood). Small groups of LEDs with a colour
+   6 of 421; each LED keeps its light and takes the colour of its neighbourhood), both set from the remote
+   (`LED_SMOOTH= l{} c{}`, 1/10000 of the strip, 0 = off). Small groups of LEDs with a colour
    of their own looked like a garland: 2.66 per picture on a replayed film with 1/4 1/2 1/4, 0.01 with this; live,
    what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::Smoother`: time-based smoothing
    with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an

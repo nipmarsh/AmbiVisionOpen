@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "settings_store.h"
 #include "core/ini.h"
 #include "log.h"
@@ -30,7 +31,7 @@ static const char SECTION[] = "DeviceSettings";
     X(turnOffThreshold) X(turnOnThreshold) X(turnOnLightThreshold) X(hueBrigthness) X(hueDeadZone) X(hueSmoothing) \
     X(magicLinkStartupMode) X(irChangeMode) X(irChangeMode2) X(irChangeSubmode) X(irChangeSubmode2) X(irDisable) \
     X(irDisable2) X(preprevMode) X(motionThreshold) X(idleOffSeconds) X(motionMargin) X(lensDistortion) \
-    X(lensCenterX) X(lensCenterY) X(calibDone)
+    X(lensCenterX) X(lensCenterY) X(calibDone) X(smoothLight) X(smoothColour)
 #define AMBI_BOOLS(X) \
     X(userDefinedNumberOfLeds) X(blackBars) X(cameraHd) X(nightLight) X(standbyInDaylight) X(workInDark) \
     X(applyThresholdsToAllModes) X(switchToMood) X(moodAutoOff) X(pingLocal) X(pingInternet) X(autoUpdate) X(hueEnabled) \
@@ -40,6 +41,14 @@ static const char SECTION[] = "DeviceSettings";
 
 // Fingerprint of everything saved: a save identical to the previous one is skipped (flash wear: every photo,
 // settings ping or released slider would otherwise trigger a write)
+// each key in the list of its type (an int in the bools would be written "true" and read back as 1)
+#define CHECK_INT(k) static_assert(std::is_same_v<decltype(DeviceConfig::k), int>, #k " is not an int");
+#define CHECK_BOOL(k) static_assert(std::is_same_v<decltype(DeviceConfig::k), bool>, #k " is not a bool");
+AMBI_INTS(CHECK_INT)
+AMBI_BOOLS(CHECK_BOOL)
+#undef CHECK_INT
+#undef CHECK_BOOL
+
 static std::string fingerprint(const DeviceConfig &c)
 {
     std::ostringstream o;

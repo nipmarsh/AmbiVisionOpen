@@ -223,7 +223,7 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     }
 }
 
-void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
+void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4], float lightShare, float colourShare)
 {
     static const std::array<float, 256> toLin = [] {
         std::array<float, 256> a{};
@@ -251,6 +251,7 @@ void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
     // picture with 100 or 2048 LEDs), at least that of 1/4 1/2 1/4
     static thread_local std::vector<float> w, s1, y;
     auto kernel = [&](float share, int &R) {
+        if (share <= 0) { R = 0; w.assign(1, 1.f); return; } // pass off
         const float sigma = std::max(0.7071f, float(n) * share);
         R = std::min(int(n / 2), int(std::ceil(3 * sigma)));
         w.assign(size_t(2 * R + 1), 0.f);
@@ -261,7 +262,7 @@ void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
     auto at = [n](size_t i, int k, int R) { return (i + n + size_t(k + R) - size_t(R)) % n; }; // R <= n / 2
     // 1) the light: each channel
     int R;
-    kernel(SMOOTH_SHARE, R);
+    kernel(lightShare, R);
     s1.assign(n * 3, 0.f);
     for (size_t i = 0; i < n; ++i)
         for (int k = -R; k <= R; ++k) {
@@ -272,7 +273,7 @@ void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
     //    (channels and light summed with the same weights)
     y.assign(n, 0.f);
     for (size_t i = 0; i < n; ++i) y[i] = s1[i * 3] + s1[i * 3 + 1] + s1[i * 3 + 2];
-    kernel(COLOUR_SHARE, R);
+    kernel(colourShare, R);
     for (size_t i = 0; i < n; ++i) {
         float acc[3] = {0, 0, 0}, ay = 0;
         for (int k = -R; k <= R; ++k) {

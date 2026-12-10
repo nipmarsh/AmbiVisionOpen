@@ -386,6 +386,17 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(z, Runtime()).find(" CALIB_DONE= {3}\n") != std::string::npos);
     }
 
+    // LED_SMOOTH: spatial smoothing widths l{} c{} in 1/10000 of the strip, 0..500; absent = unchanged
+    {
+        DeviceConfig z;
+        CHECK(settingsFrame(z, Runtime()).find(" LED_SMOOTH= l{71} c{143}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 LED_SMOOTH= l{0} c{999}\n").settings, z);
+        CHECK_EQ(z.smoothLight, 0); CHECK_EQ(z.smoothColour, 500); CHECK(ch.any());
+        ch = rp::apply(parse("AmbiVision4 LED_SMOOTH= l{120}\n").settings, z);
+        CHECK_EQ(z.smoothLight, 120); CHECK_EQ(z.smoothColour, 500);
+        z.smoothColour = -3; sanitize(z); CHECK_EQ(z.smoothColour, 0);
+    }
+
     // MOTION_STANDBY: motion threshold t{1..20}, delay s{10..600}; clamped; sent back by "5"
     {
         DeviceConfig z;

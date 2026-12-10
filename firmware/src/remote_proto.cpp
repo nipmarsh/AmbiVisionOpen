@@ -381,6 +381,11 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             c.motionMargin = clampi(e.byLabel('m', c.motionMargin), 0, 50);
             ch.profile = true;
         }
+        else if (k == "LED_SMOOTH") {
+            c.smoothLight = clampi(e.byLabel('l', c.smoothLight), 0, 500);
+            c.smoothColour = clampi(e.byLabel('c', c.smoothColour), 0, 500);
+            ch.profile = true;
+        }
         else if (k == "MOOD_SPEED") { c.moodSpeed = clampi(e.num(0), 0, 200); ch.misc = true; }
         else if (k == "NIGHT_LIGHT") { c.nightLight = flag(e); ch.profile = true; }
         else if (k == "STANDBY_IN_DAYLIGHT") { c.standbyInDaylight = flag(e); ch.profile = true; }
@@ -551,6 +556,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " THRESH_ON= {" << c.turnOnThreshold << "}\n";
     o << " THRESH_LIGHT= {" << c.turnOnLightThreshold << "}\n";
     o << " CALIB_DONE= {" << c.calibDone << "}\n";
+    o << " LED_SMOOTH= l{" << c.smoothLight << "} c{" << c.smoothColour << "}\n";
     o << " MOTION_STANDBY= t{" << c.motionThreshold << "} s{" << c.idleOffSeconds << "} a{" << b(c.motionAdapt) << "} m{"
       << c.motionMargin << "}\n";
     o << " TRACKING_POINTS= J{" << c.tvOrientation << "} A{" << c.screenTrackA.x << "} Z{" << c.screenTrackA.y << "} B{"
@@ -766,6 +772,7 @@ void sanitize(DeviceConfig &c)
     cl(c.turnOffThreshold, 0, 100); cl(c.turnOnThreshold, 0, 100); cl(c.turnOnLightThreshold, 0, 100);
     cl(c.calibDone, 0, 255); cl(c.motionThreshold, 1, 20); cl(c.idleOffSeconds, 10, 600); cl(c.motionMargin, 0, 50);
     cl(c.lensDistortion, -1000, 300); cl(c.lensCenterX, 2200, 4200); cl(c.lensCenterY, 1400, 3400);
+    cl(c.smoothLight, 0, 500); cl(c.smoothColour, 0, 500);
     cl(c.hueBrigthness, 0, 100); cl(c.hueDeadZone, 0, 145); cl(c.hueSmoothing, 0, 20);
     std::vector<HueLight> lights;
     for (HueLight l : c.hueLights) {
