@@ -903,7 +903,7 @@ void Engine::run()
             motionNoise_ = std::max(1, c.motionThreshold);
             motionIdleMs_ = std::max(10, c.idleOffSeconds) * 1000;
             motionMargin10_ = c.motionMargin;
-            motionAdapt_ = c.motionAdapt;
+            motionAdapt_ = true; // always adapted to the room light (the remote no longer offers to switch it off)
         }
         // Camera: only copy the zones read by the mapper
         if (mapper.geometryVersion() != spansVersion) {
@@ -1038,12 +1038,10 @@ void Engine::run()
                     next = int(std::lround(std::max<float>(float(lo), std::min<float>(float(hi), w))));
                 }
             }
-            // Compensation: the auto gain normalises every picture, so a dark scene would light the LEDs like a
-            // bright one; the colours are scaled down by the picture's true brightness (fx::darkComp): the screen
-            // level brought back to the reference gain (gain of the screen white, step 0)
-            gainComp = 1.f;
-            const float bright = st.screenMean * float(std::max(1, c.gainRef)) / float(std::max(1, gainEff));
-            if (!calib.active() && ovGain_ < 0) gainComp = fx::darkComp(c.darkBoost, bright);
+            // No dark-scene compensation (colours scaled down by the picture's brightness, DARK_BOOST): the gain
+            // ceiling of the exposure calibration already keeps dark scenes dark, and every amount of it made the
+            // LEDs follow the picture less (replayed films: correlation per LED 0.82 without, 0.79 at its strongest),
+            // for about one strip level of difference; the residual white (DARK_FLOOR) sets the light there.
             gainNow_ = gainEff;
             if (next != gain) {
                 requestGain(gain = next); // applied by the gain thread

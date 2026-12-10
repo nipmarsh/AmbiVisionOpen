@@ -26,7 +26,7 @@ static const char SECTION[] = "DeviceSettings";
     X(gammaGreen) X(gammaBlue) X(reductionRed) X(reductionGreen) X(reductionBlue) X(wallMode) X(wallManualColor) \
     X(colorsStabilization) X(tvOrientation) X(screenCalibrationState) X(selectedScreenType) X(aSidesOffset) \
     X(aSidesWidth) X(aTopBottomOffset) X(aTopBottomWidth) X(cameraGainR) X(cameraGainG) X(cameraGainB) \
-    X(gainRangeMin) X(gainRangeMax) X(gainSmoothing) X(cameraExposure) X(dlpPeriodUs) X(gainRef) X(darkBoost) X(darkFloor) X(generalEyestrainDeadzone) X(generalSmoothing) \
+    X(gainRangeMin) X(gainRangeMax) X(gainSmoothing) X(cameraExposure) X(dlpPeriodUs) X(gainRef) X(darkFloor) X(generalEyestrainDeadzone) X(generalSmoothing) \
     X(generalMixingRatio) X(generalFPS) X(userEyestrainDeadzone) X(userSmoothing) X(userMixingRatio) X(userFPS) \
     X(turnOffThreshold) X(turnOnThreshold) X(turnOnLightThreshold) X(hueBrigthness) X(hueDeadZone) X(hueSmoothing) \
     X(magicLinkStartupMode) X(irChangeMode) X(irChangeMode2) X(irChangeSubmode) X(irChangeSubmode2) X(irDisable) \

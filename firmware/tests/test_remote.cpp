@@ -366,13 +366,13 @@ int main(int argc, char **argv)
         DeviceConfig z;
         const std::string f = settingsFrame(z, Runtime());
         CHECK(f.find(" GAIN_REF= {24}\n") != std::string::npos);
-        CHECK(f.find(" DARK_BOOST= {50}\n") != std::string::npos);
+        CHECK(f.find("DARK_BOOST") == std::string::npos); // removed
         CHECK(f.find(" DARK_FLOOR= {8}\n") != std::string::npos);
         CHECK(f.find(" DLP_PERIOD= {4167}\n") != std::string::npos);
         ch = rp::apply(parse("AmbiVision4 DARK_BOOST= {60}\n GAIN_REF= {31}\n DLP_PERIOD= {5000}\n").settings, z);
-        CHECK_EQ(z.darkBoost, 60); CHECK_EQ(z.gainRef, 31); CHECK_EQ(z.dlpPeriodUs, 5000); CHECK(ch.any());
+        CHECK_EQ(z.gainRef, 31); CHECK_EQ(z.dlpPeriodUs, 5000); CHECK(ch.any());
         ch = rp::apply(parse("AmbiVision4 DARK_BOOST= {500}\n GAIN_REF= {0}\n").settings, z);
-        CHECK_EQ(z.darkBoost, 100); CHECK_EQ(z.gainRef, 1);
+        CHECK_EQ(z.gainRef, 1);
         rp::apply(parse("AmbiVision4 DARK_FLOOR= {20}\n").settings, z); CHECK_EQ(z.darkFloor, 20);
         rp::apply(parse("AmbiVision4 DARK_FLOOR= {99}\n").settings, z); CHECK_EQ(z.darkFloor, 40);
     }

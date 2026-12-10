@@ -356,7 +356,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             if (c.gainRangeMin > c.gainRangeMax) std::swap(c.gainRangeMin, c.gainRangeMax); // min = max: gain locked
             ch.camera = true;
         } else if (k == "GAIN_REF") { c.gainRef = clampi(e.num(0), 1, 250); ch.camera = true;
-        } else if (k == "DARK_BOOST") { c.darkBoost = clampi(e.num(0), 0, 100); ch.camera = true;
+        } else if (k == "DARK_BOOST") { // removed (no dark-scene compensation): accepted and ignored
         } else if (k == "DARK_FLOOR") { c.darkFloor = clampi(e.num(0), 0, 40); ch.camera = true;
         } else if (k == "DLP_PERIOD") { c.dlpPeriodUs = clampi(e.num(0), 0, 20000); ch.camera = true;
         } else if (k == "CAMERA_EXPOSURE") { c.cameraExposure = clampi(e.num(0), 50, 1000); ch.camera = true;
@@ -553,7 +553,6 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " CAMERA_EXPOSURE= {" << c.cameraExposure << "}\n";
     o << " DLP_PERIOD= {" << c.dlpPeriodUs << "}\n";
     o << " GAIN_REF= {" << c.gainRef << "}\n";
-    o << " DARK_BOOST= {" << c.darkBoost << "}\n";
     o << " DARK_FLOOR= {" << c.darkFloor << "}\n";
     o << " GAIN_SMOOTH= {" << c.gainSmoothing << "}\n";
     o << " THRESH_OFF= {" << c.turnOffThreshold << "}\n";
@@ -769,7 +768,7 @@ void sanitize(DeviceConfig &c)
     cl(c.cameraGainR, 0, 200); cl(c.cameraGainG, 0, 200); cl(c.cameraGainB, 0, 200);
     cl(c.gainRangeMin, 0, 1023); cl(c.gainRangeMax, 0, 1023);
     if (c.gainRangeMin > c.gainRangeMax) std::swap(c.gainRangeMin, c.gainRangeMax);
-    cl(c.gainSmoothing, 0, 10); cl(c.cameraExposure, 50, 1000); cl(c.dlpPeriodUs, 0, 20000); cl(c.gainRef, 1, 250); cl(c.darkBoost, 0, 100); cl(c.darkFloor, 0, 40);
+    cl(c.gainSmoothing, 0, 10); cl(c.cameraExposure, 50, 1000); cl(c.dlpPeriodUs, 0, 20000); cl(c.gainRef, 1, 250); cl(c.darkFloor, 0, 40);
     cl(c.generalEyestrainDeadzone, 0, 250); cl(c.userEyestrainDeadzone, 0, 250);
     cl(c.generalSmoothing, 0, 30); cl(c.userSmoothing, 0, 30);
     cl(c.generalMixingRatio, 0, 100); cl(c.userMixingRatio, 0, 100);

@@ -1,6 +1,6 @@
 import {
   MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
-  WALL_COLORS, FPS_CHOICES, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
+  WALL_COLORS, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
 import { qrSvg } from './qr.js';
@@ -254,9 +254,8 @@ if (location.hash) go(location.hash.slice(1));
 // Home: power, modes, sub-modes, colour, brightness
 // ------------------------------------------------------------------------------------------------
 const SUBMODES = {
-  [MODE.CAPTURE]: [
-    [SC.INTELLIGENT, t('Smart')], [SC.SMOOTH, t('Soft')], [SC.FAST, t('Fast')], [SC.AVERAGE, t('Average')],
-  ],
+  // capture: a single style, the profile sets it (the device folded the former styles into it)
+  [MODE.CAPTURE]: [],
   [MODE.MOOD]: [
     [SM.MANUAL, t('Manual')], [SM.DISCO, 'Disco'], [SM.RAINBOW, t('Rainbow')], [SM.NATURE, 'Nature'], [SM.RELAX, 'Relax'],
   ],
@@ -267,7 +266,7 @@ const SUBMODES = {
 const MODE_NAMES = { 1: t('Screen'), 2: t('Ambience'), 3: t('Music'), 4: t('Off') };
 const subKey = { 1: 'captureMode', 2: 'moodMode', 3: 'audioMode' };
 
-for (const m of [1, 2, 3]) {
+for (const m of [2, 3]) {
   const box = $(`#sub-${m}`);
   for (const [val, label] of SUBMODES[m]) {
     box.append(h('button', {
@@ -390,7 +389,7 @@ function renderHome() {
   $$('#modeTabs button').forEach((b) => b.classList.toggle('active', +b.dataset.mode === S.currentMode));
   const shown = off ? S.lastOnMode : S.currentMode;
   $$('.submodes').forEach((el) => el.classList.toggle('show', +el.dataset.for === shown));
-  for (const m of [1, 2, 3]) $$(`#sub-${m} button`).forEach((b) => b.classList.toggle('active', +b.dataset.v === S[subKey[m]]));
+  for (const m of [2, 3]) $$(`#sub-${m} button`).forEach((b) => b.classList.toggle('active', +b.dataset.v === S[subKey[m]]));
   $('#manualColor').classList.toggle('show', S.moodMode === SM.MANUAL);
   if (!isEditing('bright')) {
     bright.value = S.overallBrightness;
@@ -484,19 +483,6 @@ const gammaBase = () => {
   return Math.round((S.gammas.reduce((a, g, i) => a + g - o[i], 0) / 3) / 5) * 5;
 };
 const gammasFor = (base, wall) => wallOffsets(wall).map((o) => Math.max(10, Math.min(400, base + o)));
-for (const w of WALL_COLORS) {
-  $('#walls').append(h('button', {
-    style: `background:${w.css}`, title: t(w.name), 'data-v': w.id,
-    onclick: () => {
-      const base = gammaBase() ?? 100; // keep the strip's gamma, change only the wall's correction
-      S.wallColor = w.id;
-      S.gammas = gammasFor(base, w.id);
-      touch('wall');
-      batch(['wallColor', w.id], ['gammas', S.gammas], ['scale', w.scale]);
-      renderLeds();
-    },
-  }));
-}
 
 // White balance of the WLED strip (LED_WHITE, firmware with it only), set by eye on a white strip
 const whiteSlider = slider({
@@ -540,32 +526,15 @@ function renderWhite() {
 }
 
 // Screen / strip comparison by eye: the test pattern on the projector follows these buttons (mire.html?follow=1,
-// served by the server), and the per-side tint correction (ZONE_GAINS, capture mode) can be weakened to see
-// whether it removes a red that really is on the screen. The measured values are kept in localStorage, never
-// re-read from the state once weakened.
+// served by the server); shown once the camera calibration has measured the per-side tint (ZONE_GAINS)
 const MIRE_TIPS = {
-  5: 'Grey: look at the edges of the screen. If they look pinkish next to the centre, the projector really is redder there and the correction is right to remove that red from the strip.',
+  5: 'Grey: the strip should look as neutral as the screen, on every side.',
   0: 'White: the strip should look as white as the screen, on every side.',
   2: 'Red: the strip should be as deep a red as the screen, not orange or pink.',
-  10: 'Orange: a strip that looks yellower than the screen is missing red. Try Half, then None, below.',
-  11: 'Skin tone: a strip that looks greener or yellower than the screen is missing red. Try Half, then None, below.',
+  10: 'Orange: the strip should be as orange as the screen, not yellower.',
+  11: 'Skin tone: the strip should match the screen, neither greener nor yellower.',
   1: 'Black: the strip should go dark.',
 };
-const SIDES = ['l', 't', 'r', 'b'];
-const blendZones = (base, pct) => Object.fromEntries(SIDES.map((k) => [k, base[k].map((v) => Math.round(100 + ((v - 100) * pct) / 100))]));
-const sameZones = (a, b) => SIDES.every((k) => a[k].every((v, i) => v === b[k][i]));
-function zoneState() {
-  const cur = S.zoneGains;
-  if (!cur) return null;
-  let base = null;
-  try { base = JSON.parse(stored('ambi.zoneBase')); } catch { /* none */ }
-  if (base && SIDES.every((k) => Array.isArray(base[k]) && base[k].length === 3)) {
-    for (const p of [100, 50, 0]) if (sameZones(blendZones(base, p), cur)) return { base, pct: p };
-  }
-  // new values (calibration, other remote): they become the measured reference
-  store('ambi.zoneBase', JSON.stringify(cur));
-  return { base: cur, pct: 100 };
-}
 let mireInfo = null;
 async function loadMireInfo() {
   try { mireInfo = await api('/api/mire'); } catch { mireInfo = { follow: false }; }
@@ -582,29 +551,9 @@ const setMirePick = segmented($('#mirePick'), async (v) => {
   try { await api('/api/mire', { c: Number(v) }); } catch { /* the pattern is changed by hand */ }
   if (S.currentMode !== MODE.CAPTURE) { const r = await cmd('setMode', MODE.CAPTURE); if (confirmed(r)) S.currentMode = MODE.CAPTURE; }
 });
-const setZoneStrength = segmented($('#zoneStrength'), async (v) => {
-  const z = zoneState();
-  if (!z) return;
-  const next = blendZones(z.base, Number(v));
-  if (S.currentMode !== MODE.CAPTURE) await cmd('setMode', MODE.CAPTURE);
-  const r = await cmd('zoneGains', next);
-  if (confirmed(r)) {
-    S.zoneGains = next;
-    toast(Number(v) === 100 ? t('Per-side correction back to the measured values') : t('Per-side correction set to {p} %', { p: v }));
-  }
-  renderCompare();
-});
 function renderCompare() {
-  const z = zoneState();
-  $('#compareCard').hidden = !z;
-  if (!z) return;
-  const neutral = SIDES.every((k) => z.base[k].every((x) => x === 100));
-  $$('button', $('#zoneStrength')).forEach((b) => { b.disabled = neutral; });
-  setZoneStrength(neutral ? null : z.pct);
-  const fmt = (g) => SIDES.map((k) => `${t({ l: 'left', t: 'top', r: 'right', b: 'bottom' }[k])} ${g[k].join('/')}`).join(' · ');
-  $('#zoneInfo').textContent = neutral
-    ? t('No per-side correction measured yet (camera calibration, Capture tab).')
-    : t('Now (red/green/blue %): {now}. Measured: {base}.', { now: fmt(S.zoneGains), base: fmt(z.base) });
+  $('#compareCard').hidden = !S.zoneGains;
+  if (!S.zoneGains) return;
   if (!mireInfo) { loadMireInfo(); return; }
   const url = mireInfo.follow ? mireUrl() : 'mire.html';
   const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireInfo.follow ? url : t('test pattern'));
@@ -623,8 +572,6 @@ function renderLeds() {
     renderLedTotal();
   }
   for (const k of Object.keys(sideSliders)) sideSliders[k].set(S.sidesBrightness[k]);
-  $$('#walls button').forEach((b) => b.classList.toggle('active', +b.dataset.v === S.wallColor));
-  $('#wallOut').textContent = WALL_COLORS[S.wallColor] ? t(WALL_COLORS[S.wallColor].name) : '';
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1013,7 +960,7 @@ onCalib('#calibExposure', async () => {
   calW.show(
     h('b', { class: ok ? 'good' : 'bad' }, ok ? t('Exposure set') : st.code === 6 ? t('Screen corners not set') : t('Exposure not set')),
     calLog,
-    ok ? h('p', { class: 'hint' }, t('Exposure locked to the projector (no colour bands); white level = normal LED brightness. The gain then follows the picture in real time; "Brighten dark scenes" (Profile) sets the rest.')) : null,
+    ok ? h('p', { class: 'hint' }, t('Exposure locked to the projector (no colour bands); white level = normal LED brightness. The gain then follows the picture in real time.')) : null,
     h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => calW.hide() }, t('Close'))),
   );
 });
@@ -1139,26 +1086,11 @@ for (const [k, label, fmt, ends] of [
   $('#areas').append(areaSliders[k].el);
 }
 
-const gainSliders = {};
-for (const [k, label, min, max] of [
-  ['gainR', t('Red gain'), -100, 100], ['gainG', t('Green gain'), -100, 100], ['gainB', t('Blue gain'), -100, 100],
-]) {
-  gainSliders[k] = slider({
-    key: `gain-${k}`, label, min, max, fmt: (v) => (min < 0 ? signed(v) : v),
-    ends: min < 0 ? [t('− less of this colour'), t('more of this colour +')] : [t('− darker picture'), t('brighter picture +')],
-    onChange: (v) => {
-      S.cameraSettings[k] = v; cmd('cameraGains', S.cameraSettings);
-      markCameraCalibrated(false); // manual setting
-    },
-  });
-  $('#gains').append(gainSliders[k].el);
-}
 
 function renderCapture() {
   lensSlider.set(Math.round((S.lens?.k || 0) * 100));
   if (!isEditing('track')) renderTrack();
   for (const k of Object.keys(areaSliders)) areaSliders[k].set(S.captureAreas[k]);
-  for (const k of Object.keys(gainSliders)) gainSliders[k].set(S.cameraSettings[k]);
   renderCalibState();
 }
 
@@ -1175,7 +1107,7 @@ const profSliders = {
     key: 'p-smooth', label: t('Smoothing (reaction speed)'), min: 0, max: 1, step: 1 / 30,
     fmt: (v) => (v === 0 ? t('none') : pct(v)),
     ends: [t('− reacts right away'), t('slow and soft transitions +')],
-    hint: t('The LEDs catch up with the colour of the picture gradually. 0: they follow instantly (lively, may flicker); high: they glide from one colour to the next (calm, but late on hard cuts). The "Soft" style doubles this value, "Fast" divides it by 3.'),
+    hint: t('The LEDs catch up with the colour of the picture gradually. 0: they follow instantly (lively, may flicker); high: they glide from one colour to the next (calm, but late on hard cuts).'),
     onChange: (v) => { prof().smoothing = v; sendProfile(); },
   }),
   mixingRatio: slider({
@@ -1184,65 +1116,23 @@ const profSliders = {
     hint: t('Each LED takes the colour of its zone, mixed with the average colour of the whole screen. 0 %: contrasted, each side different; 100 %: the whole strip a single colour, more soothing.'),
     onChange: (v) => { prof().mixingRatio = v; sendProfile(); },
   }),
-  eyestrainOrDeadzone: slider({
-    key: 'p-eye', label: t('Anti-flash (eye strain)'), min: 0, max: 250,
-    fmt: (v) => (v === 0 ? t('none') : `${Math.round((v / 250) * 100)} %`),
-    ends: [t('− sharp changes'), t('never a harsh flash +')],
-    hint: t('Limits the colour change from one picture to the next, against the flashes of a scene going from black to white. 50 %: an LED takes ~0.07 s to go from black to white; 100 %: ~2 s.'),
-    onChange: (v) => { prof().eyestrainOrDeadzone = v; sendProfile(); },
-  }),
 };
-// In capture, a frame goes out at most at each camera picture (1280×720 at 30 fps); beyond, the rate only
-// matters for Ambience and Audio modes (engine.cpp)
-const cameraFps = () => 30; // camera at 1280×720, 30 fps
-const fpsRow = h('div', { class: 'chips' }, FPS_CHOICES.map((f) => h('button', {
-  'data-v': f,
-  onclick: () => { prof().fps = f; touch('p-fps'); sendProfile(); renderProfiles(true); },
-}, h('span', {}, `${f} Hz`, h('small', {}, t('ambience / audio'))))));
-const fpsNote = h('p', { class: 'hint' });
-// The camera gain follows the picture in real time; this setting tells how far a DARK scene keeps lit LEDs
-// (firmware: DARK_BOOST, compensation threshold = reference gain × 2^(v/25))
-const darkBoost = slider({
-  key: 'darkBoost', label: t('Brighten dark scenes'), min: 0, max: 100, fmt: (v) => (v === 0 ? t('no') : v <= 30 ? t('a little') : v <= 60 ? t('medium') : v <= 85 ? t('a lot') : t('maximum')),
-  ends: [t('− faithful to the picture'), t('LEDs present even in the dark +')],
-  hint: t('On the left, the LEDs reproduce the real brightness: a dark scene darkens them as much. On the right, dark scenes keep brighter LEDs. Bright scenes do not change.'),
-  onChange: (v) => { S.darkBoost = v; cmd('darkBoost', v); },
-});
 const darkFloor = slider({
   key: 'darkFloor', label: t('Residual white in the dark'), min: 0, max: 40, fmt: (v) => (v === 0 ? t('off') : v <= 10 ? t('very faint') : v <= 20 ? t('faint') : v <= 30 ? t('medium') : t('strong')),
   ends: [t('− fade to black'), t('more white +')],
-  hint: t('When the picture gets very dark, the LEDs glide softly towards this faint white instead of flickering on noisy colours. At 0, they switch off.'),
+  hint: t('A faint white added to the LEDs in dark scenes: they never go fully off and the camera noise does not show as colours. It fades out on brighter LEDs. At 0, dark scenes go black.'),
   onChange: (v) => { S.darkFloor = v; cmd('darkFloor', v); },
 });
 $('#profileCard').append(
-  h('p', { class: 'explain' },
-    t('The profile sets how the LEDs follow the picture. The capture styles derive from it: Smart applies it as is, Soft doubles the smoothing, Fast divides it by 3 (and the anti-flash by 2), Average gives a single average colour to every LED.')),
+  h('p', { class: 'explain' }, t('How the LEDs follow the picture in Screen mode.')),
   ...Object.values(profSliders).map((s) => s.el),
-  h('div', { class: 'row-title mt' }, h('span', {}, t('Maximum LED output rate'))),
-  fpsRow,
-  fpsNote,
   h('div', { class: 'row-title mt' }, h('span', {}, t('Dark scenes'))),
-  darkBoost.el,
   darkFloor.el,
 );
 function renderProfiles(force = false) {
   if (force) editing.clear();
-  if (typeof S.darkBoost === 'number') darkBoost.set(S.darkBoost);
   if (typeof S.darkFloor === 'number') darkFloor.set(S.darkFloor);
   for (const [k, s] of Object.entries(profSliders)) s.set(prof()[k]);
-  const cf = cameraFps();
-  $$('button', fpsRow).forEach((b) => {
-    const over = +b.dataset.v > cf;
-    b.classList.toggle('active', +b.dataset.v === prof().fps);
-    b.classList.toggle('over', over);
-    b.title = over ? t('In capture: {cf} frames/s (camera limit). Only has an effect in Ambience and Audio.', { cf }) : '';
-    b.querySelector('small').hidden = !over;
-  });
-  const f = prof().fps;
-  fpsNote.textContent = (f > cf
-    ? t('In capture: {cf} frames/s, no more — the camera only delivers {cf} pictures/s. {f} Hz only matters in Ambience and Audio (smoother effects). ', { cf, f })
-    : t('In capture: {f} frames/s (camera: {cf} pictures/s). ', { cf, f }))
-    + t('Pick the rate of your source or its double: 24 or 48 Hz for a film, 25 or 50 Hz for European TV, 30 or 60 Hz for consoles and US TV — motion stays regular. 60 Hz gives the fastest reaction.');
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1336,30 +1226,7 @@ $('#misc').append(h('p', { class: 'hint' }, t('The device can obey an infrared r
   h('button', { class: 'btn', onclick: async () => { if (confirmed(await cmd('programRemote'))) toast(t('IR remote learning started: follow the manual')); } }, t('Learn an IR remote'))));
 
 // --- Allumage / extinction automatiques -----------------------------------------------------------
-// Shown as -10…+10 (0 = factory); the device receives (v+10)*5. These are adjustments around factory
-// calibrated thresholds (both 0 by default), not levels on a common scale.
-const adjFmt = (v) => (v === 0 ? t('Factory') : `${v > 0 ? '+' : ''}${v}`);
-const sendThr = (k) => (v) => { S.thresholds[k] = v; cmd('thresholds', S.thresholds); };
 
-const thrSliders = {
-  on: slider({
-    key: 'thr-on', label: t('Switch-on threshold'), min: -10, max: 10, fmt: adjFmt,
-    ends: [t('− switches on more easily'), t('needs a brighter picture +')], onChange: sendThr('on'),
-  }),
-  off: slider({
-    key: 'thr-off', label: t('Switch-off threshold'), min: -10, max: 10, fmt: adjFmt,
-    ends: [t('− holds on in the dark'), t('switches off sooner +')], onChange: sendThr('off'),
-  }),
-  enviroment: slider({
-    key: 'thr-env', label: t('Tolerated room brightness'), min: -10, max: 10, fmt: adjFmt,
-    ends: [t('− standby as soon as it gets dim'), t('tolerates a bright room +')], onChange: sendThr('enviroment'),
-  }),
-};
-
-const workInDark = toggle({
-  key: 'm-day', label: t('Only work in dim light'), hint: t('Stays in standby while the room is brighter than the threshold below'),
-  onChange: (v) => { S.misc.workOnlyInNight = v; thrSliders.enviroment.disable(!v); cmd('misc', S.misc); },
-});
 const applyAll = toggle({
   key: 'm-all', label: t('Apply to every mode'), hint: t('Otherwise only Screen mode switches on and off by itself'),
   onChange: (v) => { S.misc.applyAutomationToAll = v; cmd('misc', S.misc); },
@@ -1386,11 +1253,6 @@ const motionIdle = slider({
   ends: [t('− switches off quickly'), t('waits longer +')],
   onChange: (v) => { S.motionStandby.idleSeconds = v; sendMotion(); },
 });
-const motionAdapt = toggle({
-  key: 'mo-adapt', label: t('Adapt to the room light (recommended)'),
-  hint: t('At dawn, at dusk or with a dimmed lamp, the camera "fizzes". The threshold rises by itself so that this fizz does not switch the LEDs on.'),
-  onChange: (v) => { S.motionStandby.adapt = v; sendMotion(); renderMotion(); },
-});
 // Live gauge: camera noise (grey zone), measured motion (bar), wake-up threshold (line)
 const GAUGE_MAX = 10;
 const gauge = {
@@ -1406,7 +1268,6 @@ const gaugeEl = h('div', { class: 'motion-gauge' },
 function noiseWord(f) { return f < 2 ? t('low (good light or dark room)') : f < 3.2 ? t('medium') : t('high (dim light)'); }
 function renderMotion() {
   setSens(motionPreset());
-  motionAdapt.set(S.motionStandby.adapt ?? true);
   motionIdle.set(S.motionStandby.idleSeconds);
   const L = S.motionLive;
   const fresh = L && Date.now() - L.at < 5000 && status.online;
@@ -1437,10 +1298,10 @@ $('#thresholds').append(
     t('A uniform light change (sun, cloud) does not count as motion. No standby during a calibration.')),
   gaugeEl,
   h('div', { class: 'row-title mt' }, h('span', {}, t('Sensitivity'))), sensPick,
-  motionIdle.el, motionAdapt.el,
+  motionIdle.el,
   h('details', { class: 'tips' }, h('summary', {}, t('Which setting to change?')),
     h('ul', {},
-      h('li', {}, h('b', {}, t('It wakes up while the screen is off')), t(' → choose "Not very sensitive", and keep "Adapt to the room light" on. The gauge shows whether the motion bar crosses the line.')),
+      h('li', {}, h('b', {}, t('It wakes up while the screen is off')), t(' → choose "Not very sensitive". The gauge shows whether the motion bar crosses the line.')),
       h('li', {}, h('b', {}, t('It goes to standby during a very calm scene')), t(' → choose "Very sensitive" or lengthen the delay.')),
       h('li', {}, h('b', {}, t('It stays on too long after the projector is switched off')), t(' → shorten the delay.')))),
   h('div', { class: 'row-title mt' }, h('span', {}, t('Scope'))),
@@ -1461,8 +1322,6 @@ const pairBox = h('div', { class: 'pair-box' });
 const hueSliders = {
   brightness: slider({ key: 'h-b', label: t('Light brightness'), min: 0, max: 1, step: 0.01, fmt: pct,
     ends: [t('− like the LEDs'), t('up to 3× brighter +')], hint: t('Brightness of the Hue lights relative to the followed colour (0 % = the same, 100 % = three times brighter, capped at the maximum of the light).'), onChange: (v) => { S.hue.brightness = v; cmd('hueBrightness', v); } }),
-  deadzone: slider({ key: 'h-d', label: t('Change threshold'), min: 0, max: 1, step: 0.01, fmt: pct,
-    ends: [t('− follows every shade'), t('ignores small variations +')], hint: t('Colour difference below which the light is not updated: avoids saturating the bridge (10 commands/s at most) with invisible shades.'), onChange: (v) => { S.hue.deadzone = v; cmd('hueEyestrain', v); } }),
   smoothing: slider({ key: 'h-s', label: t('Fade duration'), min: 0, max: 1, step: 0.05, fmt: (v) => `${(v * 2).toFixed(1)} s`,
     ends: [t('− immediate change'), t('slow fade +')], hint: t('Time a light takes to reach its new colour (bridge transition).'), onChange: (v) => { S.hue.smoothing = v; cmd('hueSmoothing', v); } }),
 };
@@ -1614,14 +1473,12 @@ function renderHue() {
   for (const [k, x] of Object.entries(hueSliders)) x.set(S.hue[k]);
 }
 
-const pingLocal = toggle({ key: 'n-l', label: t('Monitor the local network'), onChange: (v) => { S.networkOptions.pingLocally = v; cmd('networkPing', S.networkOptions); } });
-const pingNet = toggle({ key: 'n-i', label: t('Monitor Internet access'), onChange: (v) => { S.networkOptions.pingInternet = v; cmd('networkPing', S.networkOptions); } });
 const autoUpd = toggle({ key: 'fw', label: t('Automatic updates'), onChange: (v) => { S.updateAutomatically = v; cmd('firmwareAutoUpdate', v); } });
 // Update from a file: only where a server can serve it to the device (npm start, desktop app); the phone
 // app (mobile/bridge.js) and the demo say so through globalThis.ambiCaps
 const canUploadFirmware = globalThis.ambiCaps?.firmwareUpload !== false;
 const kv = h('dl', { class: 'kv' });
-$('#device').append(kv, pingLocal.el, pingNet.el, autoUpd.el, h('div', { class: 'btns' },
+$('#device').append(kv, autoUpd.el, h('div', { class: 'btns' },
   h('button', { class: 'btn', id: 'setTimeBtn', onclick: () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
     cmd('setDateAndClock', new Date(), tz).then((r) => { if (confirmed(r)) toast(t('Time and time zone {tz} set', { tz })); });
@@ -1887,11 +1744,8 @@ function renderUpdate() {
 function renderSettings() {
   renderUpdate();
   renderDevices();
-  for (const [k, s] of Object.entries(thrSliders)) s.set(S.thresholds[k]);
   renderMotion();
-  workInDark.set(S.misc.workOnlyInNight);
   applyAll.set(S.misc.applyAutomationToAll);
-  thrSliders.enviroment.disable(!S.misc.workOnlyInNight);
   renderHue();
   renderSsh();
   renderSync();
@@ -1899,8 +1753,6 @@ function renderSettings() {
   renderMagicLink();
   renderWled();
   renderWledFound();
-  pingLocal.set(S.networkOptions.pingLocally);
-  pingNet.set(S.networkOptions.pingInternet);
   autoUpd.set(S.updateAutomatically);
   // the device sets its clock over the Internet (NTP): the button is only for a device without Internet access
   $('#setTimeBtn').hidden = !!S.deviceTime?.ntp;
@@ -1950,13 +1802,6 @@ function applyStatus(s) {
     noteUserState(S);
     if (s.state.ledsType) boxLedsType = s.state.ledsType;
     if (S.currentMode !== MODE.TURN_OFF) S.lastOnMode = S.currentMode;
-    // "User" style removed (the same as Smart with a second set of settings): a device left on it goes
-    // back to Smart, which follows the single profile
-    // (the sub-mode applies to the current mode: capture only)
-    if (s.online && S.currentMode === MODE.CAPTURE && S.captureMode === SC.USER && !isEditing('mode')) {
-      S.captureMode = SC.INTELLIGENT;
-      cmd('setSubmode', SC.INTELLIGENT);
-    }
   }
   const pill = $('#statusPill');
   pill.classList.toggle('on', !!s.online);

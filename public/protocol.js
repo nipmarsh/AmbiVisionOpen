@@ -114,7 +114,6 @@ export const build = {
     settings(` CAMERA_EXPERIMENTAL= r{${r(gainR + 100)}} g{${r(gainG + 100)}} b{${r(gainB + 100)}} l{${r(gainMin)}} h{${r(gainMax)}}\n`),
   gainSmooth: (v) => settings(` GAIN_SMOOTH= {${r(v)}}\n`),
   // Dark scene boost (0..100: gain compensation threshold × 2^(v/25))
-  darkBoost: (v) => settings(` DARK_BOOST= {${r(v)}}\n`),
   // Residual white in dark scenes (0 = black .. 40)
   darkFloor: (v) => settings(` DARK_FLOOR= {${Math.max(0, Math.min(40, r(v)))}}\n`),
   // Exposure time in ‰ of the frame (matched to a DLP projector's colour wheel)
@@ -442,7 +441,6 @@ export function parsePayload(text) {
     state.cameraSettings = { gainR: n[0] - 100, gainG: n[1] - 100, gainB: n[2] - 100, gainMin: n[3], gainMax: n[4] };
   });
   get('CAMERA_EXPOSURE=', (n) => { state.cameraExposure = n[0]; });
-  get('DARK_BOOST=', (n) => { state.darkBoost = n[0]; });
   get('DARK_FLOOR=', (n) => { state.darkFloor = n[0]; });
   get('GAIN_REF=', (n) => { state.gainRef = n[0]; });
   get('DLP_PERIOD=', (n) => { state.dlpPeriod = n[0]; });

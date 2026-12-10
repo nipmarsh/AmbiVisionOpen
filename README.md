@@ -347,12 +347,12 @@ calibration runs.
 ## 7. Everyday use and settings
 
 - **Home**: power, brightness, mode (**Screen** = follows the picture, **Ambience** = mood effects
-  or a fixed colour, **Music** = reacts to sound) and the style of each mode.
-- **Profile**: how the LEDs follow the picture: smoothing, mix with the average screen colour (taken
-  from the centre of the screen, where the LEDs' own light does not reach), eye-strain dead zone and:
-  - *Brighten dark scenes*: on the left the LEDs follow the real brightness of the picture (a dark
-    scene darkens them as much); on the right, dark scenes keep bright LEDs; bright scenes never change;
-  - *Residual white in the dark*: the faint white the LEDs keep in near-black scenes (0 = fade to black).
+  or a fixed colour, **Music** = reacts to sound) and the style of Ambience and Music.
+- **Profile**: how the LEDs follow the picture, three settings only: smoothing, mix with the average screen
+  colour (taken from the centre of the screen, where the LEDs' own light does not reach) and *Residual white in
+  the dark*, a faint white added to the LEDs in dark scenes (0 = fade to black). The original app's capture
+  styles (Smart, Soft, Fast, Average, User) were presets of these settings: the box folds the one it was on into
+  them once.
 - **Settings**:
   - *Connection*: find the box, reload its settings, manual IP, language, box Wi-Fi;
   - *LED strip output*: **MagicLink** (original controller, Bluetooth) or **WLED** (see section 8), and live
@@ -360,8 +360,7 @@ calibration runs.
   - *Automatic on and off*: the LEDs switch off after a delay without a moving picture (1 min by
     default) and come back as soon as the picture moves. A live gauge shows what the camera sees:
     camera noise (hatched), measured motion (bar) and the wake-up threshold (yellow line). Three
-    sensitivity presets; *Adapt to the room light* (recommended) raises the threshold by itself when
-    the camera "fizzes" in dim light;
+    sensitivity presets; the threshold rises by itself when the camera "fizzes" in dim light;
   - *Philips Hue*: enable, **press the bridge button**, then place each light around the screen
     (a light not placed around the screen follows nothing);
   - *Device*: name, time, updates, SSH, factory reset;
@@ -486,9 +485,9 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |
 | LEDs do not match the screen sides | screen corners and orientation (step 1), strip start and direction |
 | Coloured bands / flicker with a DLP projector | redo *0. Exposure* |
-| LEDs switch on with the projector off | *Automatic on and off*: keep *Adapt to the room light* on, choose *Not very sensitive*; the gauge shows whether the motion bar crosses the line |
+| LEDs switch on with the projector off | *Automatic on and off*: choose *Not very sensitive*; the gauge shows whether the motion bar crosses the line |
 | LEDs go to standby during a calm scene | choose *Very sensitive* or lengthen the delay |
-| Dark scenes: LEDs too dark or too bright | *Profile → Brighten dark scenes* and *Residual white in the dark* |
+| Dark scenes: LEDs too dark or too bright | *Profile → Residual white in the dark* |
 | The phone app does not find the box | phone on the same Wi-Fi as the box; iOS: *Settings → AmbiVision → Local network* must be on |
 | Box unreachable after a change | power-cycle; remove the card to get the original system back |
 

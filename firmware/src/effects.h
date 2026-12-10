@@ -23,6 +23,11 @@ struct Profile {
     float gamma = 1.5f;   // output gamma (mean of GAMMAS): the floor is added in the strip's light
 };
 Profile profileFor(const DeviceConfig &c);
+// Capture styles (sub-modes of capture: smart, soft, fast, average, user) were presets of the profile's smoothing
+// and mixing, which the remote sets directly: a style other than smart is folded once into the profile (soft doubles
+// the smoothing, fast divides it by 3, average mixes 100 %, user copies the user profile) and capture stays smart.
+// Returns true if the settings changed.
+bool foldCaptureStyle(DeviceConfig &c);
 
 // Screen average colour that the LEDs may trust (raw camera levels, before gain compensation). In a dark
 // scene the tint of the average is mostly the LEDs' own light reflected on the screen plus camera noise
@@ -33,17 +38,8 @@ Profile profileFor(const DeviceConfig &c);
 constexpr float kAvgNeutralLevel = 6.f, kAvgTrustLevel = 36.f;
 void trustedAverage(const float in[3], float out[3]);
 
-// Dark-scene compensation: the factor applied to the captured colours, by the picture's brightness
-// (`brightness` = the screen's mean level brought back to the reference gain, screenMean × gainRef / gain: a share of
-// the white measured by the camera calibration, so the same on every installation). From kCompEnd up the colours are
-// kept; below, scaled by (brightness / kCompEnd)^q with q = 1 - DARK_BOOST/100 (0: proportional to the picture's
-// brightness, 100: never scaled down). The former threshold on the camera gain (2..3× too strong in mid scenes,
-// then a jump) left 98 % of the LEDs at the floor up to brightness 4, uncorrelated with the picture: replaying
-// 17 min of film, the correlation between the light seen at each LED and the light sent rose from 0.23 to 0.74.
-constexpr float kCompEnd = 3.f;
 // The dark floor fades out once the LED's own light reaches kFloorFade × the floor (Smoother::process).
 constexpr float kFloorFade = 3.f;
-float darkComp(int darkBoost, float brightness);
 
 // Colours from the camera's encoding (sRGB, as the colour matrix and the spatial smoothing take them) to the strip's
 // (the output tables raise values to the GAMMAS power, 1.5 by default): each LED keeps its brightest channel, the

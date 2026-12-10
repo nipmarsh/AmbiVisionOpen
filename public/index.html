@@ -50,10 +50,6 @@
         <button data-mode="3"><b data-i18n>Music</b><small>Audio</small></button>
       </div>
 
-      <div class="card submodes" data-for="1">
-        <div class="row-title"><span data-i18n>Capture style</span></div>
-        <div class="chips" id="sub-1"></div>
-      </div>
       <div class="card submodes" data-for="2">
         <div class="row-title"><span data-i18n>Ambience</span></div>
         <div class="chips" id="sub-2"></div>
@@ -117,16 +113,6 @@
           <button data-v="10" data-i18n>Orange</button><button data-v="11" data-i18n>Skin tone</button><button data-v="1" data-i18n>Black</button>
         </div>
         <p class="hint" id="mireTip"></p>
-        <div class="row-title"><span data-i18n>Per-side tint correction</span></div>
-        <div class="segmented small" id="zoneStrength">
-          <button data-v="100" data-i18n>As measured</button><button data-v="50" data-i18n>Half</button><button data-v="0" data-i18n>None</button>
-        </div>
-        <p class="hint" id="zoneInfo"></p>
-      </div>
-      <div class="card">
-        <div class="row-title"><span data-i18n>Wall colour</span><output id="wallOut"></output></div>
-        <div class="walls" id="walls"></div>
-        <p class="hint" data-i18n>Corrects the colours according to the tint of the wall behind the screen (gamma + RGB scale).</p>
       </div>
     </section>
 
@@ -183,11 +169,6 @@
         <p class="hint" id="calibHint"></p>
         <div class="wizard" id="calibWizard"></div>
       </div>
-      <details class="card">
-        <summary data-i18n>Advanced: camera</summary>
-        <div class="row-title mt"><span data-i18n>Camera colour (set by step 1)</span></div>
-        <div id="gains"></div>
-      </details>
     </section>
 
     <!-- PROFILE --------------------------------------------------------------------------------->

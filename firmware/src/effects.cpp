@@ -5,13 +5,6 @@
 
 namespace fx {
 
-float darkComp(int darkBoost, float brightness)
-{
-    const float q = 1.f - float(std::max(0, std::min(100, darkBoost))) / 100.f;
-    if (!(brightness > 0.f)) return q > 0.f ? 0.f : 1.f;
-    return std::min(1.f, std::pow(brightness / kCompEnd, q));
-}
-
 void trustedAverage(const float in[3], float out[3])
 {
     const float lum = (in[0] + in[1] + in[2]) / 3.f;
@@ -121,26 +114,36 @@ void mood(int sub, int speed, uint8_t r0, uint8_t g0, uint8_t b0, unsigned n, do
     }
 }
 
+bool foldCaptureStyle(DeviceConfig &c)
+{
+    const int s = c.captureMode;
+    if (s == 1) return false;
+    switch (s) {
+    case 2: c.generalSmoothing = std::min(30, c.generalSmoothing * 2); break; // soft
+    case 3: c.generalSmoothing /= 3; break;                                  // fast
+    case 4: c.generalMixingRatio = 100; break;                               // average
+    case 5:                                                                  // user
+        c.generalSmoothing = c.userSmoothing; c.generalMixingRatio = c.userMixingRatio; c.generalFPS = c.userFPS;
+        break;
+    default: break;
+    }
+    c.captureMode = 1;
+    return true;
+}
+
 Profile profileFor(const DeviceConfig &c)
 {
     Profile p;
-    const bool user = c.captureMode == 5;
-    p.smoothing = user ? c.userSmoothing : c.generalSmoothing;
-    p.mixing = user ? c.userMixingRatio : c.generalMixingRatio;
-    p.eyestrain = user ? c.userEyestrainDeadzone : c.generalEyestrainDeadzone;
-    p.fps = user ? c.userFPS : c.generalFPS;
+    p.smoothing = c.generalSmoothing;
+    p.mixing = c.generalMixingRatio;
+    p.eyestrain = 0; // anti-flash: no effect below 250 (replayed films), the smoothing already softens the cuts
+    p.fps = c.generalFPS;
     // The floor is light on the strip: the output gamma (GAMMAS, mean of the three) comes after, so it is raised
     // through its inverse here (40 at gamma 1.5: 14 on the strip, as at gamma 1)
     const double gm = std::max(10, c.gammaRed + c.gammaGreen + c.gammaBlue) / 300.0;
     const double fl = std::max(0, std::min(40, c.darkFloor)) / 255.0;
     p.darkFloor = float(255.0 * std::pow(fl, 1.0 / gm));
     p.gamma = float(gm);
-    switch (c.captureMode) {
-    case 2: p.smoothing = std::min(30, p.smoothing * 2); break; // soft
-    case 3: p.smoothing /= 3; p.eyestrain /= 2; break;        // fast
-    case 4: p.average = true; break;                           // average
-    default: break;                                            // smart, user
-    }
     p.fps = std::max(5, std::min(60, p.fps));
     return p;
 }

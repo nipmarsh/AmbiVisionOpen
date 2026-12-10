@@ -113,6 +113,10 @@ browser / Electron / Capacitor WebView
   the box applies later (SSH password, Wi-Fi, update, calibration, reset) must report a result the remote
   waits for (a sequence number, a phase, a build number, going offline), with a time limit and a message
   when it runs out. To re-read the state, use `readState()`, which resolves when a new state has arrived.
+- **Settings are kept to the few that change the result for a user** (2026-12-10 audit, replayed films): no capture
+  styles (folded into the profile by `fx::foldCaptureStyle`), anti-flash, output rate, dark boost, wall colour,
+  brightness thresholds, network monitoring, manual camera gains, Hue change threshold, motion "adapt" toggle.
+  The firmware still accepts the original keys. Before adding a setting, measure what it changes.
 - **Rule: every job longer than about a second shows that it is running.** Use a progress bar when the
   progress can be measured (`job().set(text, pct)`, `wizard.progress`, the update bar), otherwise a
   spinner (`job(text)`, `wizard.busy`, the `.spin` class). End it with a result message, including on
@@ -186,11 +190,10 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - Each step is capped at ×4 / ÷4.
    - It decides only once the requested gain is actually applied; the sensor applies it with a delay.
 4. Dark scenes:
-   - The auto gain normalises every picture, so colours are scaled down by the picture's true brightness
-     (`screenMean × gainRef / gain`, a share of the calibrated white, so the same on every installation):
-     `fx::darkComp` = (brightness / `kCompEnd`)^(1 − DARK_BOOST/100) below `kCompEnd` (3), 1 above. The former
-     threshold on the gain left 98 % of the LEDs at the floor up to brightness 4, unrelated to the picture.
-     Chosen by replaying 17 min of film: correlation between light seen and light sent per LED 0.23 → 0.74.
+   - No compensation of the colours by the gain (former `DARK_BOOST`, removed): the gain ceiling of the exposure
+     calibration keeps dark scenes dark, and any amount of scaling down made the LEDs follow the picture less
+     (replayed films: correlation per LED 0.82 without, 0.79 at its strongest) for about one strip level; the
+     residual white (`DARK_FLOOR`) sets the light of dark scenes.
    - `gainRef` is the gain measured on the white pattern during calibration.
    - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
      not turn into red or blue.

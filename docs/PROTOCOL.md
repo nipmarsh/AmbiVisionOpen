@@ -37,7 +37,8 @@ The client binds a random local port; the box replies to the source port.
 
 ### Sub-modes
 
-- **Capture**: 1 Smart, 2 Soft, 3 Fast, 4 Average, 5 User
+- **Capture**: 1 Smart, 2 Soft, 3 Fast, 4 Average, 5 User (the rewritten firmware folds them into the profile once
+  and then ignores a capture sub-mode: `fx::foldCaptureStyle`)
 - **Ambience**: 1 Relax, 2 Manual, 3 Disco, 4 Rainbow, 5 Nature
 - **Audio**: 1 Levels, 2 Mixed, 3 Lamp, 4 Strobe, 5 Frequencies
 
@@ -94,7 +95,7 @@ Keys added by the open firmware, absent from the original:
 | ` LENS_DISTORTION= k{0..1300} x{2200..4200} y{1400..3400}\n` | both | fisheye: `k = (n − 1000) / 1000` (k < 0: barrel), optical centre `(x/10, y/10)`. Division model `p_real = c + (p_photo − c) / (1 + k·ρ²)`, ρ normalised by the half-diagonal (400). See `public/lens.js` / `firmware/src/lens.h` |
 | ` ZONE_GAINS= l{r}{g}{b} t{…} r{…} b{…}\n` | both | per-side output gains in % (100 = neutral) |
 | ` MOTION_STANDBY= t{1..20} s{10..600}\n` | both | moving-picture standby: motion threshold (default 6) and delay without motion (s, default 60). Replaces `THRESH_*` |
-| ` DARK_BOOST= {0..100}\n`, ` DARK_FLOOR= {0..40}\n` | both | dark-scene boost, residual white in dark scenes |
+| ` DARK_FLOOR= {0..40}\n` | both | residual white in dark scenes (` DARK_BOOST=`, removed: accepted and ignored) |
 | ` DEVICE_TIME= {epoch} {tz} {ntp}\n` | box → remote | box clock, time zone, NTP-synced flag |
 
 See `firmware/README.md` for the maintenance keys (SSH, updates, MagicLink, WLED output, debug log).

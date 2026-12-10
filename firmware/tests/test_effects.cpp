@@ -26,14 +26,6 @@ int main()
     // neutral stays neutral, black stays black
     { const float in[3] = {10, 10, 10}; trustedAverage(in, o); CHECK(near(o[0], 10) && near(o[2], 10)); }
     { const float in[3] = {0, 0, 0}; trustedAverage(in, o); CHECK(near(o[0], 0)); }
-    // dark-scene compensation by picture brightness: kept from kCompEnd up, (b / kCompEnd)^(1 - boost/100) below
-    CHECK(near(darkComp(29, kCompEnd), 1)); CHECK(near(darkComp(29, 40), 1));
-    CHECK(near(darkComp(0, kCompEnd / 2), 0.5f));                              // 0: proportional
-    CHECK(near(darkComp(29, kCompEnd / 10), std::pow(0.1f, 0.71f)));
-    CHECK(near(darkComp(100, 0.01f), 1));                                      // 100: never scaled down
-    CHECK(near(darkComp(50, 0), 0)); CHECK(near(darkComp(100, 0), 1));
-    CHECK(darkComp(29, 0.5f) < darkComp(29, 1.f) && darkComp(29, 1.f) < darkComp(29, 2.f));
-    CHECK(darkComp(20, 1.f) < darkComp(60, 1.f));                              // more boost: brighter
     {   // the dark floor is light on the strip: raised through the output gamma, unchanged at gamma 1
         DeviceConfig c;
         c.darkFloor = 14;
@@ -156,6 +148,18 @@ int main()
         float a[3] = {200, 100, 50};
         fx::toStripEncoding(a, 1.5f);
         CHECK(std::fabs(a[0] - 200) < 1e-3f && std::fabs(a[1] - v[1]) < 0.6f && std::fabs(a[2] - v[2]) < 0.6f);
+    }
+    {   // capture styles folded once into the profile; the profile no longer depends on them, no anti-flash
+        DeviceConfig c; c.generalSmoothing = 9; c.generalMixingRatio = 25;
+        c.captureMode = 2; CHECK(fx::foldCaptureStyle(c)); CHECK_EQ(c.generalSmoothing, 18); CHECK_EQ(c.captureMode, 1);
+        CHECK(!fx::foldCaptureStyle(c)); CHECK_EQ(c.generalSmoothing, 18);
+        c.captureMode = 3; fx::foldCaptureStyle(c); CHECK_EQ(c.generalSmoothing, 6);
+        c.captureMode = 4; fx::foldCaptureStyle(c); CHECK_EQ(c.generalMixingRatio, 100);
+        c.userSmoothing = 5; c.userMixingRatio = 40; c.captureMode = 5; fx::foldCaptureStyle(c);
+        CHECK_EQ(c.generalSmoothing, 5); CHECK_EQ(c.generalMixingRatio, 40);
+        c.generalEyestrainDeadzone = 250;
+        const fx::Profile pr = fx::profileFor(c);
+        CHECK_EQ(pr.smoothing, 5); CHECK_EQ(pr.mixing, 40); CHECK_EQ(pr.eyestrain, 0); CHECK(!pr.average);
     }
     {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
         bars::Tracker tr;

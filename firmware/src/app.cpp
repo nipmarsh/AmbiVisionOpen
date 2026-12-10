@@ -1,5 +1,6 @@
 #include "app.h"
 #include "audio_input.h"
+#include "effects.h"
 #include "engine.h"
 #include "hue.h"
 #include "ir.h"
@@ -39,6 +40,7 @@ App::App(const std::string &settingsPath, core::Loop *loop)
       updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop), linkSearchTimer_(loop)
 {
     cfg_ = store::load(path_);
+    const bool folded = fx::foldCaptureStyle(cfg_);
     name_ = sys::boardId() + "_V." + VERSION;
     magicLinkDev_ = sys::env("AMBI_MAGICLINK_DEV");
     const std::string envDebug = sys::env("AMBI_DEBUG"); // same rule as ambilog::init
@@ -49,6 +51,10 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     saveTimer_.setSingleShot(true);
     saveTimer_.setInterval(2000); // grouped settings: one slider move = a single write
     saveTimer_.setCallback([this]() { saveNow(); });
+    if (folded) {
+        logi("capture style folded into the profile (smoothing %d, mixing %d)", cfg_.generalSmoothing, cfg_.generalMixingRatio);
+        saveTimer_.start();
+    }
     udp_.onRead([this](const char *d, size_t n, const core::Addr &from) { readUdp(d, n, from); });
     tcp_.onAccept([this](core::TcpConn::Ptr s) { newTcp(std::move(s)); });
     // photoReady / screenFound: run in the main thread (Engine posts them to the loop)
@@ -763,7 +769,8 @@ void App::setMode(int mode)
 
 void App::nextSubmode()
 {
-    int *sub = cfg_.currentMode == MODE_MOOD ? &cfg_.moodMode : cfg_.currentMode == MODE_AUDIO ? &cfg_.audioMode : &cfg_.captureMode;
+    if (cfg_.currentMode != MODE_MOOD && cfg_.currentMode != MODE_AUDIO) return; // capture: a single style
+    int *sub = cfg_.currentMode == MODE_MOOD ? &cfg_.moodMode : &cfg_.audioMode;
     *sub = *sub >= 5 ? 1 : *sub + 1;
 }
 
@@ -1046,7 +1053,7 @@ void App::handle(const std::string &command, const Reply &reply)
         if (cmd.arg >= 1 && cmd.arg <= 5) {
             if (cfg_.currentMode == MODE_MOOD) cfg_.moodMode = cmd.arg;
             else if (cfg_.currentMode == MODE_AUDIO) cfg_.audioMode = cmd.arg;
-            else cfg_.captureMode = cmd.arg;
+            else break; // capture styles are folded into the profile (fx::foldCaptureStyle)
             changed = true;
         }
         break;
