@@ -284,8 +284,11 @@ static float channelScale(const LutParams &p, int s, int c)
 
 void buildFineLuts(FineLuts &out, const LutParams &p, const int zoneGain[4][3])
 {
-    const uint8_t *curve[3];
-    curveTables(0, false, curve[0], curve[1], curve[2]);
+    // Output curve 0 is a straight line rounded to whole levels (red ×1, green and blue ×210/255; the table's last
+    // blue entry, 200, is a lone dip). Interpolating the rounded table made steps: green held at 2 from input 16 to
+    // 18, blue at 2 from 18 to 22, so dark levels changed hue as they faded (G/R from 0.75 to 0.52 and back).
+    // The line itself is used here; the rounding comes once, at the end (ddp::mapStripFine).
+    static constexpr double slope[3] = {1.0, 210.0 / 255.0, 210.0 / 255.0};
     for (int s = 0; s < 4; ++s)
         for (int c = 0; c < 3; ++c) {
             const double kc = channelScale(p, s, c), g = zoneGain[s][c] <= 0 ? 0.0 : zoneGain[s][c] / 100.0;
@@ -294,8 +297,7 @@ void buildFineLuts(FineLuts &out, const LutParams &p, const int zoneGain[4][3])
                 const double x = double(i) / FineLuts::STEPS;
                 double y = std::pow(x / 255.0, p.gamma[c] / 100.0) * 255.0 * kc;
                 y = std::min(255.0, std::min(y, lim) * g);
-                const int y0 = std::min(254, int(y));
-                out.v[s][c][i] = float(curve[c][y0] + (curve[c][y0 + 1] - curve[c][y0]) * (y - y0));
+                out.v[s][c][i] = float(y * slope[c]);
             }
         }
 }

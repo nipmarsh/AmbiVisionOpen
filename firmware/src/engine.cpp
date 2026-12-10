@@ -1038,15 +1038,12 @@ void Engine::run()
                     next = int(std::lround(std::max<float>(float(lo), std::min<float>(float(hi), w))));
                 }
             }
-            // Compensation: colours brought back to the reference × dark-scene brightening. A scene whose gain
-            // exceeds that threshold gets darker on the LEDs like in the picture; below it, the loop normalises
-            // (bright scene: normal level). Reference = gain of the screen white (step 0). Measured: bringing back
-            // exactly to white made a dark film almost black (0..3 / 255) -> brightening ×2 by default.
+            // Compensation: the auto gain normalises every picture, so a dark scene would light the LEDs like a
+            // bright one; the colours are scaled down by the picture's true brightness (fx::darkComp): the screen
+            // level brought back to the reference gain (gain of the screen white, step 0)
             gainComp = 1.f;
-            // brightening by picture brightness (fx::boostFor): the screen level brought back to the reference gain
             const float bright = st.screenMean * float(std::max(1, c.gainRef)) / float(std::max(1, gainEff));
-            const float gThr = fx::darkThreshold(c.gainRef, c.gainRangeMax, fx::boostFor(c.darkBoost, bright));
-            if (!calib.active() && ovGain_ < 0 && gainEff > gThr) gainComp = gThr / float(gainEff);
+            if (!calib.active() && ovGain_ < 0) gainComp = fx::darkComp(c.darkBoost, bright);
             gainNow_ = gainEff;
             if (next != gain) {
                 requestGain(gain = next); // applied by the gain thread

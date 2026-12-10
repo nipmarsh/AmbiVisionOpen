@@ -154,8 +154,19 @@ int main()
         for (int s = 0; s < 4; ++s)
             for (int c = 0; c < 3; ++c)
                 for (int i = 0; i < 256; ++i)
-                    worst = std::max(worst, std::fabs(fl.at(s, c, float(i)) - float(cv[c][l8.lut[s][c][i]])));
+                    if (!(c == 2 && l8.lut[s][c][i] == 255)) // the table's last blue entry (200) is a lone dip
+                        worst = std::max(worst, std::fabs(fl.at(s, c, float(i)) - float(cv[c][l8.lut[s][c][i]])));
         CHECK(worst <= 1.5f);
+        // curve 0 is the line ×1 / ×210/255 rounded: the fine tables follow the line, so a grey keeps its hue as it
+        // fades (interpolating the rounded table held green at 2 from input 16 to 18: G/R 0.75 -> 0.52)
+        for (int i = 0; i < 255; ++i)
+            CHECK(cv[0][i] == i && cv[1][i] == std::lround(i * 210.0 / 255) && cv[2][i] == cv[1][i]);
+        float lo = 1, hi = 0;
+        for (float x = 4; x <= 64; x += 0.5f) {
+            const float q = fl.at(0, 1, x) / fl.at(0, 0, x);
+            lo = std::min(lo, q); hi = std::max(hi, q);
+        }
+        CHECK(hi - lo < 1e-3f);
         // dark ramp on 8 LEDs: light 5 -> 6.3 levels slowly; each LED moves up once, monotone, no back and forth
         ml::StripLayout s8;
         s8.left = 8;

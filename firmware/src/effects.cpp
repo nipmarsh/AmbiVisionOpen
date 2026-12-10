@@ -5,17 +5,11 @@
 
 namespace fx {
 
-float darkThreshold(int gainRef, int gainMax, int boost)
+float darkComp(int darkBoost, float brightness)
 {
-    const float ref = float(std::max(1, gainRef));
-    const float top = std::max(ref, float(gainMax));
-    return ref * std::pow(top / ref, float(std::max(0, std::min(100, boost))) / 100.f);
-}
-
-int boostFor(int userBoost, float brightness)
-{
-    const float u = std::max(0.f, std::min(1.f, std::log(std::max(brightness, 1e-3f) / kBoostDark) / std::log(kBoostBright / kBoostDark)));
-    return int(std::lround(float(userBoost) + float(std::max(userBoost, kBrightBoost) - userBoost) * u));
+    const float q = 1.f - float(std::max(0, std::min(100, darkBoost))) / 100.f;
+    if (!(brightness > 0.f)) return q > 0.f ? 0.f : 1.f;
+    return std::min(1.f, std::pow(brightness / kCompEnd, q));
 }
 
 void trustedAverage(const float in[3], float out[3])
@@ -140,6 +134,7 @@ Profile profileFor(const DeviceConfig &c)
     const double gm = std::max(10, c.gammaRed + c.gammaGreen + c.gammaBlue) / 300.0;
     const double fl = std::max(0, std::min(40, c.darkFloor)) / 255.0;
     p.darkFloor = float(255.0 * std::pow(fl, 1.0 / gm));
+    p.gamma = float(gm);
     switch (c.captureMode) {
     case 2: p.smoothing = std::min(30, p.smoothing * 2); break; // soft
     case 3: p.smoothing /= 3; p.eyestrain /= 2; break;        // fast
@@ -181,21 +176,21 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     uint8_t *dst = out.data();
     const size_t n = in.size() / 3 * 3;
     const float k = keep * gainComp;
-    // Dark scenes: below DARK_LEVEL each LED glides towards a VERY FAINT WHITE (DARK_FLOOR) instead of keeping
-    // a tint that is only camera noise (measured on a dark film: LEDs at 0..3, each channel jumping between
-    // levels -> "fairy lights"), and smoothing there is up to 4× slower (soft transition). DARK_FLOOR = 8 is
-    // still 1 on 5-bit controllers (value >> 3), so never off. Adjustable (DARK_FLOOR, 0 = fade to black);
-    // the transition zone spans at least 16 levels above it
+    // Dark scenes: each LED gets a VERY FAINT WHITE (DARK_FLOOR) ADDED to its light, in the strip's linear light,
+    // fading out once the LED itself reaches kFloorFade × the floor: never off (DARK_FLOOR = 8 is still 1 on 5-bit
+    // controllers, value >> 3), and the camera noise of a black picture (LEDs at 0..3, each channel jumping between
+    // levels -> "fairy lights") hidden under a neutral white. Adjustable (DARK_FLOOR, 0 = fade to black). The floor
+    // used to REPLACE every LED below DARK_LEVEL = floor + 16: raising it flattened the whole strip to one white
+    // (at 20, 99 % of the LEDs at the floor in mid scenes); added, it lifts the light and keeps its variations.
+    // Smoothing is up to 4× slower below DARK_LEVEL (soft transition).
+    // The colour only comes from what the CAMERA sees at THIS LED (its own raw level, before gain compensation and
+    // without the average mixed in: measured noise ≈ 2.5): a LED the camera sees as black is dimmed to its share of
+    // DARK_LEVEL before the floor is added. At the default 50 % mixing a black edge took half the average (a face:
+    // 36,23,16), counted as seen, and the whole strip showed the average's tint ("dark scenes go red").
     const float DARK_FLOOR = float(p.darkFloor), DARK_LEVEL = std::max(24.f, DARK_FLOOR + 16.f);
-    // White only replaces the colour when the CAMERA sees nothing but noise at THIS LED (its own raw level, before
-    // gain compensation and without the average mixed in: measured noise ≈ 2.5). The confidence was computed on
-    // the mix with the screen average: at the default 50 % mixing a black edge took half the average (a face:
-    // 36,23,16), counted as seen, and the whole strip showed the average's tint raised to the floor (8,4,2 on
-    // WLED where its white is 8,5,3: "dark scenes go red"). Below the floor, the tint is raised to it but its
-    // colour fades with the light it had (a LED at 1/5 of the floor keeps 1/5 of its colour): raising a dim
-    // tint ×5 kept its full saturation. Chosen by replaying 7 min of a dark film (debug raw recording): a grey
-    // seen by the camera came out with saturation 0.35 relative to the strip's white, 0.10 now; colours keep
-    // their order (0.10 -> 0.33 from grey to fully saturated).
+    const float gm = std::max(0.1f, p.gamma), invGm = 1.f / gm;
+    const float Lf = DARK_FLOOR > 0.f ? std::pow(DARK_FLOOR / 255.f, gm) : 0.f; // floor in linear light
+    const float fadeL = Lf > 0.f ? 1.f / (kFloorFade * Lf) : 0.f;
     const float invComp = gainComp > 0 ? 1.f / gainComp : 1.f;
     for (size_t i = 0; i < n; i += 3) {
         float t[3];
@@ -212,13 +207,14 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         }
         float r = st[i], g = st[i + 1], b = st[i + 2];
         const float mx = std::max(r, std::max(g, b));
-        if (mx < DARK_LEVEL) {
-            float fade = 1.f;
-            if (mx > 0.f && mx < DARK_FLOOR) { const float s = DARK_FLOOR / mx; r *= s; g *= s; b *= s; fade = mx / DARK_FLOOR; } // tint raised to the floor
-            const float w = fade * std::max(cf, std::max(0.f, (mx - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))); // 0: faint white, 1: colour
-            r = DARK_FLOOR + (r - DARK_FLOOR) * w;
-            g = DARK_FLOOR + (g - DARK_FLOOR) * w;
-            b = DARK_FLOOR + (b - DARK_FLOOR) * w;
+        if (mx < DARK_LEVEL || Lf > 0.f) {
+            const float wc = std::max(cf, std::min(1.f, mx / DARK_LEVEL)); // share of the colour the camera vouches for
+            float L[3] = {std::pow(std::max(0.f, r * wc) / 255.f, gm), std::pow(std::max(0.f, g * wc) / 255.f, gm),
+                          std::pow(std::max(0.f, b * wc) / 255.f, gm)};
+            const float add = Lf * std::max(0.f, 1.f - std::max(L[0], std::max(L[1], L[2])) * fadeL);
+            r = 255.f * std::pow(L[0] + add, invGm);
+            g = 255.f * std::pow(L[1] + add, invGm);
+            b = 255.f * std::pow(L[2] + add, invGm);
         }
         const float v3[3] = {r, g, b};
         for (int c = 0; c < 3; ++c) {

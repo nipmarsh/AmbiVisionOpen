@@ -20,6 +20,7 @@ struct Profile {
     bool average = false; // "average" sub-mode: every LED shows the average colour
     float darkFloor = 8;  // residual white of dark scenes (DARK_FLOOR 0..40, as LIGHT on the strip: raised here
                           // through the output gamma, GAMMAS, which would otherwise crush it to a pink 2/1/0)
+    float gamma = 1.5f;   // output gamma (mean of GAMMAS): the floor is added in the strip's light
 };
 Profile profileFor(const DeviceConfig &c);
 
@@ -32,22 +33,17 @@ Profile profileFor(const DeviceConfig &c);
 constexpr float kAvgNeutralLevel = 6.f, kAvgTrustLevel = 36.f;
 void trustedAverage(const float in[3], float out[3]);
 
-// Camera gain above which the LED colours are scaled down like the picture ("brighten dark scenes",
-// DARK_BOOST 0..100). Spans the gain range the camera can actually reach: 0 -> gainRef (LEDs faithful to the
-// picture brightness), 100 -> gainMax (never scaled down), geometric in between. The former 2^(boost/25)
-// scale went past the gain ceiling set by the exposure calibration (24..48 measured): from ~40 up, the
-// slider no longer did anything.
-float darkThreshold(int gainRef, int gainMax, int boost);
-
-// DARK_BOOST by picture brightness. `brightness` = the screen's mean level brought back to the reference gain
-// (screenMean × gainRef / gain): a share of the white measured by the camera calibration, so the same on every
-// installation. Up to kBoostDark the user's DARK_BOOST applies; from kBoostBright on, at least kBrightBoost;
-// geometric in between. One value for every scene left bright scenes at strip level ~10 of 255, at the floor,
-// with no variation between LEDs (2.6 levels): measured by replaying 14 min of film, 70 from brightness 10 on
-// gives 8.1 levels of variation there (strip twice as bright), dark scenes (brightness ~0.7) unchanged.
-constexpr float kBoostDark = 1.f, kBoostBright = 10.f;
-constexpr int kBrightBoost = 70;
-int boostFor(int userBoost, float brightness);
+// Dark-scene compensation: the factor applied to the captured colours, by the picture's brightness
+// (`brightness` = the screen's mean level brought back to the reference gain, screenMean × gainRef / gain: a share of
+// the white measured by the camera calibration, so the same on every installation). From kCompEnd up the colours are
+// kept; below, scaled by (brightness / kCompEnd)^q with q = 1 - DARK_BOOST/100 (0: proportional to the picture's
+// brightness, 100: never scaled down). The former threshold on the camera gain (2..3× too strong in mid scenes,
+// then a jump) left 98 % of the LEDs at the floor up to brightness 4, uncorrelated with the picture: replaying
+// 17 min of film, the correlation between the light seen at each LED and the light sent rose from 0.23 to 0.74.
+constexpr float kCompEnd = 3.f;
+// The dark floor fades out once the LED's own light reaches kFloorFade × the floor (Smoother::process).
+constexpr float kFloorFade = 3.f;
+float darkComp(int darkBoost, float brightness);
 
 // Spatial smoothing along the strip, in linear light, around the whole strip (sides: LED counts left, top, right,
 // bottom, in strip order; the last LED of a side touches the first of the next, the last of the bottom the first of

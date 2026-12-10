@@ -71,8 +71,8 @@ struct DeviceConfig {
     // Measured by step 0; 4167 = 240 Hz.
     int dlpPeriodUs = 4167;
     // Real-time gain: the REFERENCE gain is the one that brings the screen white to its normal level (measured
-    // by step 0); colours are scaled down like the picture when the gain goes beyond fx::darkThreshold
-    // (darkBoost 0: from the reference gain, LEDs faithful to the picture brightness; 100: never).
+    // by step 0); colours are scaled down in dark pictures by fx::darkComp, from the picture's brightness at that
+    // gain (darkBoost 0: in proportion to the picture brightness; 100: never).
     int gainRef = 24;
     int darkBoost = 50;
     int darkFloor = 8;   // DARK_FLOOR: residual white of dark scenes (0 = black, 40 max)

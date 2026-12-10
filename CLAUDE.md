@@ -156,7 +156,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   `WLED_OUTPUT= h{hundredths}`). An ordered dither (dark fades moving one LED at a time) was removed: by eye it
   disturbed the spatial smoothing.
   It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
-  MagicLink show the same colours. The camera does not judge the LEDs' white like the eye (a camera measurement of
+  MagicLink show the same colours; as the straight line the table rounds (`buildFineLuts`): interpolating the rounded
+  table made steps that changed the hue of dark levels. The camera does not judge the LEDs' white like the eye (a camera measurement of
   it, `CALIBRATE={strip}`, gave a green white and was removed): the temperature (`LED_WHITE`) is set by eye.
 
 **Per-frame capture pipeline**:
@@ -185,12 +186,11 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - Each step is capped at ×4 / ÷4.
    - It decides only once the requested gain is actually applied; the sensor applies it with a delay.
 4. Dark scenes:
-   - Above `fx::darkThreshold(gainRef, gainRangeMax, darkBoost)`, colours are compensated by
-     `gThr / gain`, so dark films stay dark on the LEDs, brightened by the "Brighten dark scenes"
-     setting.
-   - That setting applies to dark pictures only: `fx::boostFor` raises it to 70 for bright ones, by the picture's
-     brightness brought back to the reference gain (`screenMean × gainRef / gain`, a share of the calibrated white,
-     so the same on every installation). With one value, bright scenes sat at strip level ~10, on the floor.
+   - The auto gain normalises every picture, so colours are scaled down by the picture's true brightness
+     (`screenMean × gainRef / gain`, a share of the calibrated white, so the same on every installation):
+     `fx::darkComp` = (brightness / `kCompEnd`)^(1 − DARK_BOOST/100) below `kCompEnd` (3), 1 above. The former
+     threshold on the gain left 98 % of the LEDs at the floor up to brightness 4, unrelated to the picture.
+     Chosen by replaying 17 min of film: correlation between light seen and light sent per LED 0.23 → 0.74.
    - `gainRef` is the gain measured on the white pattern during calibration.
    - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
      not turn into red or blue.
@@ -202,9 +202,10 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::Smoother`: time-based smoothing
    with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
-   (`fx::profileFor`). Below the floor a LED keeps colour only from what the camera sees at THAT LED (not the
-   average mixed in, 50 % by default) and in proportion to its light: otherwise dark scenes went red (every black
-   edge showed the average's tint raised to the floor).
+   (`fx::profileFor`). The floor is ADDED to each LED's light in the strip's linear light and fades out at
+   `kFloorFade` × itself: when it replaced every LED below it, raising DARK_FLOOR flattened the strip to one white.
+   A dark LED keeps colour only from what the camera sees at THAT LED (not the average mixed in, 50 % by default):
+   otherwise dark scenes went red (every black edge showed the average's tint).
    To tune the colour chain on real scenes: the debug raw recording (`RawDump` in `engine.cpp`, `touch
    /tmp/ambi-raw-dump-on` with the detailed log on) replayed on the Mac by `tools/raw-replay.cpp` (bit-exact with the box).
 

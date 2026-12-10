@@ -26,12 +26,14 @@ int main()
     // neutral stays neutral, black stays black
     { const float in[3] = {10, 10, 10}; trustedAverage(in, o); CHECK(near(o[0], 10) && near(o[2], 10)); }
     { const float in[3] = {0, 0, 0}; trustedAverage(in, o); CHECK(near(o[0], 0)); }
-    // dark-scene threshold: whole slider within the reachable gain range (24..48 measured)
-    CHECK(near(darkThreshold(16, 48, 0), 16)); CHECK(near(darkThreshold(16, 48, 100), 48));
-    CHECK(near(darkThreshold(16, 48, 50), 16 * std::sqrt(3.f)));
-    CHECK(darkThreshold(16, 48, 40) < darkThreshold(16, 48, 60)); // still acts above 40 (it no longer did)
-    CHECK(near(darkThreshold(30, 20, 70), 30)); // ceiling below the reference: no scaling range
-    CHECK(near(darkThreshold(0, 48, 100), 48)); CHECK(near(darkThreshold(16, 48, 250), 48));
+    // dark-scene compensation by picture brightness: kept from kCompEnd up, (b / kCompEnd)^(1 - boost/100) below
+    CHECK(near(darkComp(29, kCompEnd), 1)); CHECK(near(darkComp(29, 40), 1));
+    CHECK(near(darkComp(0, kCompEnd / 2), 0.5f));                              // 0: proportional
+    CHECK(near(darkComp(29, kCompEnd / 10), std::pow(0.1f, 0.71f)));
+    CHECK(near(darkComp(100, 0.01f), 1));                                      // 100: never scaled down
+    CHECK(near(darkComp(50, 0), 0)); CHECK(near(darkComp(100, 0), 1));
+    CHECK(darkComp(29, 0.5f) < darkComp(29, 1.f) && darkComp(29, 1.f) < darkComp(29, 2.f));
+    CHECK(darkComp(20, 1.f) < darkComp(60, 1.f));                              // more boost: brighter
     {   // the dark floor is light on the strip: raised through the output gamma, unchanged at gamma 1
         DeviceConfig c;
         c.darkFloor = 14;
@@ -112,15 +114,6 @@ int main()
         for (int k = 0; k < 30; ++k) { in[0] = in[1] = in[2] = 64; sm.process(pr, in, avg, out); } // a real change
         CHECK(out[0] == 64);
     }
-    {   // brightening by picture brightness: the user's value in dark scenes, 70 in bright ones, between in between
-        CHECK_EQ(fx::boostFor(29, 0.5f), 29);
-        CHECK_EQ(fx::boostFor(29, 1.f), 29);
-        CHECK_EQ(fx::boostFor(29, 10.f), 70);
-        CHECK_EQ(fx::boostFor(29, 40.f), 70);
-        const int mid = fx::boostFor(29, std::sqrt(10.f));
-        CHECK(mid >= 48 && mid <= 51);
-        CHECK_EQ(fx::boostFor(90, 20.f), 90); // a user's higher value is never lowered
-    }
     {   // dark scene, 50 % mixing with a warm average (a face): a LED that sees black goes to the faint neutral
         // floor, not to the average's tint raised to the floor (8,4,2 on the strip: "dark scenes go red")
         fx::Profile pr;
@@ -134,16 +127,21 @@ int main()
         CHECK(out[3] > out[5] + 1);
         CHECK(out[3] - out[5] < 64 - 37);
     }
-    {   // below the floor the colour fades with the light: half the floor keeps about half the tint
+    {   // the floor is ADDED to the light: LEDs keep their order above it, it fades out on bright LEDs, 0 = black
         fx::Profile pr;
         pr.smoothing = 0; pr.mixing = 0; pr.eyestrain = 0; pr.darkFloor = 30;
         fx::Smoother sm;
-        std::vector<uint8_t> in = {60, 30, 20}, out;
+        std::vector<uint8_t> in = {20, 20, 20, 40, 40, 40, 80, 80, 80, 160, 160, 160, 60, 30, 20}, out;
         const float avg[3] = {0, 0, 0};
-        for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 0.25f); // 15,7.5,5: half the floor
-        CHECK(out[0] == 30); // raised to the floor
-        const int spread = int(out[0]) - int(out[2]);
-        CHECK(spread >= 8 && spread <= 12); // full tint would be 30 - 10 = 20
+        for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 1.f);
+        CHECK(out[0] > 30 && out[0] < out[3] && out[3] < out[6] && out[6] < out[9]); // replaced by 30, they were one
+        CHECK(out[9] == 160);                                                        // past 3× the floor: unchanged
+        CHECK(out[12] > out[13] && out[13] > out[14]);                               // a colour keeps its order
+        pr.darkFloor = 0;
+        std::vector<uint8_t> black = {0, 0, 0}, o2;
+        fx::Smoother s0;
+        for (int k = 0; k < 10; ++k) s0.process(pr, black, avg, o2, 1.f / 30, 1.f);
+        CHECK(o2[0] == 0 && o2[1] == 0 && o2[2] == 0);
     }
     {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
         bars::Tracker tr;
