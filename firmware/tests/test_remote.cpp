@@ -386,14 +386,14 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(z, Runtime()).find(" CALIB_DONE= {3}\n") != std::string::npos);
     }
 
-    // WLED_OUTPUT: anti-flicker threshold h{30..200} (hundredths of a level), dither d{0/1}
+    // WLED_OUTPUT: anti-flicker threshold h{30..200} (hundredths of a level)
     {
         DeviceConfig z;
-        CHECK(settingsFrame(z, Runtime()).find(" WLED_OUTPUT= h{80} d{1}\n") != std::string::npos);
-        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{5} d{0}\n").settings, z);
-        CHECK_EQ(z.wledHold, 30); CHECK(!z.wledDither); CHECK(ch.any());
-        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{120}\n").settings, z);
-        CHECK_EQ(z.wledHold, 120); CHECK(!z.wledDither);
+        CHECK(settingsFrame(z, Runtime()).find(" WLED_OUTPUT= h{80}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{5}\n").settings, z);
+        CHECK_EQ(z.wledHold, 30); CHECK(ch.any());
+        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{120} d{1}\n").settings, z); // d{} of build 142: ignored
+        CHECK_EQ(z.wledHold, 120);
         z.wledHold = 999; sanitize(z); CHECK_EQ(z.wledHold, 200);
     }
 

@@ -26,7 +26,6 @@ public:
         ml::LutParams luts;
         int zoneGain[4][3];
         float hold = ddp::HOLD; // anti-flicker threshold of the fine output, in levels
-        bool dither = true;     // ordered dither of the fine output
         Setup()
         {
             for (auto &side : zoneGain)
@@ -76,7 +75,6 @@ private:
     ml::SideLuts luts_;
     ml::FineLuts fine_;
     float hold_ = ddp::HOLD;
-    bool dither_ = true;
     std::vector<uint8_t> held_; // last values sent by the fine path
     int dumpFrames_ = 0;
     void dumpFine(const uint16_t *fine, size_t n);

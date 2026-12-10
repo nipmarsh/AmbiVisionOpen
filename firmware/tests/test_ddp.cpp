@@ -156,7 +156,7 @@ int main()
                 for (int i = 0; i < 256; ++i)
                     worst = std::max(worst, std::fabs(fl.at(s, c, float(i)) - float(cv[c][l8.lut[s][c][i]])));
         CHECK(worst <= 1.5f);
-        // dark ramp on 8 LEDs (pattern of 16): light 5 -> 6.3 levels slowly; each LED moves up once, one or a few at a time
+        // dark ramp on 8 LEDs: light 5 -> 6.3 levels slowly; each LED moves up once, monotone, no back and forth
         ml::StripLayout s8;
         s8.left = 8;
         int z1[4][3] = {{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, {100, 100, 100}};
@@ -171,24 +171,20 @@ int main()
         std::vector<uint8_t> held;
         ml::Bytes o;
         uint16_t fine[24] = {};
-        int prev[8], moves = 0, maxTogether = 0;
+        int prev[8], moves = 0;
         bool monotone = true;
         for (int k = 0; k <= 200; ++k) {
             const float light = 5.f + 1.3f * k / 200.f; // 6.3 at the end: past the hysteresis for every LED
             const uint16_t v = uint16_t(std::lround(inputFor(light) * 256));
             for (int j = 0; j < 8; ++j) fine[j * 3] = v;
             ddp::mapStripFine(s8, fl, fine, 24, held, o);
-            int together = 0;
             for (int j = 0; j < 8; ++j) {
-                if (k && o[size_t(j) * 3] != prev[j]) { ++moves; ++together; monotone = monotone && o[size_t(j) * 3] > prev[j]; }
+                if (k && o[size_t(j) * 3] != prev[j]) { ++moves; monotone = monotone && o[size_t(j) * 3] > prev[j]; }
                 prev[j] = o[size_t(j) * 3];
             }
-            maxTogether = std::max(maxTogether, together);
-            if (k == 100) { int up = 0; for (int j = 0; j < 8; ++j) up += prev[j] == 6; CHECK(up >= 2 && up <= 6); }
         }
         CHECK(monotone);
         CHECK(moves == 8);          // each LED once
-        CHECK(maxTogether <= 2);    // never the whole zone at once
         for (int j = 0; j < 8; ++j) CHECK(prev[j] == 6);
         // camera noise of ±0.3 level around a steady light: nothing moves
         const float base = inputFor(7.3f), up = inputFor(7.6f), down = inputFor(7.0f);
@@ -202,7 +198,7 @@ int main()
         }
         CHECK(changes == 0);
     }
-    {   // WLED_OUTPUT: no dither -> a flat target gives identical LEDs; a higher hold ignores a 1-level change
+    {   // a flat target gives identical LEDs; WLED_OUTPUT: a higher hold ignores a 1-level change
         ml::StripLayout lay{};
         lay.top = 32;
         ml::LutParams lp{};
@@ -210,20 +206,16 @@ int main()
         int zg[4][3]; for (auto &s : zg) for (int &g : s) g = 100;
         ml::buildFineLuts(fl, lp, zg);
         std::vector<uint16_t> f(32 * 3, uint16_t(20.5 * 256));
-        std::vector<uint8_t> h1, h2; ml::Bytes o1, o2;
-        ddp::mapStripFine(lay, fl, f.data(), f.size(), h1, o1, ddp::HOLD, false);
+        std::vector<uint8_t> h1; ml::Bytes o1;
+        ddp::mapStripFine(lay, fl, f.data(), f.size(), h1, o1);
         bool same = true;
         for (size_t k = 3; k < o1.size(); ++k) same = same && o1[k] == o1[k % 3];
         CHECK(same);
-        ddp::mapStripFine(lay, fl, f.data(), f.size(), h2, o2, ddp::HOLD, true);
-        bool differ = false;
-        for (size_t k = 3; k < o2.size(); ++k) differ = differ || o2[k] != o2[k % 3];
-        CHECK(differ);
         const uint8_t before = o1[0];
         std::vector<uint16_t> g(32 * 3, uint16_t(21.6 * 256));
-        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 1.5f, false);
+        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 1.5f);
         CHECK(o1[0] == before);   // within 1.5 levels: held
-        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 0.5f, false);
+        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 0.5f);
         CHECK(o1[0] != before);   // a lower threshold follows it
     }
     return report("ddp");

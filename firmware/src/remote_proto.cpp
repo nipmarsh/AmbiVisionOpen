@@ -383,7 +383,6 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         }
         else if (k == "WLED_OUTPUT") {
             c.wledHold = clampi(e.byLabel('h', c.wledHold), 30, 200);
-            c.wledDither = e.byLabel('d', c.wledDither ? 1 : 0) != 0;
             ch.colors = true;
         }
         else if (k == "LED_SMOOTH") {
@@ -561,7 +560,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " THRESH_ON= {" << c.turnOnThreshold << "}\n";
     o << " THRESH_LIGHT= {" << c.turnOnLightThreshold << "}\n";
     o << " CALIB_DONE= {" << c.calibDone << "}\n";
-    o << " WLED_OUTPUT= h{" << c.wledHold << "} d{" << b(c.wledDither) << "}\n";
+    o << " WLED_OUTPUT= h{" << c.wledHold << "}\n";
     o << " LED_SMOOTH= l{" << c.smoothLight << "} c{" << c.smoothColour << "}\n";
     o << " MOTION_STANDBY= t{" << c.motionThreshold << "} s{" << c.idleOffSeconds << "} a{" << b(c.motionAdapt) << "} m{"
       << c.motionMargin << "}\n";

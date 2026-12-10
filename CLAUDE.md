@@ -152,9 +152,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). Controllers are found by mDNS (pure `mdns.cpp`,
   `WLED_SCAN`) and followed by their MAC when DHCP moves them. `sh tools/smoke-wled.sh` runs it end to end.
   The engine also hands it the smoothed colours × 256 (`fine`): `ddp::mapStripFine` goes through float tables
-  (`ml::FineLuts`) and rounds once, at the end, with an ordered dither over 16 LEDs (offset in proportion to each channel: the hue is kept) and a hysteresis (`ddp::HOLD`), so
-  dark scenes fade one LED at a time instead of whole zones jumping by one level (10..20 % of the light at 5..10). The
-  threshold and the dither are set from the remote (`WLED_OUTPUT= h{hundredths} d{0/1}`).
+  (`ml::FineLuts`) and rounds once, at the end, with a hysteresis (`ddp::HOLD`, set from the remote:
+  `WLED_OUTPUT= h{hundredths}`). An ordered dither (dark fades moving one LED at a time) was removed: by eye it
+  disturbed the spatial smoothing.
   It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
   MagicLink show the same colours. The camera does not judge the LEDs' white like the eye (a camera measurement of
   it, `CALIBRATE={strip}`, gave a green white and was removed): the temperature (`LED_WHITE`) is set by eye.

@@ -474,8 +474,8 @@ for (const [k, label] of [['top', t('Top')], ['left', t('Left')], ['right', t('R
   $('#sides').append(sideSliders[k].el);
 }
 
-// WLED output (WLED_OUTPUT, firmware with it only): anti-flicker threshold and dither of the last rounding
-const WLED_OUT_DEFAULTS = { hold: 0.8, dither: true };
+// WLED output (WLED_OUTPUT, firmware with it only): anti-flicker threshold of the last rounding
+const WLED_OUT_DEFAULTS = { hold: 0.8 };
 const sendWledOut = () => cmd('wledOutput', S.wledOutput);
 const wledHold = slider({
   key: 'wled-hold', label: t('Anti-flicker threshold'), min: 0.3, max: 2, step: 0.05,
@@ -484,25 +484,18 @@ const wledHold = slider({
   hint: t('A LED changes only when its colour moves by at least this much. Lower: finer, but dark scenes tremble with the camera noise. Higher: steadier, but slow fades go by small steps.'),
   onChange: (v) => { S.wledOutput.hold = v; sendWledOut(); },
 });
-const wledDither = toggle({
-  key: 'wled-dither', label: t('Dither in dark scenes'),
-  hint: t('In a slow dark fade, the LEDs move up one level in turn instead of all at once: no visible steps, but neighbouring LEDs can differ by one level.'),
-  onChange: (v) => { S.wledOutput.dither = v; sendWledOut(); },
-});
-$('#wledOutControls').append(wledHold.el, wledDither.el);
+$('#wledOutControls').append(wledHold.el);
 $('#wledOutDefaults').addEventListener('click', async () => {
   if (!S.wledOutput) return;
   const r = await cmd('wledOutput', WLED_OUT_DEFAULTS);
   if (!confirmed(r)) return;
   Object.assign(S.wledOutput, WLED_OUT_DEFAULTS);
   wledHold.set(WLED_OUT_DEFAULTS.hold, true);
-  wledDither.set(WLED_OUT_DEFAULTS.dither, true);
 });
 function renderWledOut() {
   $('#wledOutCard').hidden = !S.wledOutput || !S.wled?.enabled;
   if (!S.wledOutput) return;
   wledHold.set(S.wledOutput.hold);
-  wledDither.set(S.wledOutput.dither);
 }
 
 // Output gamma of the strip (GAMMAS): one base value set here, plus the per-channel offsets of the wall colour

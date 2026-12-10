@@ -140,8 +140,6 @@ const FR = {
   "− follows the picture more finely": "− suit l'image plus finement",
   "steadier +": "plus stable +",
   "A LED changes only when its colour moves by at least this much. Lower: finer, but dark scenes tremble with the camera noise. Higher: steadier, but slow fades go by small steps.": "Une LED ne change que si sa couleur bouge d'au moins cette valeur. Plus bas : plus fin, mais les scènes sombres tremblent avec le bruit de la caméra. Plus haut : plus stable, mais les fondus lents avancent par petits paliers.",
-  "Dither in dark scenes": "Tramage dans les scènes sombres",
-  "In a slow dark fade, the LEDs move up one level in turn instead of all at once: no visible steps, but neighbouring LEDs can differ by one level.": "Dans un fondu sombre lent, les LED montent d'un niveau à tour de rôle au lieu de toutes ensemble : pas de marches visibles, mais deux LED voisines peuvent différer d'un niveau.",
   "Gamma": "Gamma",
   "− brighter dark tones": "− tons sombres plus clairs",
   "more contrast +": "plus de contraste +",
