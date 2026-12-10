@@ -381,6 +381,11 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
             c.motionMargin = clampi(e.byLabel('m', c.motionMargin), 0, 50);
             ch.profile = true;
         }
+        else if (k == "WLED_OUTPUT") {
+            c.wledHold = clampi(e.byLabel('h', c.wledHold), 30, 200);
+            c.wledDither = e.byLabel('d', c.wledDither ? 1 : 0) != 0;
+            ch.colors = true;
+        }
         else if (k == "LED_SMOOTH") {
             c.smoothLight = clampi(e.byLabel('l', c.smoothLight), 0, 500);
             c.smoothColour = clampi(e.byLabel('c', c.smoothColour), 0, 500);
@@ -556,6 +561,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " THRESH_ON= {" << c.turnOnThreshold << "}\n";
     o << " THRESH_LIGHT= {" << c.turnOnLightThreshold << "}\n";
     o << " CALIB_DONE= {" << c.calibDone << "}\n";
+    o << " WLED_OUTPUT= h{" << c.wledHold << "} d{" << b(c.wledDither) << "}\n";
     o << " LED_SMOOTH= l{" << c.smoothLight << "} c{" << c.smoothColour << "}\n";
     o << " MOTION_STANDBY= t{" << c.motionThreshold << "} s{" << c.idleOffSeconds << "} a{" << b(c.motionAdapt) << "} m{"
       << c.motionMargin << "}\n";
@@ -772,7 +778,7 @@ void sanitize(DeviceConfig &c)
     cl(c.turnOffThreshold, 0, 100); cl(c.turnOnThreshold, 0, 100); cl(c.turnOnLightThreshold, 0, 100);
     cl(c.calibDone, 0, 255); cl(c.motionThreshold, 1, 20); cl(c.idleOffSeconds, 10, 600); cl(c.motionMargin, 0, 50);
     cl(c.lensDistortion, -1000, 300); cl(c.lensCenterX, 2200, 4200); cl(c.lensCenterY, 1400, 3400);
-    cl(c.smoothLight, 0, 500); cl(c.smoothColour, 0, 500);
+    cl(c.smoothLight, 0, 500); cl(c.smoothColour, 0, 500); cl(c.wledHold, 30, 200);
     cl(c.hueBrigthness, 0, 100); cl(c.hueDeadZone, 0, 145); cl(c.hueSmoothing, 0, 20);
     std::vector<HueLight> lights;
     for (HueLight l : c.hueLights) {

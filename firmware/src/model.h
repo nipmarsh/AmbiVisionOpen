@@ -42,6 +42,9 @@ struct DeviceConfig {
     // WLED strip only: white balance (LED_WHITE, K, 6600 = neutral). WLED's own gamma stays off (its 2.8 spoilt the
     // colours): the output gamma is GAMMAS above, shared with the MagicLink (1.5 chosen by eye on the box).
     int wledWhiteK = 6600;
+    // WLED_OUTPUT (extension): anti-flicker threshold of the fine output in hundredths of a level, ordered dither
+    int wledHold = 80;
+    bool wledDither = true;
     int wledGain[3] = {100, 100, 100}; // measured by CALIBRATE={strip} (LED_WHITE r g b, %)
     // Measured by the camera calibration on the grey pattern (the camera's per-side colour shading): it corrects
     // captured colours only, never the fixed colours of the other modes (a white would turn green)

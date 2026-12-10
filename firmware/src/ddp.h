@@ -45,9 +45,10 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 // forth 2.45 -> 0.31 per picture; zone light within 0.19 level. A smaller HOLD brings the back and forth back
 // (0.94 at 0.55), a pattern of 8 moves in steps of 1/8 level.
 // held: last values sent, per physical value (resized and reset when the size changes).
+// hold and dither are set from the remote (WLED_OUTPUT= h{hundredths} d{0/1}); HOLD and the dither are the defaults.
 constexpr float HOLD = 0.8f;
 void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
-                  std::vector<uint8_t> &held, ml::Bytes &out);
+                  std::vector<uint8_t> &held, ml::Bytes &out, float hold = HOLD, bool dither = true);
 
 // GET /json/info: false if it is not a WLED answer (no leds.count in 1..MAX_LEDS)
 struct Info {

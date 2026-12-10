@@ -31,11 +31,11 @@ static const char SECTION[] = "DeviceSettings";
     X(turnOffThreshold) X(turnOnThreshold) X(turnOnLightThreshold) X(hueBrigthness) X(hueDeadZone) X(hueSmoothing) \
     X(magicLinkStartupMode) X(irChangeMode) X(irChangeMode2) X(irChangeSubmode) X(irChangeSubmode2) X(irDisable) \
     X(irDisable2) X(preprevMode) X(motionThreshold) X(idleOffSeconds) X(motionMargin) X(lensDistortion) \
-    X(lensCenterX) X(lensCenterY) X(calibDone) X(smoothLight) X(smoothColour)
+    X(lensCenterX) X(lensCenterY) X(calibDone) X(smoothLight) X(smoothColour) X(wledHold)
 #define AMBI_BOOLS(X) \
     X(userDefinedNumberOfLeds) X(blackBars) X(cameraHd) X(nightLight) X(standbyInDaylight) X(workInDark) \
     X(applyThresholdsToAllModes) X(switchToMood) X(moodAutoOff) X(pingLocal) X(pingInternet) X(autoUpdate) X(hueEnabled) \
-    X(sshEnabled) X(debugLog) X(motionAdapt) X(wledEnabled)
+    X(sshEnabled) X(debugLog) X(motionAdapt) X(wledEnabled) X(wledDither)
 #define AMBI_STRINGS(X) X(hueUser) X(hueBridge) X(magicLinkAddr) X(updateUrl) X(wledAddr) X(wledMac)
 #define AMBI_POINTS(X) X(screenTrackA) X(screenTrackB) X(screenTrackC) X(screenTrackD)
 

@@ -386,6 +386,17 @@ int main(int argc, char **argv)
         CHECK(settingsFrame(z, Runtime()).find(" CALIB_DONE= {3}\n") != std::string::npos);
     }
 
+    // WLED_OUTPUT: anti-flicker threshold h{30..200} (hundredths of a level), dither d{0/1}
+    {
+        DeviceConfig z;
+        CHECK(settingsFrame(z, Runtime()).find(" WLED_OUTPUT= h{80} d{1}\n") != std::string::npos);
+        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{5} d{0}\n").settings, z);
+        CHECK_EQ(z.wledHold, 30); CHECK(!z.wledDither); CHECK(ch.any());
+        ch = rp::apply(parse("AmbiVision4 WLED_OUTPUT= h{120}\n").settings, z);
+        CHECK_EQ(z.wledHold, 120); CHECK(!z.wledDither);
+        z.wledHold = 999; sanitize(z); CHECK_EQ(z.wledHold, 200);
+    }
+
     // LED_SMOOTH: spatial smoothing widths l{} c{} in 1/10000 of the strip, 0..500; absent = unchanged
     {
         DeviceConfig z;

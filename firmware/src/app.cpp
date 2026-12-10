@@ -593,6 +593,8 @@ void App::applyConfig()
     for (int c = 0; c < 3; ++c) w.luts.gain[c] = cfg_.wledGain[c];
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];
+    w.hold = float(cfg_.wledHold) / 100.f;
+    w.dither = cfg_.wledDither;
     wled_->configure(w);
     if (!cfg_.wledEnabled) wledSeenLeds_ = 0;
     updateHueDriving(); // hueEnabled/mode ont pu changer

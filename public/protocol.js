@@ -128,6 +128,11 @@ export const build = {
     if (!Number.isFinite(+k)) throw new Error('Invalid colour temperature');
     return settings(` LED_WHITE= k{${Math.max(2000, Math.min(8000, Math.round(k / 100) * 100))}}\n`);
   },
+  // WLED output (firmware extension): anti-flicker threshold in levels (0.3..2, sent in hundredths), ordered dither
+  wledOutput: ({ hold, dither = true }) => {
+    if (!Number.isFinite(+hold)) throw new Error('Invalid threshold');
+    return settings(` WLED_OUTPUT= h{${Math.max(30, Math.min(200, Math.round(hold * 100)))}} d{${b(dither)}}\n`);
+  },
   // Smoothing along the strip (firmware extension): widths of the light and colour smoothing, in 1/10000 of the
   // strip (0 = off, up to 500; 71 / 143 = 3 / 6 LEDs of 421)
   ledSmooth: ({ light, colour }) => {
@@ -391,6 +396,11 @@ export function parsePayload(text) {
   // Box-driven calibration: prompt when it waits for the user, last log lines
   { const l = lineOf(text, 'CALIBRATION_ASK='); if (l != null) state.calibrationAsk = (l.match(/\{([^}]*)\}/) || [])[1] || ''; }
   { const l = lineOf(text, 'CALIBRATION_LOG='); if (l != null) state.calibrationLog = ((l.match(/\{([^}]*)\}/) || [])[1] || '').split('|').filter(Boolean); }
+  {
+    const l = lineOf(text, 'WLED_OUTPUT=');
+    const h = l?.match(/\bh\{(\d+)\}/)?.[1], d = l?.match(/\bd\{(\d+)\}/)?.[1];
+    if (h != null) state.wledOutput = { hold: +h / 100, dither: d !== '0' };
+  }
   {
     const l = lineOf(text, 'LED_SMOOTH=');
     const v = (c) => l?.match(new RegExp(`\\b${c}\\{(\\d+)\\}`))?.[1];

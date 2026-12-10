@@ -52,7 +52,7 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 }
 
 void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
-                  std::vector<uint8_t> &held, ml::Bytes &out)
+                  std::vector<uint8_t> &held, ml::Bytes &out, float hold, bool dither)
 {
     out.clear();
     const unsigned n = s.total();
@@ -67,7 +67,7 @@ void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint
         unsigned i = j + shift;
         if (i >= n) i -= n;
         const unsigned side = unsigned(i >= b0) + unsigned(i >= b1) + unsigned(i >= b2);
-        const float d = (DITHER[j & 15] + 0.5f) / 16.f - 0.5f;
+        const float d = dither ? (DITHER[j & 15] + 0.5f) / 16.f - 0.5f : 0.f;
         float v[3];
         for (int c = 0; c < 3; ++c) v[c] = luts.at(int(side), c, float(fine[size_t(i) * 3 + size_t(c)]) / 256.f);
         const float mx = std::max(v[0], std::max(v[1], v[2]));
@@ -76,7 +76,7 @@ void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint
             // offset on all three changed the hue of single LEDs in dark scenes: a garland)
             const float q = v[c] + (mx > 0 ? d * v[c] / mx : 0.f);
             uint8_t &h = held[size_t(j) * 3 + size_t(c)];
-            if (fresh || std::fabs(q - float(h)) >= HOLD) h = uint8_t(std::max(0L, std::min(255L, std::lround(q))));
+            if (fresh || std::fabs(q - float(h)) >= hold) h = uint8_t(std::max(0L, std::min(255L, std::lround(q))));
             out[size_t(j) * 3 + size_t(c)] = h;
         }
     }

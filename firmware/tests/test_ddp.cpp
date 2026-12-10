@@ -202,5 +202,29 @@ int main()
         }
         CHECK(changes == 0);
     }
+    {   // WLED_OUTPUT: no dither -> a flat target gives identical LEDs; a higher hold ignores a 1-level change
+        ml::StripLayout lay{};
+        lay.top = 32;
+        ml::LutParams lp{};
+        static ml::FineLuts fl;
+        int zg[4][3]; for (auto &s : zg) for (int &g : s) g = 100;
+        ml::buildFineLuts(fl, lp, zg);
+        std::vector<uint16_t> f(32 * 3, uint16_t(20.5 * 256));
+        std::vector<uint8_t> h1, h2; ml::Bytes o1, o2;
+        ddp::mapStripFine(lay, fl, f.data(), f.size(), h1, o1, ddp::HOLD, false);
+        bool same = true;
+        for (size_t k = 3; k < o1.size(); ++k) same = same && o1[k] == o1[k % 3];
+        CHECK(same);
+        ddp::mapStripFine(lay, fl, f.data(), f.size(), h2, o2, ddp::HOLD, true);
+        bool differ = false;
+        for (size_t k = 3; k < o2.size(); ++k) differ = differ || o2[k] != o2[k % 3];
+        CHECK(differ);
+        const uint8_t before = o1[0];
+        std::vector<uint16_t> g(32 * 3, uint16_t(21.6 * 256));
+        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 1.5f, false);
+        CHECK(o1[0] == before);   // within 1.5 levels: held
+        ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 0.5f, false);
+        CHECK(o1[0] != before);   // a lower threshold follows it
+    }
     return report("ddp");
 }
