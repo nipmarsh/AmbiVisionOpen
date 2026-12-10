@@ -474,13 +474,36 @@ for (const [k, label] of [['top', t('Top')], ['left', t('Left')], ['right', t('R
   $('#sides').append(sideSliders[k].el);
 }
 
+// Output gamma of the strip (GAMMAS): one base value set here, plus the per-channel offsets of the wall colour
+// (WALL_COLORS gammas are around 100 = linear: their difference to 100 is the wall's tint correction)
+const wallOffsets = (id) => (WALL_COLORS[id]?.gammas ?? [100, 100, 100]).map((g) => g - 100);
+const gammaBase = () => {
+  if (!S.gammas) return null;
+  const o = wallOffsets(S.wallColor);
+  return Math.round((S.gammas.reduce((a, g, i) => a + g - o[i], 0) / 3) / 5) * 5;
+};
+const gammasFor = (base, wall) => wallOffsets(wall).map((o) => Math.max(10, Math.min(400, base + o)));
+const gammaSlider = slider({
+  key: 'gamma', label: t('Gamma'), min: 100, max: 250, step: 5, fmt: (v) => (v / 100).toLocaleString(undefined, { minimumFractionDigits: 2 }),
+  ends: [t('− brighter dark tones'), t('more contrast +')],
+  hint: t('How the strip turns values into light. 1.00 = linear; higher darkens the dark tones and deepens the colours. 1.50 suits most strips.'),
+  onChange: (v) => { S.gammas = gammasFor(v, S.wallColor); cmd('gammas', S.gammas); },
+});
+$('#gammaSliders').append(gammaSlider.el);
+function renderGamma() {
+  $('#gammaCard').hidden = !S.gammas;
+  gammaSlider.set(gammaBase());
+}
+
 for (const w of WALL_COLORS) {
   $('#walls').append(h('button', {
     style: `background:${w.css}`, title: t(w.name), 'data-v': w.id,
     onclick: () => {
+      const base = gammaBase() ?? 100; // keep the gamma chosen above, change only the wall's correction
       S.wallColor = w.id;
+      S.gammas = gammasFor(base, w.id);
       touch('wall');
-      batch(['wallColor', w.id], ['gammas', w.gammas], ['scale', w.scale]);
+      batch(['wallColor', w.id], ['gammas', S.gammas], ['scale', w.scale]);
       renderLeds();
     },
   }));
@@ -550,6 +573,7 @@ $('#showWhite').addEventListener('click', async () => {
   }
   renderWhite();
   renderSmooth();
+  renderGamma();
   renderHome();
 });
 function renderWhite() {
@@ -640,6 +664,7 @@ function renderCompare() {
 function renderLeds() {
   renderWhite();
   renderSmooth();
+  renderGamma();
   renderCompare();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
   if (!isEditing('leds')) {
@@ -1126,9 +1151,10 @@ onCalib('#calibCamera', async () => {
 
 $('#calibReset').addEventListener('click', () => {
   Object.assign(S.cameraSettings, { gainR: 0, gainG: 0, gainB: 0 });
-  S.scale = [255, 255, 255]; S.gammas = [100, 100, 100];
+  const base = gammaBase() ?? 100; // the strip's gamma stays: only the wall correction goes
+  S.scale = [255, 255, 255]; S.gammas = [base, base, base];
   const n = [100, 100, 100];
-  batch(['cameraGains', S.cameraSettings], ['scale', [255, 255, 255]], ['gammas', n], ['zoneGains', { l: n, t: n, r: n, b: n }], ['clearColorWizard'])
+  batch(['cameraGains', S.cameraSettings], ['scale', [255, 255, 255]], ['gammas', S.gammas], ['zoneGains', { l: n, t: n, r: n, b: n }], ['clearColorWizard'])
     .then((r) => { if (confirmed(r)) toast(t('Camera gains, per-side tint, gammas and LED scale reset')); });
   markCameraCalibrated(false);
   renderCapture();
