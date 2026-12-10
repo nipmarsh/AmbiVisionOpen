@@ -112,6 +112,15 @@ int main()
         for (int k = 0; k < 30; ++k) { in[0] = in[1] = in[2] = 64; sm.process(pr, in, avg, out); } // a real change
         CHECK(out[0] == 64);
     }
+    {   // brightening by picture brightness: the user's value in dark scenes, 70 in bright ones, between in between
+        CHECK_EQ(fx::boostFor(29, 0.5f), 29);
+        CHECK_EQ(fx::boostFor(29, 1.f), 29);
+        CHECK_EQ(fx::boostFor(29, 10.f), 70);
+        CHECK_EQ(fx::boostFor(29, 40.f), 70);
+        const int mid = fx::boostFor(29, std::sqrt(10.f));
+        CHECK(mid >= 48 && mid <= 51);
+        CHECK_EQ(fx::boostFor(90, 20.f), 90); // a user's higher value is never lowered
+    }
     {   // dark scene, 50 % mixing with a warm average (a face): a LED that sees black goes to the faint neutral
         // floor, not to the average's tint raised to the floor (8,4,2 on the strip: "dark scenes go red")
         fx::Profile pr;

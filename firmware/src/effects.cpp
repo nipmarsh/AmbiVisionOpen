@@ -12,6 +12,12 @@ float darkThreshold(int gainRef, int gainMax, int boost)
     return ref * std::pow(top / ref, float(std::max(0, std::min(100, boost))) / 100.f);
 }
 
+int boostFor(int userBoost, float brightness)
+{
+    const float u = std::max(0.f, std::min(1.f, std::log(std::max(brightness, 1e-3f) / kBoostDark) / std::log(kBoostBright / kBoostDark)));
+    return int(std::lround(float(userBoost) + float(std::max(userBoost, kBrightBoost) - userBoost) * u));
+}
+
 void trustedAverage(const float in[3], float out[3])
 {
     const float lum = (in[0] + in[1] + in[2]) / 3.f;

@@ -188,6 +188,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - Above `fx::darkThreshold(gainRef, gainRangeMax, darkBoost)`, colours are compensated by
      `gThr / gain`, so dark films stay dark on the LEDs, brightened by the "Brighten dark scenes"
      setting.
+   - That setting applies to dark pictures only: `fx::boostFor` raises it to 70 for bright ones, by the picture's
+     brightness brought back to the reference gain (`screenMean × gainRef / gain`, a share of the calibrated white,
+     so the same on every installation). With one value, bright scenes sat at strip level ~10, on the floor.
    - `gainRef` is the gain measured on the white pattern during calibration.
    - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
      not turn into red or blue.

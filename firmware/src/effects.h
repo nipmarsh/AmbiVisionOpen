@@ -39,6 +39,16 @@ void trustedAverage(const float in[3], float out[3]);
 // slider no longer did anything.
 float darkThreshold(int gainRef, int gainMax, int boost);
 
+// DARK_BOOST by picture brightness. `brightness` = the screen's mean level brought back to the reference gain
+// (screenMean × gainRef / gain): a share of the white measured by the camera calibration, so the same on every
+// installation. Up to kBoostDark the user's DARK_BOOST applies; from kBoostBright on, at least kBrightBoost;
+// geometric in between. One value for every scene left bright scenes at strip level ~10 of 255, at the floor,
+// with no variation between LEDs (2.6 levels): measured by replaying 14 min of film, 70 from brightness 10 on
+// gives 8.1 levels of variation there (strip twice as bright), dark scenes (brightness ~0.7) unchanged.
+constexpr float kBoostDark = 1.f, kBoostBright = 10.f;
+constexpr int kBrightBoost = 70;
+int boostFor(int userBoost, float brightness);
+
 // Spatial smoothing along the strip, in linear light, around the whole strip (sides: LED counts left, top, right,
 // bottom, in strip order; the last LED of a side touches the first of the next, the last of the bottom the first of
 // the left). Small groups of LEDs with a colour of their own looked like a garland. The light is smoothed with a
