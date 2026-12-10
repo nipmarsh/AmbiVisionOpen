@@ -233,6 +233,48 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     }
 }
 
+namespace {
+const std::array<float, 256> &srgbLin()
+{
+    static const std::array<float, 256> a = [] {
+        std::array<float, 256> l{};
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            l[size_t(i)] = float(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+        }
+        return l;
+    }();
+    return a;
+}
+float srgbLinF(float v)
+{
+    const double c = std::max(0.f, std::min(255.f, v)) / 255.0;
+    return float(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+}
+} // namespace
+
+void toStripEncoding(std::vector<uint8_t> &rgb, float gamma)
+{
+    const auto &L = srgbLin();
+    const float e = 1.f / std::max(0.1f, gamma);
+    for (size_t i = 0; i + 2 < rgb.size(); i += 3) {
+        uint8_t *p = &rgb[i];
+        const uint8_t m = std::max(p[0], std::max(p[1], p[2]));
+        if (m == 0) continue;
+        const float lm = L[m];
+        for (int k = 0; k < 3; ++k)
+            if (p[k] != m) p[k] = uint8_t(std::lround(std::min(255.f, float(m) * std::pow(L[p[k]] / lm, e))));
+    }
+}
+
+void toStripEncoding(float rgb[3], float gamma)
+{
+    const float m = std::max(rgb[0], std::max(rgb[1], rgb[2]));
+    if (!(m > 0.f)) return;
+    const float e = 1.f / std::max(0.1f, gamma), lm = srgbLinF(m);
+    for (int k = 0; k < 3; ++k) rgb[k] = m * std::pow(srgbLinF(rgb[k]) / lm, e);
+}
+
 void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4], float lightShare, float colourShare)
 {
     static const std::array<float, 256> toLin = [] {

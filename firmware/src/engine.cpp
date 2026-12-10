@@ -1327,6 +1327,8 @@ void Engine::run()
                                            unsigned(std::max(0, c.cRightLED)), unsigned(std::max(0, c.cBottomLED))};
                 fx::spatialSmooth(raw, sides, float(c.smoothLight) / 1e4f, float(c.smoothColour) / 1e4f);
             }
+            fx::toStripEncoding(raw, profile.gamma); // camera encoding (sRGB) -> the strip's (GAMMAS)
+            fx::toStripEncoding(avg, profile.gamma);
             smoother.process(profile, raw, avg, out, dt, gainComp, &fineOut);
             fineOk = true;
             // Tuning trace (detailed log, every 0.5 s): gain, compensation, LED level and flicker

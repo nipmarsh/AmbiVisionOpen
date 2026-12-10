@@ -199,7 +199,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    6 of 421; each LED keeps its light and takes the colour of its neighbourhood), both set from the remote
    (`LED_SMOOTH= l{} c{}`, 1/10000 of the strip, 0 = off). Small groups of LEDs with a colour
    of their own looked like a garland: 2.66 per picture on a replayed film with 1/4 1/2 1/4, 0.01 with this; live,
-   what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::Smoother`: time-based smoothing
+   what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::toStripEncoding`:
+   the camera's colours are sRGB-encoded, the strip raises values to GAMMAS (1.5); read as is they lost a quarter of
+   their saturation, so each LED keeps its brightest channel and the others keep the linear ratios. Then `fx::Smoother`: time-based smoothing
    with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
    (`fx::profileFor`). The floor is ADDED to each LED's light in the strip's linear light and fades out at

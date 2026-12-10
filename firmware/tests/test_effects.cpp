@@ -143,6 +143,20 @@ int main()
         for (int k = 0; k < 10; ++k) s0.process(pr, black, avg, o2, 1.f / 30, 1.f);
         CHECK(o2[0] == 0 && o2[1] == 0 && o2[2] == 0);
     }
+    {   // camera encoding (sRGB) -> strip encoding: grey and the brightest channel kept, linear ratios kept at gamma 1.5
+        auto lin = [](double v) { v /= 255; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        std::vector<uint8_t> v = {200, 100, 50, 90, 90, 90, 0, 0, 0, 30, 200, 120};
+        const std::vector<uint8_t> src = v;
+        fx::toStripEncoding(v, 1.5f);
+        CHECK(v[0] == 200 && v[3] == 90 && v[4] == 90 && v[5] == 90 && v[6] == 0 && v[10] == 200);
+        CHECK(v[1] < 100 && v[2] < 50);                                  // more saturated than read as is
+        const double r1 = std::pow(v[1] / 200.0, 1.5), w1 = lin(100) / lin(200);
+        const double r2 = std::pow(v[11] / 200.0, 1.5), w2 = lin(120) / lin(200);
+        CHECK(std::fabs(r1 / w1 - 1) < 0.03 && std::fabs(r2 / w2 - 1) < 0.03);
+        float a[3] = {200, 100, 50};
+        fx::toStripEncoding(a, 1.5f);
+        CHECK(std::fabs(a[0] - 200) < 1e-3f && std::fabs(a[1] - v[1]) < 0.6f && std::fabs(a[2] - v[2]) < 0.6f);
+    }
     {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
         bars::Tracker tr;
         const float scope[4] = {22, 22, 0, 0}, dark[4] = {22, 40, 80, 60}, full[4] = {0, 0, 0, 0};

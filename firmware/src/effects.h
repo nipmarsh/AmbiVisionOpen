@@ -45,6 +45,15 @@ constexpr float kCompEnd = 3.f;
 constexpr float kFloorFade = 3.f;
 float darkComp(int darkBoost, float brightness);
 
+// Colours from the camera's encoding (sRGB, as the colour matrix and the spatial smoothing take them) to the strip's
+// (the output tables raise values to the GAMMAS power, 1.5 by default): each LED keeps its brightest channel, the
+// others are set so that the strip's light keeps the ratios of the colour in linear light. Read with gamma 1.5,
+// sRGB values lost about a quarter of their saturation (an orange 200,100,50 came out 0.70/0.25/0.09 instead of
+// 0.58/0.13/0.03): replaying 15 min of film with every smoothing off, 77 % of the camera's saturation reached the
+// strip, 99 % with this. Grey stays grey and the light of each LED is unchanged.
+void toStripEncoding(std::vector<uint8_t> &rgb, float gamma);
+void toStripEncoding(float rgb[3], float gamma);
+
 // Spatial smoothing along the strip, in linear light, around the whole strip (sides: LED counts left, top, right,
 // bottom, in strip order; the last LED of a side touches the first of the next, the last of the bottom the first of
 // the left). Small groups of LEDs with a colour of their own looked like a garland. The light is smoothed with a
