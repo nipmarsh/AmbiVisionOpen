@@ -164,8 +164,8 @@ function slider({ key, label, min, max, step = 1, fmt = (v) => v, onChange, onIn
   return {
     el,
     input,
-    set(v) {
-      if (v == null || isEditing(key)) return;
+    set(v, force = false) {
+      if (v == null || (!force && isEditing(key))) return;
       input.value = v;
       out.textContent = fmt(+v);
       paintSlider(input);
@@ -181,7 +181,7 @@ function toggle({ key, label, hint, onChange }) {
   const el = h('label', { class: 'toggle' },
     h('span', {}, label, hint ? h('small', {}, hint) : null),
     h('span', { class: 'switch' }, input, h('i')));
-  return { el, set(v) { if (v != null && !isEditing(key)) input.checked = !!v; } };
+  return { el, set(v, force = false) { if (v != null && (force || !isEditing(key))) input.checked = !!v; } };
 }
 
 function segmented(root, onPick) {
@@ -492,9 +492,11 @@ const wledDither = toggle({
 $('#wledOutControls').append(wledHold.el, wledDither.el);
 $('#wledOutDefaults').addEventListener('click', async () => {
   if (!S.wledOutput) return;
-  touch('wled-hold'); touch('wled-dither');
   const r = await cmd('wledOutput', WLED_OUT_DEFAULTS);
-  if (confirmed(r)) { Object.assign(S.wledOutput, WLED_OUT_DEFAULTS); renderWledOut(); }
+  if (!confirmed(r)) return;
+  Object.assign(S.wledOutput, WLED_OUT_DEFAULTS);
+  wledHold.set(WLED_OUT_DEFAULTS.hold, true);
+  wledDither.set(WLED_OUT_DEFAULTS.dither, true);
 });
 function renderWledOut() {
   $('#wledOutCard').hidden = !S.wledOutput || !S.wled?.enabled;
@@ -519,6 +521,15 @@ const gammaSlider = slider({
   onChange: (v) => { S.gammas = gammasFor(v, S.wallColor); cmd('gammas', S.gammas); },
 });
 $('#gammaSliders').append(gammaSlider.el);
+const GAMMA_DEFAULT = 150; // chosen by eye on the box; the wall colour's correction stays on top
+$('#gammaDefaults').addEventListener('click', async () => {
+  if (!S.gammas) return;
+  const g = gammasFor(GAMMA_DEFAULT, S.wallColor);
+  const r = await cmd('gammas', g);
+  if (!confirmed(r)) return;
+  S.gammas = g;
+  gammaSlider.set(GAMMA_DEFAULT, true);
+});
 function renderGamma() {
   $('#gammaCard').hidden = !S.gammas;
   gammaSlider.set(gammaBase());
@@ -569,9 +580,11 @@ const smoothColour = slider({
 $('#smoothSliders').append(smoothLight.el, smoothColour.el);
 $('#smoothDefaults').addEventListener('click', async () => {
   if (!S.ledSmooth) return;
-  touch('smooth-l'); touch('smooth-c');
   const r = await cmd('ledSmooth', SMOOTH_DEFAULTS);
-  if (confirmed(r)) { Object.assign(S.ledSmooth, SMOOTH_DEFAULTS); renderSmooth(); }
+  if (!confirmed(r)) return;
+  Object.assign(S.ledSmooth, SMOOTH_DEFAULTS);
+  smoothLight.set(SMOOTH_DEFAULTS.light, true);
+  smoothColour.set(SMOOTH_DEFAULTS.colour, true);
 });
 function renderSmooth() {
   const s = S.ledSmooth;

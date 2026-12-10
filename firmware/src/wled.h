@@ -8,6 +8,7 @@
 #include "core/http.h"
 #include "core/loop.h"
 #include "core/net.h"
+#include "ddp.h"
 #include "magiclink_proto.h"
 #include <atomic>
 #include <cstdint>

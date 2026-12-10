@@ -133,6 +133,7 @@ const FR = {
   "Show white on the strip": "Afficher du blanc sur la bande",
   "Smoothing along the strip": "Lissage le long de la bande",
   "Gamma of the strip": "Gamma de la bande",
+  "Default value (1.50)": "Valeur par défaut (1,50)",
   "WLED output": "Sortie WLED",
   "Anti-flicker threshold": "Seuil anti-scintillement",
   "{n} level": "{n} niveau",
