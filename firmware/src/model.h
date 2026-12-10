@@ -42,6 +42,7 @@ struct DeviceConfig {
     // WLED strip only: white balance (LED_WHITE, K, 6600 = neutral). WLED's own gamma stays off (its 2.8 spoilt the
     // colours): the output gamma is GAMMAS above, shared with the MagicLink (1.5 chosen by eye on the box).
     int wledWhiteK = 6600;
+    int wledTint = 0; // LED_WHITE t{}: green (-50) .. magenta (+50), for the light a coloured wall gives back
     // WLED_OUTPUT (extension): anti-flicker threshold of the fine output in hundredths of a level
     int wledHold = 80;
     int wledGain[3] = {100, 100, 100}; // measured by CALIBRATE={strip} (LED_WHITE r g b, %)

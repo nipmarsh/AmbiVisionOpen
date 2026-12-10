@@ -209,6 +209,19 @@ int main()
         }
         CHECK(changes == 0);
     }
+    {   // tint (LED_WHITE t{}): magenta lowers green, green lowers red and blue, by the given share; 0 changes nothing
+        ml::LutParams lp;
+        int zg[4][3]; for (auto &s : zg) for (int &g : s) g = 100;
+        static ml::FineLuts f0, fm, fg;
+        ml::buildFineLuts(f0, lp, zg);
+        lp.tint = 20; ml::buildFineLuts(fm, lp, zg);
+        lp.tint = -30; ml::buildFineLuts(fg, lp, zg);
+        CHECK(std::fabs(fm.at(0, 1, 200) / f0.at(0, 1, 200) - 0.8f) < 1e-4f);
+        CHECK(std::fabs(fm.at(0, 0, 200) - f0.at(0, 0, 200)) < 1e-4f && std::fabs(fm.at(0, 2, 200) - f0.at(0, 2, 200)) < 1e-4f);
+        CHECK(std::fabs(fg.at(0, 0, 200) / f0.at(0, 0, 200) - 0.7f) < 1e-4f && std::fabs(fg.at(0, 2, 200) / f0.at(0, 2, 200) - 0.7f) < 1e-4f);
+        CHECK(std::fabs(fg.at(0, 1, 200) - f0.at(0, 1, 200)) < 1e-4f);
+        CHECK(std::fabs(ml::tintScale(90, 1) - 0.5f) < 1e-6f); // at most by half
+    }
     {   // a flat target gives identical LEDs; WLED_OUTPUT: a higher hold ignores a 1-level change
         ml::StripLayout lay{};
         lay.top = 32;

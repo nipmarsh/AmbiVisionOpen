@@ -489,9 +489,17 @@ const whiteSlider = slider({
   key: 'white-k', label: t('White balance (colour temperature)'), min: 2000, max: 8000, step: 100, fmt: (v) => `${v} K`,
   ends: [t('− warmer (less blue)'), t('colder +')],
   hint: t('6600 K changes nothing. Lower it for a warmer white.'),
-  onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
+  onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v, S.ledTint ?? 0); },
 });
-$('#whiteSliders').append(whiteSlider.el);
+// Tint: the green-magenta axis that the temperature (warm-cold) does not cover: a coloured wall
+const tintSlider = slider({
+  key: 'white-t', label: t('Tint (coloured wall)'), min: -50, max: 50, step: 1,
+  fmt: (v) => (v === 0 ? t('neutral') : v > 0 ? t('pinker +{v}', { v }) : t('greener {v}', { v })),
+  ends: [t('− greener (for a pink wall)'), t('pinker (for a green wall) +')],
+  hint: t('0 changes nothing. For a wall that is not white: a green or blue-green wall makes the light green, move right; a pink or red wall makes it pink, move left.'),
+  onChange: (v) => { S.ledTint = v; cmd('ledWhite', S.ledWhite ?? 6600, v); },
+});
+$('#whiteSliders').append(whiteSlider.el, tintSlider.el);
 // "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
 let whiteShow = null; // state saved while the strip shows white
 $('#showWhite').addEventListener('click', async () => {
@@ -518,6 +526,8 @@ function renderWhite() {
   // WLED strip only (the MagicLink strip keeps the shaping of its controller)
   $('#whiteCard').hidden = S.ledWhite == null || !S.wled?.enabled;
   whiteSlider.set(S.ledWhite);
+  tintSlider.el.hidden = S.ledTint == null; // firmware without it
+  if (S.ledTint != null) tintSlider.set(S.ledTint);
   const g = S.ledGains;
   $('#stripGains').textContent = g && (g.r !== 100 || g.g !== 100 || g.b !== 100)
     ? t('Channel gains: red {r} % · green {g} % · blue {b} %', g) : '';

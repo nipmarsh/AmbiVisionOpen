@@ -3,6 +3,19 @@
 // data-i18n are translated by applyI18n (key = their HTML content, whitespace collapsed); data-i18n-attr lists
 // attributes to translate (placeholder, title, aria-label).
 const FR = {
+  "What you see is the light of the strip on the wall: the LEDs' own white, tinted by the colour of the wall. A cream wall warms it, a green, blue or pink wall tints it. These two settings make it white again.": "Ce que tu vois, c'est la lumière de la bande sur le mur : le blanc des LED, teinté par la couleur du mur. Un mur crème le réchauffe, un mur vert, bleu ou rose le colore. Ces deux réglages le rendent blanc à nouveau.",
+  "Press <b>Show white on the strip</b> (the room dim, the projector off or on a dark picture).": "Appuie sur <b>Afficher du blanc sur la bande</b> (pièce sombre, projecteur éteint ou sur une image sombre).",
+  "Look at the light on the <b>wall</b>, not at the LEDs, next to something white (the screen, a sheet of paper).": "Regarde la lumière sur le <b>mur</b>, pas les LED, à côté de quelque chose de blanc (l'écran, une feuille de papier).",
+  "<b>Temperature</b>: too yellow or orange, move it right; too blue, move it left.": "<b>Température</b> : trop jaune ou orange, pousse vers la droite ; trop bleu, vers la gauche.",
+  "<b>Tint</b>: too green, move it right (pinker); too pink or purple, move it left (greener).": "<b>Teinte</b> : trop vert, pousse vers la droite (plus rose) ; trop rose ou violet, vers la gauche (plus vert).",
+  "Go back and forth between the two until the wall looks white, then press <b>Stop showing white</b>.": "Alterne entre les deux jusqu'à ce que le mur paraisse blanc, puis appuie sur <b>Arrêter le blanc</b>.",
+  "Tint (coloured wall)": "Teinte (mur coloré)",
+  "neutral": "neutre",
+  "pinker +{v}": "plus rose +{v}",
+  "greener {v}": "plus vert {v}",
+  "− greener (for a pink wall)": "− plus vert (pour un mur rose)",
+  "pinker (for a green wall) +": "plus rose (pour un mur vert) +",
+  "0 changes nothing. For a wall that is not white: a green or blue-green wall makes the light green, move right; a pink or red wall makes it pink, move left.": "0 ne change rien. Pour un mur qui n'est pas blanc : un mur vert ou bleu-vert rend la lumière verte, pousse vers la droite ; un mur rose ou rouge la rend rose, pousse vers la gauche.",
   "How the LEDs follow the picture in Screen mode.": "Comment les LED suivent l'image en mode Écran.",
   "Grey: the strip should look as neutral as the screen, on every side.": "Gris : la bande doit paraître aussi neutre que l'écran, sur chaque côté.",
   "Orange: the strip should be as orange as the screen, not yellower.": "Orange : la bande doit être aussi orange que l'écran, pas plus jaune.",
@@ -56,7 +69,6 @@ const FR = {
   "LED strip output": "Sortie vers la bande LED",
   "White balance of the strip": "Balance des blancs de la bande",
   "Measure automatically": "Mesurer automatiquement",
-  "WLED strip: the device sends it the same colours as the MagicLink (its white balance included). Adjust the temperature by eye if you wish.": "Bande WLED : le boîtier lui envoie les mêmes couleurs qu'au MagicLink (sa balance des blancs comprise). Ajuste la température à l'œil si tu veux.",
   "Channel gains: red {r} % · green {g} % · blue {b} %": "Gains des canaux : rouge {r} % · vert {g} % · bleu {b} %",
   "6600 K changes nothing. Lower it for a warmer white.": "6600 K ne change rien. Baisse-la pour un blanc plus chaud.",
   "Show a full-screen white picture (test pattern), room light off, then continue. The device switches the LEDs off, sets the gains by itself, then measures the colours on the black, red, green, blue and white patterns (switched by themselves when the projector follows the remote). About 2 min.": "Affiche une image blanche plein écran (mire), lumière de la pièce éteinte, puis continue. Le boîtier éteint les LED, règle les gains tout seul, puis mesure les couleurs sur les mires noire, rouge, verte, bleue et blanche (changées toutes seules quand le projecteur suit la télécommande). Environ 2 min.",

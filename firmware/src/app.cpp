@@ -596,6 +596,7 @@ void App::applyConfig()
     w.layout = s.layout;
     w.luts = s.luts;
     w.luts.kelvin = cfg_.wledWhiteK; // the WLED strip has its own LEDs: its own white
+    w.luts.tint = cfg_.wledTint;
     for (int c = 0; c < 3; ++c) w.luts.gain[c] = cfg_.wledGain[c];
     for (int i = 0; i < 4; ++i)
         for (int c = 0; c < 3; ++c) w.zoneGain[i][c] = s.zoneGain[i][c];

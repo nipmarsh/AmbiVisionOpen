@@ -111,17 +111,22 @@ int main(int argc, char **argv)
     // LED_WHITE= k{2000..8000}: white balance of the WLED strip as a colour temperature (MagicLink: its own shaping)
     {
         DeviceConfig w;
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600} r{100} g{100} b{100}\n") != std::string::npos);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{6600} t{0} r{100} g{100} b{100}\n") != std::string::npos);
         CHECK(settingsFrame(w, Runtime()).find("LED_GAMMA") == std::string::npos);
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{4800}\n").settings, w);
         CHECK(ch.colors); CHECK(ch.ignored.empty());
         CHECK_EQ(w.wledWhiteK, 4800);
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= k{900}\n").settings, w); // clamped
         CHECK_EQ(w.wledWhiteK, 2000);
+        // t: tint, green (-50) .. magenta (+50), clamped; the temperature is kept
+        ch = rp::apply(parse("AmbiVision4 LED_WHITE= t{20}\n").settings, w);
+        CHECK(ch.colors); CHECK_EQ(w.wledTint, 20); CHECK_EQ(w.wledWhiteK, 2000);
+        rp::apply(parse("AmbiVision4 LED_WHITE= t{-90}\n").settings, w); CHECK_EQ(w.wledTint, -50);
+        w.wledTint = 0;
         // r g b: gains measured by CALIBRATE={strip} (%, 15..100), also settable by hand
         ch = rp::apply(parse("AmbiVision4 LED_WHITE= r{100} g{76} b{5}\n").settings, w);
         CHECK_EQ(w.wledGain[1], 76); CHECK_EQ(w.wledGain[2], 15); CHECK_EQ(w.wledWhiteK, 2000);
-        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{2000} r{100} g{76} b{15}\n") != std::string::npos);
+        CHECK(settingsFrame(w, Runtime()).find(" LED_WHITE= k{2000} t{0} r{100} g{76} b{15}\n") != std::string::npos);
         w.wledWhiteK = 50000;
         rp::sanitize(w);
         CHECK_EQ(w.wledWhiteK, 8000);

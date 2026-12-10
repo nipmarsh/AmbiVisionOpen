@@ -115,7 +115,12 @@ struct LutParams {
     int limit[3] = {255, 255, 255};    // SCALE r g b (ceiling per channel)
     int kelvin = 6600;                 // LED_WHITE k{}: white balance of the strip (6600 = neutral)
     int gain[3] = {100, 100, 100};     // LED_WHITE r g b: measured gains of the strip (%, CALIBRATE={strip})
+    int tint = 0;                      // LED_WHITE t{}: green (-50) .. magenta (+50) axis of the white, 0 = neutral
 };
+// Scale of channel c for the tint (LED_WHITE t{}), on top of the temperature: towards magenta (t > 0) green is
+// lowered, towards green (t < 0) red and blue are; at most by half, never raised. Corrects the light that a coloured
+// wall gives back (a green wall: t > 0), which the temperature (warm-cold axis only) cannot.
+float tintScale(int tint, int c);
 // WLED's colorKtoRGB (Tanner Helland's fit of the black-body colour), R, G, B 0..255. buildLuts scales each
 // channel by kelvinRgb(k) / kelvinRgb(6600) (capped at 1), so 6600 K changes nothing.
 void kelvinRgb(int kelvin, int rgb[3]);

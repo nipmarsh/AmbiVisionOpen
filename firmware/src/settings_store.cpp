@@ -114,6 +114,7 @@ DeviceConfig load(const std::string &path)
     // builds 112-113 stored "MagicLink,WLED" pairs: the WLED value is the second one
     const std::vector<std::string> wk = split(s.getString(SECTION, "ledWhiteK"), ',', true);
     if (!wk.empty()) c.wledWhiteK = strToInt(wk.back());
+    c.wledTint = int(s.getInt(SECTION, "ledTint", c.wledTint));
     const std::vector<std::string> wg = split(s.getString(SECTION, "wledGains"), ',', true);
     if (wg.size() == 3)
         for (int i = 0; i < 3; ++i) c.wledGain[i] = strToInt(wg[size_t(i)]);
@@ -152,6 +153,7 @@ static bool writeIni(const std::string &tmp, const DeviceConfig &c)
     for (int i = 0; i < 12; ++i) g += (i ? "," : "") + std::to_string(c.zoneGain[i / 3][i % 3]);
     s.setString(SECTION, "zoneGains", g);
     s.setString(SECTION, "ledWhiteK", std::to_string(c.wledWhiteK));
+    s.setInt(SECTION, "ledTint", c.wledTint);
     s.setString(SECTION, "wledGains", std::to_string(c.wledGain[0]) + "," + std::to_string(c.wledGain[1]) + "," + std::to_string(c.wledGain[2]));
     std::vector<std::string> lights;
     lights.reserve(c.hueLights.size());

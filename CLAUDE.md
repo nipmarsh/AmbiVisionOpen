@@ -114,8 +114,8 @@ browser / Electron / Capacitor WebView
   waits for (a sequence number, a phase, a build number, going offline), with a time limit and a message
   when it runs out. To re-read the state, use `readState()`, which resolves when a new state has arrived.
 - **Settings are kept to the few that change the result for a user** (2026-12-10 audit, replayed films): no capture
-  styles (folded into the profile by `fx::foldCaptureStyle`), anti-flash, output rate, dark boost, wall colour,
-  brightness thresholds, network monitoring, manual camera gains, Hue change threshold, motion "adapt" toggle.
+  styles (folded into the profile by `fx::foldCaptureStyle`), anti-flash, output rate, dark boost, wall colour presets
+  (replaced by the white balance's tint), brightness thresholds, network monitoring, manual camera gains, Hue change threshold, motion "adapt" toggle.
   The firmware still accepts the original keys. Before adding a setting, measure what it changes.
 - **Rule: every job longer than about a second shows that it is running.** Use a progress bar when the
   progress can be measured (`job().set(text, pct)`, `wizard.progress`, the update bar), otherwise a
@@ -162,7 +162,7 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
   MagicLink show the same colours; as the straight line the table rounds (`buildFineLuts`): interpolating the rounded
   table made steps that changed the hue of dark levels. The camera does not judge the LEDs' white like the eye (a camera measurement of
-  it, `CALIBRATE={strip}`, gave a green white and was removed): the temperature (`LED_WHITE`) is set by eye.
+  it, `CALIBRATE={strip}`, gave a green white and was removed): the temperature (`LED_WHITE k{}`) and the green–magenta tint (`t{}`, for a coloured wall, which the temperature cannot correct) are set by eye.
 
 **Per-frame capture pipeline**:
 1. The camera captures 1280×720 YU12 at about 30 fps, falling back to 640×480.

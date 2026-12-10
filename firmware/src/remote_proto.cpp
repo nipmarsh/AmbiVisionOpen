@@ -298,6 +298,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         } else if (k == "LED_WHITE") {
             // Extension: white balance of the WLED strip, as a colour temperature k{K}
             c.wledWhiteK = clampi(e.byLabel('k', c.wledWhiteK), 2000, 8000);
+            c.wledTint = clampi(e.byLabel('t', c.wledTint), -50, 50);
             c.wledGain[0] = clampi(e.byLabel('r', c.wledGain[0]), 15, 100);
             c.wledGain[1] = clampi(e.byLabel('g', c.wledGain[1]), 15, 100);
             c.wledGain[2] = clampi(e.byLabel('b', c.wledGain[2]), 15, 100);
@@ -536,7 +537,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     o << " BRIGHTNESS= l{" << c.cLeftBrightness << "} t{" << c.cTopBrightness << "} r{" << c.cRightBrightness << "} b{" << c.cBottomBrightness << "}\n";
     o << " GAMMAS= r{" << c.gammaRed << "} g{" << c.gammaGreen << "} b{" << c.gammaBlue << "}\n";
     o << " SCALE= r{" << c.reductionRed << "} g{" << c.reductionGreen << "} b{" << c.reductionBlue << "}\n";
-    o << " LED_WHITE= k{" << c.wledWhiteK << "} r{" << c.wledGain[0] << "} g{" << c.wledGain[1] << "} b{" << c.wledGain[2] << "}\n";
+    o << " LED_WHITE= k{" << c.wledWhiteK << "} t{" << c.wledTint << "} r{" << c.wledGain[0] << "} g{" << c.wledGain[1] << "} b{" << c.wledGain[2] << "}\n";
     o << " ZONE_GAINS=";
     const char sides[4] = {'l', 't', 'r', 'b'};
     for (int s = 0; s < 4; ++s) o << " " << sides[s] << "{" << c.zoneGain[s][0] << "}{" << c.zoneGain[s][1] << "}{" << c.zoneGain[s][2] << "}";
@@ -754,6 +755,7 @@ void sanitize(DeviceConfig &c)
     cl(c.wallManualColor, 0, 17);
     cl(c.colorsStabilization, 0, 100);
     cl(c.wledWhiteK, 2000, 8000);
+    cl(c.wledTint, -50, 50);
     for (int &g : c.wledGain) cl(g, 15, 100);
     for (auto &side : c.zoneGain)
         for (int &g : side) cl(g, 0, 200);

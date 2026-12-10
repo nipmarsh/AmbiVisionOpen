@@ -273,13 +273,21 @@ void kelvinRgb(int kelvin, int rgb[3])
 }
 
 // Scale of side s, channel c in the tables (brightness per side and overall, white temperature, strip gains)
+float tintScale(int tint, int c)
+{
+    const float t = float(std::max(-50, std::min(50, tint))) / 100.f;
+    if (c == 1) return t > 0.f ? 1.f - t : 1.f;
+    return t < 0.f ? 1.f + t : 1.f;
+}
+
 static float channelScale(const LutParams &p, int s, int c)
 {
     int wk[3], w0[3];
     kelvinRgb(p.kelvin, wk);
     kelvinRgb(6600, w0);
     const float k = (float(p.side[s]) / 50.f) * (float(p.overall) / 100.f);
-    return k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f;
+    return k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f *
+           tintScale(p.tint, c);
 }
 
 void buildFineLuts(FineLuts &out, const LutParams &p, const int zoneGain[4][3])
@@ -325,7 +333,8 @@ void buildLuts(SideLuts &out, const LutParams &p, bool color24bit, uint8_t firmw
     for (int s = 0; s < 4; ++s) {
         const float k = (float(p.side[s]) / 50.f) * (float(p.overall) / 100.f);
         for (int c = 0; c < 3; ++c) {
-            const float kc = k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f;
+            const float kc = k * std::min(1.f, float(wk[c]) / float(w0[c])) * float(std::max(0, std::min(100, p.gain[c]))) / 100.f *
+                             tintScale(p.tint, c);
             for (int i = 0; i < 256; ++i) {
                 // gamma 100: exactly the original (two truncations); otherwise one rounding, so the low levels
                 // keep their balance (a white of 14 at gamma 1.5 was truncated to 2/1/0: pink)

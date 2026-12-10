@@ -99,7 +99,14 @@
       </div>
       <div class="card" id="whiteCard" hidden>
         <div class="row-title"><span data-i18n>White balance of the strip</span></div>
-        <p class="hint" data-i18n>WLED strip: the device sends it the same colours as the MagicLink (its white balance included). Adjust the temperature by eye if you wish.</p>
+        <p class="hint" data-i18n>What you see is the light of the strip on the wall: the LEDs' own white, tinted by the colour of the wall. A cream wall warms it, a green, blue or pink wall tints it. These two settings make it white again.</p>
+        <ol class="hint steps">
+          <li data-i18n>Press <b>Show white on the strip</b> (the room dim, the projector off or on a dark picture).</li>
+          <li data-i18n>Look at the light on the <b>wall</b>, not at the LEDs, next to something white (the screen, a sheet of paper).</li>
+          <li data-i18n><b>Temperature</b>: too yellow or orange, move it right; too blue, move it left.</li>
+          <li data-i18n><b>Tint</b>: too green, move it right (pinker); too pink or purple, move it left (greener).</li>
+          <li data-i18n>Go back and forth between the two until the wall looks white, then press <b>Stop showing white</b>.</li>
+        </ol>
         <p class="hint" id="stripGains"></p>
         <div id="whiteSliders"></div>
         <button class="btn wide" id="showWhite" data-i18n>Show white on the strip</button>

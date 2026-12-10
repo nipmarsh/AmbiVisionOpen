@@ -258,6 +258,11 @@ test('WLED strip white balance: LED_WHITE= k{K}', () => {
   assert.equal(build.ledWhite(900), '4 LED_WHITE= k{2000}\n');
   assert.equal(build.ledWhite(20000), '4 LED_WHITE= k{8000}\n');
   assert.throws(() => build.ledWhite(NaN));
+  // tint: green (-50) .. magenta (+50), clamped, sent with the temperature; read back
+  assert.equal(build.ledWhite(4000, 12.4), '4 LED_WHITE= k{4000} t{12}\n');
+  assert.equal(build.ledWhite(4000, -80), '4 LED_WHITE= k{4000} t{-50}\n');
+  assert.throws(() => build.ledWhite(4000, NaN));
+  assert.equal(parsePayload('5 LED_WHITE= k{3000} t{-15} r{100} g{100} b{100}\n').state.ledTint, -15);
 });
 
 test('WLED search: WLED_SCAN and WLED_FOUND', () => {

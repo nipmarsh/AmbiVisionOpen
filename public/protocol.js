@@ -121,11 +121,13 @@ export const build = {
   // 1280×720 capture (16:9 band of the field at double resolution) or 640×480
   cameraHd: (on) => settings(` CAMERA_HD={${b(on)}}\n`),
   // Per-side LED output gains, in % (100 = neutral): { l:[r,g,b], t, r, b }
-  // WLED strip: white balance as a colour temperature
-  // (K, 2000..8000 by 100, 6600 = neutral)
-  ledWhite: (k) => {
+  // WLED strip: white balance as a colour temperature (K, 2000..8000 by 100, 6600 = neutral) and, optionally, a
+  // tint on the green (-50) .. magenta (+50) axis, for the light a coloured wall gives back (0 = neutral)
+  ledWhite: (k, tint) => {
     if (!Number.isFinite(+k)) throw new Error('Invalid colour temperature');
-    return settings(` LED_WHITE= k{${Math.max(2000, Math.min(8000, Math.round(k / 100) * 100))}}\n`);
+    if (tint !== undefined && !Number.isFinite(+tint)) throw new Error('Invalid tint');
+    const t = tint === undefined ? '' : ` t{${Math.max(-50, Math.min(50, Math.round(tint)))}}`;
+    return settings(` LED_WHITE= k{${Math.max(2000, Math.min(8000, Math.round(k / 100) * 100))}}${t}\n`);
   },
   // WLED output (firmware extension): anti-flicker threshold in levels (0.3..2, sent in hundredths)
   wledOutput: ({ hold }) => {
@@ -408,6 +410,7 @@ export function parsePayload(text) {
   {
     const l = lineOf(text, 'LED_WHITE=');
     const k = l?.match(/\bk\{(\d+)\}/); if (k) state.ledWhite = +k[1];
+    const tn = l?.match(/\bt\{(-?\d+)\}/); if (tn) state.ledTint = +tn[1];
     // channel gains (%), on top of the temperature
     const g = (c) => +(l?.match(new RegExp(`\\b${c}\\{(\\d+)\\}`))?.[1] ?? 100);
     if (l != null && /\br\{/.test(l)) state.ledGains = { r: g('r'), g: g('g'), b: g('b') };
