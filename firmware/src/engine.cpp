@@ -37,7 +37,7 @@ Engine::~Engine()
 
 // Debug recording of the capture output (detailed log on, and /tmp/ambi-raw-dump-on created): per picture the
 // raw LED colours from the mapper (before the colour matrix), the gain of the picture, the dark-scene compensation
-// and the screen statistics, to replay the whole colour chain offline (tools/raw-replay). Written to
+// and the screen statistics, to replay the whole colour chain offline (tools/raw-replay.cpp). Written to
 // /home/lufa/ambi-raw.dump (the disk: /tmp is RAM), 54000 pictures at most (30 min, ~70 MB); removing the trigger
 // file closes it, creating it again starts a new recording.
 namespace {

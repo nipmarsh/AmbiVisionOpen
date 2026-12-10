@@ -112,6 +112,30 @@ int main()
         for (int k = 0; k < 30; ++k) { in[0] = in[1] = in[2] = 64; sm.process(pr, in, avg, out); } // a real change
         CHECK(out[0] == 64);
     }
+    {   // dark scene, 50 % mixing with a warm average (a face): a LED that sees black goes to the faint neutral
+        // floor, not to the average's tint raised to the floor (8,4,2 on the strip: "dark scenes go red")
+        fx::Profile pr;
+        pr.smoothing = 0; pr.mixing = 50; pr.eyestrain = 0; pr.darkFloor = 29.5f;
+        fx::Smoother sm;
+        std::vector<uint8_t> in = {0, 1, 0, 64, 48, 37}, out; // LED 0 black, LED 1 brown (the shoulder)
+        const float avg[3] = {36, 23, 16};
+        for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 0.21f); // gain 143: compensation 0.21
+        CHECK(std::abs(int(out[0]) - int(out[2])) <= 1 && std::abs(int(out[0]) - 30) <= 1); // neutral floor
+        // the LED that sees a colour keeps part of it, in proportion to its light below the floor
+        CHECK(out[3] > out[5] + 1);
+        CHECK(out[3] - out[5] < 64 - 37);
+    }
+    {   // below the floor the colour fades with the light: half the floor keeps about half the tint
+        fx::Profile pr;
+        pr.smoothing = 0; pr.mixing = 0; pr.eyestrain = 0; pr.darkFloor = 30;
+        fx::Smoother sm;
+        std::vector<uint8_t> in = {60, 30, 20}, out;
+        const float avg[3] = {0, 0, 0};
+        for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 0.25f); // 15,7.5,5: half the floor
+        CHECK(out[0] == 30); // raised to the floor
+        const int spread = int(out[0]) - int(out[2]);
+        CHECK(spread >= 8 && spread <= 12); // full tint would be 30 - 10 = 20
+    }
     {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
         bars::Tracker tr;
         const float scope[4] = {22, 22, 0, 0}, dark[4] = {22, 40, 80, 60}, full[4] = {0, 0, 0, 0};

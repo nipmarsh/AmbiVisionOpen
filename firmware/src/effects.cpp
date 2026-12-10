@@ -181,16 +181,23 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     // still 1 on 5-bit controllers (value >> 3), so never off. Adjustable (DARK_FLOOR, 0 = fade to black);
     // the transition zone spans at least 16 levels above it
     const float DARK_FLOOR = float(p.darkFloor), DARK_LEVEL = std::max(24.f, DARK_FLOOR + 16.f);
-    // White only replaces the colour when the CAMERA sees nothing but noise (raw level, before gain
-    // compensation: measured noise ≈ 2.5). A colourful but dark scene that the compensation of a high gain
-    // brings below DARK_LEVEL keeps its tint, raised to at least the residual white level.
+    // White only replaces the colour when the CAMERA sees nothing but noise at THIS LED (its own raw level, before
+    // gain compensation and without the average mixed in: measured noise ≈ 2.5). The confidence was computed on
+    // the mix with the screen average: at the default 50 % mixing a black edge took half the average (a face:
+    // 36,23,16), counted as seen, and the whole strip showed the average's tint raised to the floor (8,4,2 on
+    // WLED where its white is 8,5,3: "dark scenes go red"). Below the floor, the tint is raised to it but its
+    // colour fades with the light it had (a LED at 1/5 of the floor keeps 1/5 of its colour): raising a dim
+    // tint ×5 kept its full saturation. Chosen by replaying 7 min of a dark film (debug raw recording): a grey
+    // seen by the camera came out with saturation 0.35 relative to the strip's white, 0.10 now; colours keep
+    // their order (0.10 -> 0.33 from grey to fully saturated).
     const float invComp = gainComp > 0 ? 1.f / gainComp : 1.f;
     for (size_t i = 0; i < n; i += 3) {
         float t[3];
         for (int c = 0; c < 3; ++c) t[c] = p.average ? base[c] : src[i + c] * k + base[c];
         const float tmax = std::max(t[0], std::max(t[1], t[2]));
         float &cf = conf_[i / 3];
-        cf += (std::max(0.f, std::min(1.f, (tmax * invComp - 4.f) / 12.f)) - cf) * alpha; // smoothed camera confidence
+        const float own = p.average ? tmax * invComp : float(std::max(src[i], std::max(src[i + 1], src[i + 2])));
+        cf += (std::max(0.f, std::min(1.f, (own - 4.f) / 12.f)) - cf) * alpha; // smoothed camera confidence
         const float wt = std::max(cf, std::max(0.f, std::min(1.f, (tmax - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))));
         const float a = alpha * (0.25f + 0.75f * wt);
         for (int c = 0; c < 3; ++c) {
@@ -200,8 +207,9 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         float r = st[i], g = st[i + 1], b = st[i + 2];
         const float mx = std::max(r, std::max(g, b));
         if (mx < DARK_LEVEL) {
-            if (mx > 0.f && mx < DARK_FLOOR) { const float s = DARK_FLOOR / mx; r *= s; g *= s; b *= s; } // tint raised to the floor
-            const float w = std::max(cf, std::max(0.f, (mx - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))); // 0: faint white, 1: colour
+            float fade = 1.f;
+            if (mx > 0.f && mx < DARK_FLOOR) { const float s = DARK_FLOOR / mx; r *= s; g *= s; b *= s; fade = mx / DARK_FLOOR; } // tint raised to the floor
+            const float w = fade * std::max(cf, std::max(0.f, (mx - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))); // 0: faint white, 1: colour
             r = DARK_FLOOR + (r - DARK_FLOOR) * w;
             g = DARK_FLOOR + (g - DARK_FLOOR) * w;
             b = DARK_FLOOR + (b - DARK_FLOOR) * w;

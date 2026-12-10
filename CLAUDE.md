@@ -199,7 +199,11 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::Smoother`: time-based smoothing
    with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
-   (`fx::profileFor`).
+   (`fx::profileFor`). Below the floor a LED keeps colour only from what the camera sees at THAT LED (not the
+   average mixed in, 50 % by default) and in proportion to its light: otherwise dark scenes went red (every black
+   edge showed the average's tint raised to the floor).
+   To tune the colour chain on real scenes: the debug raw recording (`RawDump` in `engine.cpp`, `touch
+   /tmp/ambi-raw-dump-on` with the detailed log on) replayed on the Mac by `tools/raw-replay.cpp` (bit-exact with the box).
 
 **Other algorithms**:
 - **Standby** (`activity.cpp`): content presence from moving pictures, not brightness.
