@@ -35,6 +35,45 @@ Engine::~Engine()
     stopWait(3000, "capture");
 }
 
+// Debug recording of the capture output (detailed log on, and /tmp/ambi-raw-dump-on created): per picture the
+// raw LED colours from the mapper (before the colour matrix), the gain of the picture, the dark-scene compensation
+// and the screen statistics, to replay the whole colour chain offline (tools/raw-replay). Written to
+// /home/lufa/ambi-raw.dump (the disk: /tmp is RAM), 54000 pictures at most (30 min, ~70 MB); removing the trigger
+// file closes it, creating it again starts a new recording.
+namespace {
+struct RawDump {
+    FILE *f = nullptr;
+    unsigned frames = 0;
+    int64_t lastCheck = 0;
+    bool on = false;
+    void frame(int64_t nowUs, int gain, float gainComp, const FrameStats &st, const std::vector<uint8_t> &raw,
+               const DeviceConfig &c)
+    {
+        if (nowUs - lastCheck > 500000) { // the trigger file is checked twice a second
+            lastCheck = nowUs;
+            const bool want = ambilog::debug() && ::access("/tmp/ambi-raw-dump-on", F_OK) == 0;
+            if (want && !on) { frames = 0; f = std::fopen("/home/lufa/ambi-raw.dump", "wb"); on = f != nullptr; }
+            if (!want && on) { std::fclose(f); f = nullptr; on = false; }
+            if (on) std::fflush(f);
+        }
+        if (!on || frames >= 54000) return;
+        if (!frames) {
+            const int32_t hdr[6] = {0x57415231, c.cLeftLED, c.cTopLED, c.cRightLED, c.cBottomLED, c.cOffsetLED};
+            std::fwrite(hdr, sizeof hdr, 1, f);
+        }
+        const int64_t t = nowUs;
+        const int32_t g = gain, n = int32_t(raw.size());
+        const float s[7] = {gainComp, st.screenMean, st.ambientMean, st.peak, st.average[0], st.average[1], st.average[2]};
+        std::fwrite(&t, sizeof t, 1, f);
+        std::fwrite(&g, sizeof g, 1, f);
+        std::fwrite(s, sizeof s, 1, f);
+        std::fwrite(&n, sizeof n, 1, f);
+        std::fwrite(raw.data(), 1, raw.size(), f);
+        ++frames;
+    }
+};
+} // namespace
+
 // Only called by the Engine thread
 void Engine::launch(std::thread &job, std::function<void()> f)
 {
@@ -777,6 +816,7 @@ void Engine::run()
     std::shared_ptr<const std::vector<float>> shading;
     std::shared_ptr<const calauto::ColourTable> colours;
     int colourGain = 16;             // gain of the current picture, for its colour matrix
+    RawDump rawDump;                 // debug recording (see RawDump)
     const int64_t t0 = monoUs();
     afx::Renderer audioFx;
     ScreenStats screenStats;         // full-resolution statistics of the screen search
@@ -1264,6 +1304,7 @@ void Engine::run()
             // Smoothing according to real elapsed time; output as soon as the picture is processed, at most profile.fps
             const float dt = lastSmooth ? float(now - lastSmooth) / 1e6f : 1.f / fx::Smoother::REF_FPS;
             lastSmooth = now;
+            rawDump.frame(now, colourGain, gainComp, st, raw, c);
             float rawAvg[3] = {st.average[0], st.average[1], st.average[2]};
             // colour matrix (camera calibration): the camera's cross-talk undone, on the LEDs and the average
             if (colours) {
