@@ -41,11 +41,14 @@ float darkThreshold(int gainRef, int gainMax, int boost);
 
 // Spatial smoothing along the strip, in linear light, around the whole strip (sides: LED counts left, top, right,
 // bottom, in strip order; the last LED of a side touches the first of the next, the last of the bottom the first of
-// the left): a Gaussian of sigma SMOOTH_SHARE of the strip (3 LEDs of 421, ~5 cm). Small groups of LEDs with a
-// colour of their own looked like a garland: replaying 40 s of a film, 1/4 1/2 1/4 left 2.2 small odd-colour groups
-// per picture, sigma 2 LEDs 1.1, sigma 3 LEDs 0.46, for a mean change of 2.7 levels. Nothing if the counts do not
-// match the size.
+// the left). Small groups of LEDs with a colour of their own looked like a garland. The light is smoothed with a
+// Gaussian of sigma SMOOTH_SHARE of the strip (3 LEDs of 421, ~5 cm), the colour with a wider one (COLOUR_SHARE):
+// each LED keeps its light and takes the colour of its neighbourhood. Replaying 40 s of a film, small odd-colour
+// groups per picture: 2.2 with 1/4 1/2 1/4, 0.46 with sigma 3 for both, 0.11 with sigma 5 for both (mean change
+// 4.3 levels), 0.01 with 3 for the light and 6 for the colour (mean change 3.1 levels). Nothing if the counts do
+// not match the size.
 constexpr float SMOOTH_SHARE = 3.f / 421.f;
+constexpr float COLOUR_SHARE = 6.f / 421.f;
 void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4]);
 
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no

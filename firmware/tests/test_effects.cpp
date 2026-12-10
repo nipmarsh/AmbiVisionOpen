@@ -46,7 +46,7 @@ int main()
         fx::spatialSmooth(v, sides);
         CHECK(v[2 * 3 + 1] > 100 && v[2 * 3 + 1] < 140);         // 10 LEDs: the narrowest kernel (sigma 0.71)
         CHECK(v[1 * 3 + 1] > 100 && v[1 * 3 + 1] <= v[2 * 3 + 1]); // neighbours a little
-        CHECK(v[0] == 100 && v[2 * 3] == 100);                    // other channels untouched
+        CHECK(std::abs(v[0] - 100) <= 8 && std::abs(v[2 * 3] - 100) <= 8); // other channels: only the colour smoothing
         CHECK(v[8 * 3 + 1] <= 101);                               // far away: (almost) untouched
         // a corner LED (last of the left side) darker than both sides: pulled up across the corner
         std::vector<uint8_t> w(30, 120);
@@ -70,6 +70,18 @@ int main()
         for (int k = 1000; k < 1040; ++k) h[size_t(k) * 3] = 255; // a bright band of 40 LEDs
         fx::spatialSmooth(h, huge);
         CHECK(h[1020 * 3] > 200 && h[1000 * 3] > 120 && h[1000 * 3] < 220 && h[960 * 3] > 0 && h[930 * 3] < 20);
+        // the colour is smoothed wider than the light: a single LED of another hue among white ones takes their hue,
+        // and keeps (most of) its brightness
+        std::vector<uint8_t> c(421 * 3, 120);
+        c[100 * 3] = 200; c[100 * 3 + 1] = 40; c[100 * 3 + 2] = 40; // a red LED
+        fx::spatialSmooth(c, big);
+        const int r0 = c[100 * 3], g0 = c[100 * 3 + 1], b0 = c[100 * 3 + 2];
+        CHECK(r0 - g0 < 12 && std::abs(g0 - b0) <= 2);               // almost white
+        // a long red section keeps its colour in its middle
+        std::vector<uint8_t> s(421 * 3, 0);
+        for (int k = 50; k < 110; ++k) { s[size_t(k) * 3] = 200; s[size_t(k) * 3 + 1] = 30; s[size_t(k) * 3 + 2] = 30; }
+        fx::spatialSmooth(s, big);
+        CHECK(s[80 * 3] >= 198 && s[80 * 3 + 1] <= 32);
         // size not matching the counts: nothing
         std::vector<uint8_t> x(27, 50);
         x[4] = 200;
