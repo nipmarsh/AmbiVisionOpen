@@ -151,7 +151,7 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   511 with the MagicLink, 2048 with WLED (`rp::maxLeds`). Controllers are found by mDNS (pure `mdns.cpp`,
   `WLED_SCAN`) and followed by their MAC when DHCP moves them. `sh tools/smoke-wled.sh` runs it end to end.
   The engine also hands it the smoothed colours × 256 (`fine`): `ddp::mapStripFine` goes through float tables
-  (`ml::FineLuts`) and rounds once, at the end, with an ordered dither over 16 LEDs and a hysteresis (`ddp::HOLD`), so
+  (`ml::FineLuts`) and rounds once, at the end, with an ordered dither over 16 LEDs (offset in proportion to each channel: the hue is kept) and a hysteresis (`ddp::HOLD`), so
   dark scenes fade one LED at a time instead of whole zones jumping by one level (10..20 % of the light at 5..10).
   It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
   MagicLink show the same colours. The camera does not judge the LEDs' white like the eye (a camera measurement of
@@ -189,8 +189,9 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    - `gainRef` is the gain measured on the white pattern during calibration.
    - `fx::trustedAverage` fades the average-colour tint to grey at low luminance, so camera noise does
      not turn into red or blue.
-5. `fx::spatialSmooth`: ¼ ½ ¼ in linear light around the whole strip, corners included (isolated LEDs, mostly
-   the corner ones, measured on a film: 177 events in 40 s down to 15). Then `fx::Smoother`: time-based smoothing
+5. `fx::spatialSmooth`: a Gaussian in linear light around the whole strip, corners included, of sigma
+   `SMOOTH_SHARE` of the strip whatever its LED count (3 LEDs of 421): small groups of LEDs with a colour of their
+   own looked like a garland (2.66 per picture on a replayed film with 1/4 1/2 1/4, 0.46 with this). Then `fx::Smoother`: time-based smoothing
    with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
    (`fx::profileFor`).

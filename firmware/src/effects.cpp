@@ -247,12 +247,22 @@ void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4])
     std::vector<float> lin(rgb.size());
     for (size_t i = 0; i < rgb.size(); ++i) lin[i] = toLin[rgb[i]];
     if (n < 3) return;
+    // Gaussian around the ring, sigma SMOOTH_SHARE of the strip whatever its LED count (3 LEDs of 421, 15 of
+    // 2048: the same share of the picture), at least that of 1/4 1/2 1/4
+    const float sigma = std::max(0.7071f, float(n) * SMOOTH_SHARE);
+    const int R = std::min(int(n / 2), int(std::ceil(3 * sigma)));
+    static thread_local std::vector<float> w;
+    w.assign(size_t(2 * R + 1), 0.f);
+    float ws = 0;
+    for (int k = -R; k <= R; ++k) ws += w[size_t(k + R)] = std::exp(-0.5f * float(k * k) / (sigma * sigma));
+    for (float &x : w) x /= ws;
     for (size_t i = 0; i < n; ++i) {
-        const size_t a = (i + n - 1) % n, b = (i + 1) % n;
-        for (int c = 0; c < 3; ++c) {
-            const float v = 0.25f * lin[a * 3 + size_t(c)] + 0.5f * lin[i * 3 + size_t(c)] + 0.25f * lin[b * 3 + size_t(c)];
-            rgb[i * 3 + size_t(c)] = toEnc[size_t(std::lround(std::max(0.f, std::min(1.f, v)) * N))];
+        float acc[3] = {0, 0, 0};
+        for (int k = -R; k <= R; ++k) {
+            const size_t j = (i + n + size_t(k + R) - size_t(R)) % n; // R <= n / 2: never below zero
+            for (int c = 0; c < 3; ++c) acc[c] += w[size_t(k + R)] * lin[j * 3 + size_t(c)];
         }
+        for (int c = 0; c < 3; ++c) rgb[i * 3 + size_t(c)] = toEnc[size_t(std::lround(std::max(0.f, std::min(1.f, acc[c])) * N))];
     }
 }
 

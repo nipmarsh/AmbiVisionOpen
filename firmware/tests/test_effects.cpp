@@ -44,11 +44,11 @@ int main()
         std::vector<uint8_t> v(30, 100);
         v[2 * 3 + 1] = 160; // LED 2, green
         fx::spatialSmooth(v, sides);
-        CHECK(v[2 * 3 + 1] > 100 && v[2 * 3 + 1] < 135);        // half the light of the excess
-        CHECK(v[1 * 3 + 1] > 100 && v[1 * 3 + 1] < v[2 * 3 + 1]); // neighbours a little
+        CHECK(v[2 * 3 + 1] > 100 && v[2 * 3 + 1] < 140);         // 10 LEDs: the narrowest kernel (sigma 0.71)
+        CHECK(v[1 * 3 + 1] > 100 && v[1 * 3 + 1] <= v[2 * 3 + 1]); // neighbours a little
         CHECK(v[0] == 100 && v[2 * 3] == 100);                    // other channels untouched
-        CHECK(v[5 * 3 + 1] == 100);                               // two LEDs away: untouched
-        // a corner LED (last of the left side) darker than both sides: pulled up by its neighbour across the corner
+        CHECK(v[8 * 3 + 1] <= 101);                               // far away: (almost) untouched
+        // a corner LED (last of the left side) darker than both sides: pulled up across the corner
         std::vector<uint8_t> w(30, 120);
         w[4 * 3] = w[4 * 3 + 1] = w[4 * 3 + 2] = 60;
         fx::spatialSmooth(w, sides);
@@ -57,7 +57,19 @@ int main()
         std::vector<uint8_t> r(30, 0);
         r[9 * 3] = 200;
         fx::spatialSmooth(r, sides);
-        CHECK(r[0] > 0 && r[8 * 3] > 0 && r[3] == 0);
+        CHECK(r[0] > 0 && r[8 * 3] > 0 && r[4 * 3] == 0);
+        // 421 LEDs: sigma 3 LEDs, a lone LED is spread over ~7
+        const unsigned big[4] = {75, 134, 75, 137};
+        std::vector<uint8_t> g(421 * 3, 0);
+        g[200 * 3] = 255;
+        fx::spatialSmooth(g, big);
+        CHECK(g[200 * 3] < 140 && g[203 * 3] > 40 && g[210 * 3] == 0);
+        // 2048 LEDs (WLED's ceiling): the same share of the strip, sigma ~15 LEDs, no truncated kernel
+        const unsigned huge[4] = {365, 659, 365, 659};
+        std::vector<uint8_t> h(2048 * 3, 0);
+        for (int k = 1000; k < 1040; ++k) h[size_t(k) * 3] = 255; // a bright band of 40 LEDs
+        fx::spatialSmooth(h, huge);
+        CHECK(h[1020 * 3] > 200 && h[1000 * 3] > 120 && h[1000 * 3] < 220 && h[960 * 3] > 0 && h[930 * 3] < 20);
         // size not matching the counts: nothing
         std::vector<uint8_t> x(27, 50);
         x[4] = 200;

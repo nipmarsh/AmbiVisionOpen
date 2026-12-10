@@ -68,8 +68,13 @@ void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint
         if (i >= n) i -= n;
         const unsigned side = unsigned(i >= b0) + unsigned(i >= b1) + unsigned(i >= b2);
         const float d = (DITHER[j & 15] + 0.5f) / 16.f - 0.5f;
+        float v[3];
+        for (int c = 0; c < 3; ++c) v[c] = luts.at(int(side), c, float(fine[size_t(i) * 3 + size_t(c)]) / 256.f);
+        const float mx = std::max(v[0], std::max(v[1], v[2]));
         for (int c = 0; c < 3; ++c) {
-            const float q = luts.at(int(side), c, float(fine[size_t(i) * 3 + size_t(c)]) / 256.f) + d;
+            // offset in proportion to the channel: the LED's channels move up together, its hue is kept (the same
+            // offset on all three changed the hue of single LEDs in dark scenes: a garland)
+            const float q = v[c] + (mx > 0 ? d * v[c] / mx : 0.f);
             uint8_t &h = held[size_t(j) * 3 + size_t(c)];
             if (fresh || std::fabs(q - float(h)) >= HOLD) h = uint8_t(std::max(0L, std::min(255L, std::lround(q))));
             out[size_t(j) * 3 + size_t(c)] = h;

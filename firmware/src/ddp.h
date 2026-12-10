@@ -37,7 +37,8 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 // The same with the engine's fine values (level × 256, before the tables), rounded only once, at the end:
 // - ordered dither: physical LED j rounds with a threshold offset by a pattern of 16 (DITHER), so a slow change
 //   moves one LED in 16 by one level at a time instead of the whole zone (measured on a dark film: ~16 000 one-level
-//   steps in 40 s at levels 5..10, each 10..20 % of the light);
+//   steps in 40 s at levels 5..10, each 10..20 % of the light); the offset is in proportion to each channel (the
+//   brightest gets all of it), so the LED keeps its hue: small odd-colour groups 2.66 -> 2.19 per picture;
 // - hysteresis HOLD per LED channel against camera noise (the 8-bit path has it in fx::Smoother).
 // Chosen by replaying 40 s of a dark film's values (Wled debug dump) through variants: blocks of >= 4 LEDs moving
 // together 2.7 per picture with plain rounding, 0.95 here, 98 % of them during real fast changes; one-level back and
