@@ -277,8 +277,28 @@ const server = http.createServer(async (req, res) => {
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
+// PID file for "npm run stop" / "npm run restart" (tools/server-ctl.js), only when run as "node server/index.js"
+// (the desktop app imports this file inside Electron: its PID is not a server to stop)
+const PID_FILE = path.join(DATA, `server-${PORT}.pid`);
+const standalone = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const dropPid = () => {
+  try { if (fs.readFileSync(PID_FILE, 'utf8').trim() === String(process.pid)) fs.unlinkSync(PID_FILE); } catch {}
+};
 await client.start();
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`\nPort ${PORT} is already in use: another server is running.`);
+    console.error('Stop it with "npm run stop", or replace it with "npm run restart".\n');
+    process.exit(1);
+  }
+  throw e;
+});
 server.listen(PORT, HOST, () => {
+  if (standalone) {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(PID_FILE, `${process.pid}\n`);
+    process.on('exit', dropPid);
+  }
   console.log(`\nAmbiVision Web ready: http://localhost:${PORT}`);
   console.log('From the phone: http://<this-machine-IP>:' + PORT + '\n');
 });

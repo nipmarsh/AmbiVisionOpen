@@ -20,6 +20,7 @@ extensions are listed in `firmware/README.md`.
 
 ```bash
 npm start                          # bridge server, auto-discovers the box -> http://localhost:8080
+npm run stop / npm run restart     # stop the running server (data/server-<PORT>.pid, else lsof on the port) / replace it
 npm run demo                       # fake box (tools/mock-device.js) + server, no hardware needed
 npm test                           # Node tests: node --test test/*.test.js
 node --test test/protocol.test.js  # a single Node test file

@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "node server/index.js",
+    "stop": "node tools/server-ctl.js stop",
+    "restart": "node tools/server-ctl.js restart",
     "go": "sh tools/start.sh",
     "dev": "node --watch server/index.js",
     "mock": "node tools/mock-device.js",
