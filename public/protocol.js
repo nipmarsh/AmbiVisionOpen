@@ -129,6 +129,11 @@ export const build = {
     const t = tint === undefined ? '' : ` t{${Math.max(-50, Math.min(50, Math.round(tint)))}}`;
     return settings(` LED_WHITE= k{${Math.max(2000, Math.min(8000, Math.round(k / 100) * 100))}}${t}\n`);
   },
+  // Test pattern served by the device (firmware extension, http://<device>:<port>/): its colour, numbered like mire.html
+  mire: (c) => {
+    if (!Number.isFinite(+c)) throw new Error('Invalid pattern colour');
+    return settings(` MIRE= {${Math.max(0, Math.min(11, Math.round(c)))}}\n`);
+  },
   // WLED output (firmware extension): anti-flicker threshold in levels (0.3..2, sent in hundredths)
   wledOutput: ({ hold }) => {
     if (!Number.isFinite(+hold)) throw new Error('Invalid threshold');
@@ -406,6 +411,12 @@ export function parsePayload(text) {
     const l = lineOf(text, 'LED_SMOOTH=');
     const v = (c) => l?.match(new RegExp(`\\b${c}\\{(\\d+)\\}`))?.[1];
     if (l != null && v('l') != null && v('c') != null) state.ledSmooth = { light: +v('l'), colour: +v('c') };
+  }
+  {
+    // test pattern served by the device: "MIRE= {colour} p{port}" (absent: the device does not serve it)
+    const l = lineOf(text, 'MIRE=');
+    const m = l?.match(/\{(\d+)\}\s*p\{(\d+)\}/);
+    if (m) state.mire = { c: +m[1], port: +m[2] };
   }
   {
     const l = lineOf(text, 'LED_WHITE=');

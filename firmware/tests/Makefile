@@ -3,7 +3,7 @@ CXX ?= c++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
 SRC := ../src
 
-all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp test_mdns
+all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp test_mdns test_mire
 	./test_effects
 	./test_magiclink
 	./test_remote
@@ -18,6 +18,7 @@ all: test_effects test_magiclink test_remote test_audio test_calib test_activity
 	./test_bt_finder
 	./test_ddp
 	./test_mdns
+	./test_mire
 
 test_magiclink: test_magiclink.cpp $(SRC)/magiclink_proto.cpp $(SRC)/magiclink_proto.h $(SRC)/curves_tables.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_magiclink.cpp $(SRC)/magiclink_proto.cpp
@@ -71,3 +72,6 @@ roundtrip: test_remote
 	./test_remote --dump | node roundtrip.mjs
 
 .PHONY: roundtrip
+
+test_mire: test_mire.cpp $(SRC)/mire.cpp $(SRC)/mire.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_mire.cpp $(SRC)/mire.cpp

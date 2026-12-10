@@ -42,6 +42,7 @@ private:
 
     void readUdp(const char *data, size_t n, const core::Addr &from);
     void newTcp(core::TcpConn::Ptr s);
+    void newMireHttp(core::TcpConn::Ptr s);
     void readTcp(TcpClient *c, const char *data, size_t n, bool flush);
     void dropClient(TcpClient *c);
     void onPhoto();
@@ -90,6 +91,14 @@ private:
     core::Timer saveTimer_, ledTimer_, irTimer_, moodOffTimer_, linkSearchTimer_;
     core::Loop::TimerId photoTimeout_ = 0, irFlashTimer_ = 0;
     std::vector<Reply> photoWaiters_;
+    // Test pattern page served over HTTP (mire.h, port mire::PORT): colour set by MIRE=, sequence bumped on each set
+    core::TcpServer mireHttp_;
+    bool mireListening_ = false;
+    int mireColour_ = 0;
+    unsigned mireSeq_ = 1;
+    struct MireConn { core::TcpConn::Ptr sock; std::string buf; };
+    std::vector<std::unique_ptr<MireConn>> mireConns_;
+    void dropMireConn(MireConn *c);
     std::string name_;                      // "<board>_V.<version>" (ping, VERSION), computed once
     std::string magicLinkDev_;              // $AMBI_MAGICLINK_DEV (read once)
     std::string wifi_;

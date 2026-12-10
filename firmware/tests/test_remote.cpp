@@ -108,6 +108,18 @@ int main(int argc, char **argv)
     CHECK(ch.factoryReset);
     ch = rp::apply(parse("AmbiVision4 ZONE_GAINS= l{90}{100}{110} b{100}{95}{80}\n").settings, cfg);
     CHECK_EQ(cfg.zoneGain[0][2], 110); CHECK_EQ(cfg.zoneGain[3][1], 95); CHECK_EQ(cfg.zoneGain[1][0], 100);
+    // MIRE= {index}: colour of the test pattern served by the device; outside any() (nothing saved); state line
+    {
+        DeviceConfig w;
+        rp::Changes m = rp::apply(parse("AmbiVision4 MIRE= {10}\n").settings, w);
+        CHECK_EQ(m.mire, 10); CHECK(!m.any()); CHECK(m.ignored.empty());
+        CHECK_EQ(rp::apply(parse("AmbiVision4 MIRE= {40}\n").settings, w).mire, 11);
+        CHECK_EQ(rp::apply(parse("AmbiVision4 OVERALL_BRIGHTNESS={5}\n").settings, w).mire, -1);
+        Runtime rt;
+        CHECK(settingsFrame(w, rt).find("MIRE=") == std::string::npos); // not listening
+        rt.mirePort = 8080; rt.mireColour = 2;
+        CHECK(settingsFrame(w, rt).find(" MIRE= {2} p{8080}\n") != std::string::npos);
+    }
     // LED_WHITE= k{2000..8000}: white balance of the WLED strip as a colour temperature (MagicLink: its own shaping)
     {
         DeviceConfig w;

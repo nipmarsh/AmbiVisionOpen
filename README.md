@@ -314,8 +314,10 @@ total* computes the sides from a total count. The box applies the new layout wit
 
 ### 1. Locate the screen
 
-Show a **bright** picture full screen: the white [test pattern](public/mire.html) (link in the
-step) or a bright video. Press **Detect the screen**: the box switches the LEDs off, finds the
+Show a **bright** picture full screen: the white test pattern or a bright video. The box serves the test pattern
+itself: open `http://<box address>:8080/` full screen on the projector (Google TV, a browser on the source...); its
+colour then follows the remote, from any remote (phone app included). [public/mire.html](public/mire.html) is the
+same pattern, changed by hand. Press **Detect the screen**: the box switches the LEDs off, finds the
 screen corners, then measures the lens distortion. Check the result on the photo: the outline must
 follow the screen edges. If needed, drag the 4 points onto the corners and press *Send the corners*.
 *Rotate 90°* fixes the orientation if the camera is mounted sideways.

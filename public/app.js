@@ -551,23 +551,30 @@ async function loadMireInfo() {
   if (mireInfo.follow === undefined) mireInfo.follow = false;
   renderCompare();
 }
+// Firmware that serves the pattern itself (MIRE= p{port}): the projector opens the device, from every remote (the
+// phone app has no server); otherwise the remote's own server serves it (GET/POST /api/mire)
+const boxMire = () => !!(S.mire?.port && status.ip);
+const mireFollows = () => boxMire() || !!mireInfo?.follow;
+/** Sets the colour of the pattern on the projector (the device's acknowledgement when it serves it). */
+const setMire = (c) => (boxMire() ? cmd('mire', c) : api('/api/mire', { c }).catch(() => { /* changed by hand */ }));
 const mireUrl = () => {
+  if (boxMire()) return `http://${status.ip}${S.mire.port === 80 ? '' : `:${S.mire.port}`}/`;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   const host = local && mireInfo?.hosts?.length ? `${mireInfo.hosts[0]}:${mireInfo.port}` : location.host;
   return `${location.protocol}//${host}${location.pathname.replace(/[^/]*$/, '')}mire.html?follow=1`;
 };
 const setMirePick = segmented($('#mirePick'), async (v) => {
   $('#mireTip').textContent = t(MIRE_TIPS[v]);
-  try { await api('/api/mire', { c: Number(v) }); } catch { /* the pattern is changed by hand */ }
+  await setMire(Number(v));
   if (S.currentMode !== MODE.CAPTURE) { const r = await cmd('setMode', MODE.CAPTURE); if (confirmed(r)) S.currentMode = MODE.CAPTURE; }
 });
 function renderCompare() {
   $('#compareCard').hidden = !S.zoneGains;
   if (!S.zoneGains) return;
-  if (!mireInfo) { loadMireInfo(); return; }
-  const url = mireInfo.follow ? mireUrl() : 'mire.html';
-  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireInfo.follow ? url : t('test pattern'));
-  $('#mireLink').replaceChildren(...(mireInfo.follow
+  if (!mireInfo && !boxMire()) { loadMireInfo(); return; }
+  const url = mireFollows() ? mireUrl() : 'mire.html';
+  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
+  $('#mireLink').replaceChildren(...(mireFollows()
     ? [t('On the projector, open '), link, t(': it follows the buttons below.')]
     : [t('Open the '), link, t(' on the projector and change its colour there (tap, or ← →).')]));
 }
@@ -767,21 +774,21 @@ const MIRE_OF = { white: 0, black: 1, gray: 6 };
 const MIRE_NAMES = { 0: 'white', 1: 'black', 2: 'red', 3: 'green', 4: 'blue' };
 const screenShows = (what) => {
   document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
-  api('/api/mire', { c: MIRE_OF[what] ?? 0 }).catch(() => { /* phone app: the pattern is changed by hand */ });
+  setMire(MIRE_OF[what] ?? 0);
 };
 /** Line under a calibration instruction: where to open the pattern on the projector, and the colour it switches to. */
 function mireHint(what) {
   const name = t({ white: 'white', black: 'black', gray: 'dark grey' }[what] || 'white');
-  if (!mireInfo) return h('p', { class: 'hint' }, h('a', { href: 'mire.html', target: '_blank', rel: 'noopener' }, t('test pattern')));
-  const url = mireInfo.follow ? mireUrl() : 'mire.html';
-  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireInfo.follow ? url : t('test pattern'));
-  return h('p', { class: 'hint' }, ...(mireInfo.follow
+  if (!mireInfo && !boxMire()) return h('p', { class: 'hint' }, h('a', { href: 'mire.html', target: '_blank', rel: 'noopener' }, t('test pattern')));
+  const url = mireFollows() ? mireUrl() : 'mire.html';
+  const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
+  return h('p', { class: 'hint' }, ...(mireFollows()
     ? [t('Test pattern on the projector: open '), link, t(' full screen (F). It switches to {c} by itself.', { c: name })]
     : [t('Open the '), link, t(' full screen on the projector and set it to {c} (tap, or ← →).', { c: name })]));
 }
 /** Sets the pattern and asks the user to start, with the pattern's address. */
 async function askWithMire(W, what, title, text, okLabel) {
-  if (!mireInfo) await loadMireInfo();
+  if (!mireInfo && !boxMire()) await loadMireInfo();
   screenShows(what);
   return W.ask(title, text, okLabel, mireHint(what));
 }
@@ -931,9 +938,9 @@ async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
     const pat = st?.waiting && /^pattern:(\d+)$/.exec(S.calibrationAsk || '');
     if (pat) {
       const c = +pat[1];
-      if (!mireInfo) await loadMireInfo();
-      if (mireInfo?.follow) {
-        await api('/api/mire', { c }).catch(() => {});
+      if (!mireInfo && !boxMire()) await loadMireInfo();
+      if (mireFollows()) {
+        await setMire(c);
         await sleep(1500); // the page polls every 500 ms, then the projector's own latency
       } else if (!await W.ask(title, t('Set the test pattern to {c}, then continue.', { c: t(MIRE_NAMES[c] || 'white') }), t('Continue'))) {
         await cmd('calibrate', 'cancel');

@@ -121,6 +121,7 @@ calibration keys):
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
 | `LED_WHITE= k{K} r{%} g{%} b{%}` | white balance of the WLED strip: a colour temperature (2000..8000, 6600 = neutral; channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`) times channel gains (15..100 %, 100 by default), in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
 | `WLED= e{0/1} a{a.b.c.d} m{mac}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. `m{}` (12 hex, optional) identifies the controller; a new address without it forgets the stored one (relearnt from `/json/info`). With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
+| `MIRE= {0..11}` | colour of the test pattern the device serves over HTTP on port 8080 (`mire.*`: `GET /` the page, `GET /mire/state` `{"c":colour,"at":seq}`, polled every 500 ms by the page), numbered like `public/mire.html`; `5` sends `MIRE= {colour} p{8080}` while it listens |
 | `WLED_SCAN={}` | mDNS search for WLED controllers (`mdns.*`, PTR `_wled._tcp.local`, 3 s), each checked with `GET /json/info`; `5` then sends `WLED_FOUND= s{1 while searching} d{ip\|name\|leds\|mac}…` |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |

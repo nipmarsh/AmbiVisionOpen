@@ -21,7 +21,7 @@ LDLIBS  := -L$(SYSROOT)/lib $(OPENCV_LIBS) -L$(SYSROOT)/lib -ljpeg -lasound -lpt
 B := build
 SRC := main.cpp app.cpp engine.cpp camera.cpp ledmapper.cpp effects.cpp magiclink.cpp magiclink_proto.cpp \
        remote_proto.cpp settings_store.cpp hue.cpp system.cpp log.cpp screenfinder.cpp audio_fx.cpp audio_input.cpp \
-       ir.cpp updater.cpp calib.cpp calib_auto.cpp lens_fit.cpp activity.cpp hue_state.cpp seal.cpp bt_finder.cpp ddp.cpp wled.cpp mdns.cpp \
+       ir.cpp updater.cpp calib.cpp calib_auto.cpp lens_fit.cpp activity.cpp hue_state.cpp seal.cpp bt_finder.cpp ddp.cpp wled.cpp mdns.cpp mire.cpp \
        core/loop.cpp core/net.cpp core/http.cpp core/process.cpp core/ini.cpp core/json.cpp core/sha256.cpp core/audio.cpp
 OBJ := $(addprefix $(B)/obj/,$(SRC:.cpp=.o))
 

@@ -102,6 +102,7 @@ struct Changes {
     bool wledScan = false;                  // WLED_SCAN={} received (outside any(): nothing to save)
     bool calibrate = false;                 // CALIBRATE= received (outside any(): nothing to save)
     std::string calibName;                  // camera | cancel | undo | exposure | screen | lens | continue | hold | release
+    int mire = -1;                          // MIRE= {index}: colour of the test pattern the device serves (outside any())
     std::vector<std::string> ignored;      // unknown keys (logged)
     bool any() const;
 };
@@ -192,6 +193,8 @@ struct Runtime {
     // a{active} g{gain}", metric / floor / threshold ×100; only once the detector has run
     bool motionValid = false, motionActive = false;
     int motionM100 = 0, motionFloor100 = 0, motionThr100 = 0, motionGain = 0;
+    // Test pattern served by the device (mire.h): "MIRE= {colour} p{HTTP port}" when it listens (port > 0)
+    int mirePort = 0, mireColour = 0;
     // Calibration in progress: "CALIBRATION= a{1} s{step} {progress %} c{code}"
     bool calibActive = false;
     bool calibDone = false; // calibration finished: still emit CALIBRATION= (a{0}) for the result

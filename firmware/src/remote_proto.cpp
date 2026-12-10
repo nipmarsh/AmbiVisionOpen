@@ -260,6 +260,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         const std::string &k = e.key;
         if (k == "OVERALL_BRIGHTNESS") { c.overallBrigthness = clampi(e.num(0, c.overallBrigthness), 0, 100); ch.colors = true; }
         else if (k == "CALIBRATE") { ch.calibrate = true; ch.calibName = e.groups.empty() ? std::string() : e.groups[0].value; }
+        else if (k == "MIRE") ch.mire = clampi(e.num(0, 0), 0, 11);
         else if (k == "BRIGHTNESS") {
             c.cLeftBrightness = clampi(e.byLabel('l', c.cLeftBrightness), 0, 100);
             c.cTopBrightness = clampi(e.byLabel('t', c.cTopBrightness), 0, 100);
@@ -629,6 +630,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (rt.motionValid)
         o << " MOTION_LIVE= m{" << rt.motionM100 << "} f{" << rt.motionFloor100 << "} t{" << rt.motionThr100 << "} a{"
           << (rt.motionActive ? 1 : 0) << "} g{" << rt.motionGain << "}\n";
+    if (rt.mirePort > 0) o << " MIRE= {" << rt.mireColour << "} p{" << rt.mirePort << "}\n";
     if (rt.calibActive || rt.calibDone)
     {
         o << " CALIBRATION= a{" << (rt.calibActive ? 1 : 0) << "} s{" << rt.calibStep << "} {" << rt.calibPct << "} c{" << rt.calibCode

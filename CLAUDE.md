@@ -130,10 +130,11 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 
 **Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
 `remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit`,
-`hue_state`, `seal`, `ddp` and `mdns`. Keep new algorithms in this form whenever possible.
+`hue_state`, `seal`, `ddp`, `mdns` and `mire`. Keep new algorithms in this form whenever possible.
 
 **Threads and ownership**:
-- `App` (`app.cpp`): main `core::Loop`, the 45457 server, and the glue between the modules (MagicLink,
+- `App` (`app.cpp`): main `core::Loop`, the 45457 server, the test pattern page on HTTP 8080 (`mire.cpp`, colour set
+  by `MIRE=`: the projector opens the box, so it follows from every remote, the phone app included), and the glue between the modules (MagicLink,
   Hue, microphone, IR, front LEDs, updater). Settings live in `DeviceConfig` (`model.h`), whose field
   names follow the keys of the original settings file. `settings_store` reads and writes that file,
   keeping unknown keys.

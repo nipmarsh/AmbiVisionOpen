@@ -258,6 +258,12 @@ test('WLED strip white balance: LED_WHITE= k{K}', () => {
   assert.equal(build.ledWhite(900), '4 LED_WHITE= k{2000}\n');
   assert.equal(build.ledWhite(20000), '4 LED_WHITE= k{8000}\n');
   assert.throws(() => build.ledWhite(NaN));
+  // test pattern served by the device
+  assert.equal(build.mire(10), '4 MIRE= {10}\n');
+  assert.equal(build.mire(30), '4 MIRE= {11}\n');
+  assert.throws(() => build.mire('x'));
+  assert.deepEqual(parsePayload('5 MIRE= {2} p{8080}\n').state.mire, { c: 2, port: 8080 });
+  assert.equal(parsePayload('5 LED_WHITE= k{3000}\n').state.mire, undefined);
   // tint: green (-50) .. magenta (+50), clamped, sent with the temperature; read back
   assert.equal(build.ledWhite(4000, 12.4), '4 LED_WHITE= k{4000} t{12}\n');
   assert.equal(build.ledWhite(4000, -80), '4 LED_WHITE= k{4000} t{-50}\n');

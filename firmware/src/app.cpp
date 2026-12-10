@@ -6,6 +6,7 @@
 #include "ir.h"
 #include "log.h"
 #include "magiclink.h"
+#include "mire.h"
 #include "wled.h"
 #include "seal.h"
 #include "core/json.h"
@@ -37,7 +38,7 @@ constexpr int TCP_IDLE_MS = 50, TCP_INCOMPLETE_MS = 2000;
 
 App::App(const std::string &settingsPath, core::Loop *loop)
     : loop_(loop), path_(settingsPath), engine_(new Engine(loop)), link_(new MagicLink), hue_(new Hue(loop)), wled_(new Wled(loop)), ir_(new IrReceiver(loop)),
-      updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop), linkSearchTimer_(loop)
+      updater_(new Updater(loop)), udp_(loop), tcp_(loop), saveTimer_(loop), ledTimer_(loop), irTimer_(loop), moodOffTimer_(loop), linkSearchTimer_(loop), mireHttp_(loop)
 {
     cfg_ = store::load(path_);
     const bool folded = fx::foldCaptureStyle(cfg_);
@@ -57,6 +58,7 @@ App::App(const std::string &settingsPath, core::Loop *loop)
     }
     udp_.onRead([this](const char *d, size_t n, const core::Addr &from) { readUdp(d, n, from); });
     tcp_.onAccept([this](core::TcpConn::Ptr s) { newTcp(std::move(s)); });
+    mireHttp_.onAccept([this](core::TcpConn::Ptr s) { newMireHttp(std::move(s)); });
     // photoReady / screenFound: run in the main thread (Engine posts them to the loop)
     engine_->onPhotoReady([this]() { onPhoto(); });
     engine_->onScreenFound([this](const ScreenResult &r) { onScreen(r); });
@@ -257,6 +259,8 @@ App::~App()
     loop_->cancel(photoTimeout_);
     loop_->cancel(irFlashTimer_);
     clients_.clear();
+    while (!mireConns_.empty()) dropMireConn(mireConns_.front().get());
+    mireHttp_.close();
     sys::setLed("green_led", false);
 }
 
@@ -267,6 +271,8 @@ bool App::start(uint16_t port)
         return false;
     }
     if (!tcp_.listen(port)) logw("TCP port %u unavailable", port);
+    mireListening_ = mireHttp_.listen(mire::PORT);
+    if (!mireListening_) logw("test pattern: HTTP port %u unavailable", unsigned(mire::PORT));
     applyConfig();
     engine_->start();
     link_->start();
@@ -504,6 +510,8 @@ rp::Runtime App::runtime() const
     rt.calibCode = calib.code;
     const Engine::JobText jt = engine_->jobText();
     rt.calibWaiting = jt.waiting;
+    rt.mirePort = mireListening_ ? mire::PORT : 0;
+    rt.mireColour = mireColour_;
     rt.calibAsk = jt.ask;
     rt.calibLog = jt.log;
     matterStatus(rt);
@@ -877,6 +885,42 @@ void App::newTcp(core::TcpConn::Ptr s)
     });
 }
 
+// Test pattern page (mire.h): one request per connection, answered then closed. A few connections at most (the
+// projector polls every 500 ms): beyond that the oldest one is dropped.
+void App::newMireHttp(core::TcpConn::Ptr s)
+{
+    if (mireConns_.size() >= 8) dropMireConn(mireConns_.front().get());
+    mireConns_.push_back(std::make_unique<MireConn>());
+    MireConn *c = mireConns_.back().get();
+    c->sock = s;
+    s->onData([this, c](const char *d, size_t n) {
+        if (!c->sock) return;
+        c->buf.append(d, n);
+        const std::string r = mire::respond(c->buf, mireColour_, mireSeq_);
+        if (r.empty()) return;
+        c->sock->onData(nullptr);
+        c->sock->write(r);
+        c->sock->closeAfterWrite();
+    });
+    s->onClosed([this, c](const std::string &) {
+        loop_->post([this, c, alive = std::weak_ptr<bool>(alive_)]() {
+            if (alive.lock()) dropMireConn(c);
+        });
+    });
+}
+
+void App::dropMireConn(MireConn *c)
+{
+    const auto it = std::find_if(mireConns_.begin(), mireConns_.end(), [c](const std::unique_ptr<MireConn> &p) { return p.get() == c; });
+    if (it == mireConns_.end()) return;
+    if (c->sock) {
+        c->sock->onData(nullptr);
+        c->sock->onClosed(nullptr);
+        c->sock->close();
+    }
+    mireConns_.erase(it);
+}
+
 // Client forcibly disconnected (or gone): no callback of its socket may reach its state any more
 void App::dropClient(TcpClient *c)
 {
@@ -1099,6 +1143,7 @@ void App::handle(const std::string &command, const Reply &reply)
         for (const std::string &k : ch.ignored) logi("setting ignored: %s", k.c_str());
         if (ch.updateCameraView) engine_->requestPhoto(); // photo taken in the background, returned by "9"
         if (ch.wledScan) wled_->scan();
+        if (ch.mire >= 0) { mireColour_ = ch.mire; ++mireSeq_; }
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
             else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens" || ch.calibName == "colours") engine_->startJob(ch.calibName);
