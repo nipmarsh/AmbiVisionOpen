@@ -474,31 +474,8 @@ for (const [k, label] of [['top', t('Top')], ['left', t('Left')], ['right', t('R
   $('#sides').append(sideSliders[k].el);
 }
 
-// WLED output (WLED_OUTPUT, firmware with it only): anti-flicker threshold of the last rounding
-const WLED_OUT_DEFAULTS = { hold: 0.8 };
-const sendWledOut = () => cmd('wledOutput', S.wledOutput);
-const wledHold = slider({
-  key: 'wled-hold', label: t('Anti-flicker threshold'), min: 0.3, max: 2, step: 0.05,
-  fmt: (v) => t('{n} level', { n: v.toLocaleString(undefined, { minimumFractionDigits: 2 }) }),
-  ends: [t('− follows the picture more finely'), t('steadier +')],
-  hint: t('A LED changes only when its colour moves by at least this much. Lower: finer, but dark scenes tremble with the camera noise. Higher: steadier, but slow fades go by small steps.'),
-  onChange: (v) => { S.wledOutput.hold = v; sendWledOut(); },
-});
-$('#wledOutControls').append(wledHold.el);
-$('#wledOutDefaults').addEventListener('click', async () => {
-  if (!S.wledOutput) return;
-  const r = await cmd('wledOutput', WLED_OUT_DEFAULTS);
-  if (!confirmed(r)) return;
-  Object.assign(S.wledOutput, WLED_OUT_DEFAULTS);
-  wledHold.set(WLED_OUT_DEFAULTS.hold, true);
-});
-function renderWledOut() {
-  $('#wledOutCard').hidden = !S.wledOutput || !S.wled?.enabled;
-  if (!S.wledOutput) return;
-  wledHold.set(S.wledOutput.hold);
-}
-
-// Output gamma of the strip (GAMMAS): one base value set here, plus the per-channel offsets of the wall colour
+// Output gamma of the strip (GAMMAS): a base value (1.50 chosen by eye, set on the box), plus the per-channel
+// offsets of the wall colour
 // (WALL_COLORS gammas are around 100 = linear: their difference to 100 is the wall's tint correction)
 const wallOffsets = (id) => (WALL_COLORS[id]?.gammas ?? [100, 100, 100]).map((g) => g - 100);
 const gammaBase = () => {
@@ -507,32 +484,11 @@ const gammaBase = () => {
   return Math.round((S.gammas.reduce((a, g, i) => a + g - o[i], 0) / 3) / 5) * 5;
 };
 const gammasFor = (base, wall) => wallOffsets(wall).map((o) => Math.max(10, Math.min(400, base + o)));
-const gammaSlider = slider({
-  key: 'gamma', label: t('Gamma'), min: 100, max: 250, step: 5, fmt: (v) => (v / 100).toLocaleString(undefined, { minimumFractionDigits: 2 }),
-  ends: [t('− brighter dark tones'), t('more contrast +')],
-  hint: t('How the strip turns values into light. 1.00 = linear; higher darkens the dark tones and deepens the colours. 1.50 suits most strips.'),
-  onChange: (v) => { S.gammas = gammasFor(v, S.wallColor); cmd('gammas', S.gammas); },
-});
-$('#gammaSliders').append(gammaSlider.el);
-const GAMMA_DEFAULT = 150; // chosen by eye on the box; the wall colour's correction stays on top
-$('#gammaDefaults').addEventListener('click', async () => {
-  if (!S.gammas) return;
-  const g = gammasFor(GAMMA_DEFAULT, S.wallColor);
-  const r = await cmd('gammas', g);
-  if (!confirmed(r)) return;
-  S.gammas = g;
-  gammaSlider.set(GAMMA_DEFAULT, true);
-});
-function renderGamma() {
-  $('#gammaCard').hidden = !S.gammas;
-  gammaSlider.set(gammaBase());
-}
-
 for (const w of WALL_COLORS) {
   $('#walls').append(h('button', {
     style: `background:${w.css}`, title: t(w.name), 'data-v': w.id,
     onclick: () => {
-      const base = gammaBase() ?? 100; // keep the gamma chosen above, change only the wall's correction
+      const base = gammaBase() ?? 100; // keep the strip's gamma, change only the wall's correction
       S.wallColor = w.id;
       S.gammas = gammasFor(base, w.id);
       touch('wall');
@@ -550,43 +506,6 @@ const whiteSlider = slider({
   onChange: (v) => { S.ledWhite = v; cmd('ledWhite', v); },
 });
 $('#whiteSliders').append(whiteSlider.el);
-// Smoothing along the strip (LED_SMOOTH, firmware with it only): widths in 1/10000 of the strip, shown in LEDs
-const SMOOTH_DEFAULTS = { light: 71, colour: 143 };
-const smoothLeds = (v) => {
-  if (!v) return t('No smoothing');
-  const c = S.ledsCount;
-  const n = c ? c.left + c.top + c.right + c.bottom : 0;
-  return n ? t('≈ {n} LEDs', { n: (Math.round(v * n / 1000) / 10).toLocaleString() }) : `${(v / 100).toLocaleString()} %`;
-};
-const sendSmooth = () => cmd('ledSmooth', S.ledSmooth);
-const smoothLight = slider({
-  key: 'smooth-l', label: t('Light smoothing'), min: 0, max: 300, step: 5, fmt: smoothLeds,
-  ends: [t('− sharper'), t('smoother +')],
-  onChange: (v) => { S.ledSmooth.light = v; sendSmooth(); },
-});
-const smoothColour = slider({
-  key: 'smooth-c', label: t('Colour smoothing'), min: 0, max: 500, step: 5, fmt: smoothLeds,
-  ends: [t('− more varied colours'), t('more even colours +')],
-  hint: t('Wider than the light: each LED keeps its brightness and takes the colour of its neighbourhood.'),
-  onChange: (v) => { S.ledSmooth.colour = v; sendSmooth(); },
-});
-$('#smoothSliders').append(smoothLight.el, smoothColour.el);
-$('#smoothDefaults').addEventListener('click', async () => {
-  if (!S.ledSmooth) return;
-  const r = await cmd('ledSmooth', SMOOTH_DEFAULTS);
-  if (!confirmed(r)) return;
-  Object.assign(S.ledSmooth, SMOOTH_DEFAULTS);
-  smoothLight.set(SMOOTH_DEFAULTS.light, true);
-  smoothColour.set(SMOOTH_DEFAULTS.colour, true);
-});
-function renderSmooth() {
-  const s = S.ledSmooth;
-  $('#smoothCard').hidden = !s;
-  if (!s) return;
-  smoothLight.set(s.light);
-  smoothColour.set(s.colour);
-}
-
 // "Show white": Ambience, manual colour white; "Stop" puts back the mode, ambience style and colour of before
 let whiteShow = null; // state saved while the strip shows white
 $('#showWhite').addEventListener('click', async () => {
@@ -607,9 +526,6 @@ $('#showWhite').addEventListener('click', async () => {
     Object.assign(S, { currentMode: w.mode, moodMode: w.moodMode, moodColor: w.color });
   }
   renderWhite();
-  renderSmooth();
-  renderGamma();
-  renderWledOut();
   renderHome();
 });
 function renderWhite() {
@@ -699,9 +615,6 @@ function renderCompare() {
 
 function renderLeds() {
   renderWhite();
-  renderSmooth();
-  renderGamma();
-  renderWledOut();
   renderCompare();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
   if (!isEditing('leds')) {
