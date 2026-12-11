@@ -90,7 +90,7 @@ From the [Releases](../../releases) page, download the image you chose (`…-sd.
 `…-emmc-installer.img.xz`) and its `.sha256` file. Release images contain **no Wi-Fi and no SSH
 key**: the box opens its setup access point on first boot (§4), and SSH is enabled from the remote.
 
-To use the web remote, also get the source code: `git clone https://github.com/<you>/ambivision-open.git`
+To use the web remote, also get the source code: `git clone https://github.com/nipmarsh/Ambivision.git`
 (or *Code → Download ZIP*).
 
 ### 2.2 Or build it yourself
@@ -106,8 +106,8 @@ that lives in the WSL file system (`~/…`, not `/mnt/c/…`). On Apple Silicon 
 `colima start --cpu 4 --memory 6`.
 
 ```bash
-git clone https://github.com/<you>/ambivision-open.git
-cd ambivision-open
+git clone https://github.com/nipmarsh/Ambivision.git
+cd Ambivision
 sh tools/build-toolchain.sh   # first time only: cross compiler + libraries (~30-60 min, ~/.ambi-toolchain)
 ```
 
