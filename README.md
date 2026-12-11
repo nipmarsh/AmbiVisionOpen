@@ -320,7 +320,8 @@ colour then follows the remote, from any remote (phone app included). [public/mi
 same pattern, changed by hand. Press **Detect the screen**: the box switches the LEDs off, finds the
 screen corners, then measures the lens distortion. Check the result on the photo: the outline must
 follow the screen edges. If needed, drag the 4 points onto the corners and press *Send the corners*.
-*Rotate 90°* fixes the orientation if the camera is mounted sideways.
+If the camera is mounted upside down or sideways, choose under *Top of the screen on the photo* the side of the
+photo where the top of the screen is (Top, Right, Bottom, Left): "Top" is then written along that edge.
 
 ### 2. Lens distortion (fisheye)
 
@@ -366,7 +367,7 @@ calibration runs.
   - *Philips Hue*: enable, **press the bridge button**, then place each light around the screen
     (a light not placed around the screen follows nothing);
   - *Device*: name, time, updates, SSH, factory reset;
-  - *Console & log*: everything exchanged with the box, and a raw command field.
+  - *Log*: everything exchanged with the box (→ sent, ← received).
 
 **Google Home, Alexa, Apple Home, Home Assistant**: an optional Matter bridge, run on an always-on machine of the
 network, shows the box as three devices (*Ambilight*, *Ambiance* with its colour, *Musique*) that the assistants
@@ -481,7 +482,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 |---|---|
 | The remote does not find the box | same network? Try `AMBI_IP=<IP>`; find the IP in your router's client list (host name `ambivision`) |
 | No `ambivisionpro` network | wait 90 s after boot; if a network is saved, it closes after 10 min: power-cycle the box |
-| Red front LED | something is missing (camera, MagicLink…): look at *Console & log*, or SSH + `sudo ambi-hwcheck.sh` |
+| Red front LED | something is missing (camera, MagicLink…): look at *Settings → Log*, or SSH + `sudo ambi-hwcheck.sh` |
 | LEDs stay off with WLED | *Settings → LED strip output* says whether WLED answers; WLED's *Receive UDP realtime* must be on; same Wi-Fi; *Search for WLED controllers* again if it is not listed |
 | LEDs stay off | Bluetooth link to the MagicLink (MagicLink powered? in range?); mode not *Off*; brightness above 0; standby after a still picture is normal |
 | Wrong colours on the whole strip | LED type (RGB / RGBW) and LED counts in the **LED** tab |
