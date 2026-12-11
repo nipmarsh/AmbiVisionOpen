@@ -164,6 +164,7 @@ function slider({ key, label, min, max, step = 1, fmt = (v) => v, onChange, onIn
   return {
     el,
     input,
+    key,
     set(v, force = false) {
       if (v == null || (!force && isEditing(key))) return;
       input.value = v;
@@ -1161,13 +1162,23 @@ const setPresetPick = segmented(presetBox, async (v) => {
   const p = PROFILE_PRESETS[v];
   if (!p) { setPresetPick(presetOf(prof())); return; } // "Custom" is a state, not a choice
   const before = { ...prof() };
-  Object.assign(prof(), { smoothing: p.smoothing / 30, mixingRatio: p.mixingRatio / 100 });
-  renderProfiles();
+  const next = { smoothing: p.smoothing / 30, mixingRatio: p.mixingRatio / 100 };
+  Object.assign(prof(), next);
+  // Forced, and marked as being edited: a slider moved less than 2.5 s earlier ignored set(), and a state read
+  // before the click (old values) would put the old position back
+  for (const [k, s] of Object.entries(profSliders)) { touch(s.key); s.set(next[k], true); }
+  renderPreset();
   const r = await sendProfile();
-  if (!confirmed(r)) { Object.assign(prof(), before); renderProfiles(); }
+  if (!confirmed(r)) {
+    Object.assign(prof(), before);
+    for (const [k, s] of Object.entries(profSliders)) s.set(before[k], true);
+    renderPreset();
+  }
 });
+// From the sliders as shown (a state read before a change would otherwise flip it back to Custom for a moment)
 function renderPreset() {
-  const v = presetOf(prof());
+  const [s, m] = [profSliders.smoothing, profSliders.mixingRatio].map((x) => +x.input.value);
+  const v = presetOf({ smoothing: s, mixingRatio: m });
   setPresetPick(v);
   presetHint.textContent = t(PRESET_HINTS[v]);
 }
