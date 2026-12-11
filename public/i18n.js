@@ -3,6 +3,16 @@
 // data-i18n are translated by applyI18n (key = their HTML content, whitespace collapsed); data-i18n-attr lists
 // attributes to translate (placeholder, title, aria-label).
 const FR = {
+  "Fast": "Rapide",
+  "Balanced": "Équilibré",
+  "Soft": "Doux",
+  "Single colour": "Couleur unique",
+  "Custom": "Personnalisé",
+  "The LEDs follow the picture almost instantly: lively, for games and sport.": "Les LED suivent l'image presque instantanément : vif, pour les jeux et le sport.",
+  "Quick enough to follow the action, calm enough not to flicker: for most films.": "Assez rapide pour suivre l'action, assez calme pour ne pas scintiller : pour la plupart des films.",
+  "Slow glides from one colour to the next: calm, but late on hard cuts.": "Glissements lents d'une couleur à l'autre : calme, mais en retard sur les coupures nettes.",
+  "The whole strip takes the average colour of the screen: the most soothing.": "Toute la bande prend la couleur moyenne de l'écran : le plus apaisant.",
+  "Your own values: choose a preset to start again from it.": "Tes propres valeurs : choisis un préréglage pour repartir de lui.",
   "What you see is the light of the strip on the wall: the LEDs' own white, tinted by the colour of the wall. A cream wall warms it, a green, blue or pink wall tints it. These two settings make it white again.": "Ce que tu vois, c'est la lumière de la bande sur le mur : le blanc des LED, teinté par la couleur du mur. Un mur crème le réchauffe, un mur vert, bleu ou rose le colore. Ces deux réglages le rendent blanc à nouveau.",
   "Press <b>Show white on the strip</b> (the room dim, the projector off or on a dark picture).": "Appuie sur <b>Afficher du blanc sur la bande</b> (pièce sombre, projecteur éteint ou sur une image sombre).",
   "Look at the light on the <b>wall</b>, not at the LEDs, next to something white (the screen, a sheet of paper).": "Regarde la lumière sur le <b>mur</b>, pas les LED, à côté de quelque chose de blanc (l'écran, une feuille de papier).",

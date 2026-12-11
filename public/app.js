@@ -1125,15 +1125,52 @@ const profSliders = {
     fmt: (v) => (v === 0 ? t('none') : pct(v)),
     ends: [t('− reacts right away'), t('slow and soft transitions +')],
     hint: t('The LEDs catch up with the colour of the picture gradually. 0: they follow instantly (lively, may flicker); high: they glide from one colour to the next (calm, but late on hard cuts).'),
-    onChange: (v) => { prof().smoothing = v; sendProfile(); },
+    onChange: (v) => { prof().smoothing = v; renderPreset(); sendProfile(); },
   }),
   mixingRatio: slider({
     key: 'p-mix', label: t('Mix with the average screen colour'), min: 0, max: 1, step: 0.01, fmt: pct,
     ends: [t('− each LED follows its edge'), t('all the same colour +')],
     hint: t('Each LED takes the colour of its zone, mixed with the average colour of the whole screen. 0 %: contrasted, each side different; 100 %: the whole strip a single colour, more soothing.'),
-    onChange: (v) => { prof().mixingRatio = v; sendProfile(); },
+    onChange: (v) => { prof().mixingRatio = v; renderPreset(); sendProfile(); },
   }),
 };
+// Presets: shortcuts that set the two sliders above (the device has a single profile, the former capture styles
+// folded into it). Absolute values around the firmware's defaults (smoothing 15/30, mixing 30 %): Fast divides the
+// smoothing by 3, Soft doubles it, Single colour mixes everything, as the original styles did. Values matching none
+// of them show "Custom".
+const PROFILE_PRESETS = {
+  fast: { smoothing: 5, mixingRatio: 30 },
+  balanced: { smoothing: 15, mixingRatio: 30 },
+  soft: { smoothing: 30, mixingRatio: 30 },
+  single: { smoothing: 15, mixingRatio: 100 },
+};
+const presetOf = (p) => Object.keys(PROFILE_PRESETS).find((k) => Math.round(p.smoothing * 30) === PROFILE_PRESETS[k].smoothing
+  && Math.round(p.mixingRatio * 100) === PROFILE_PRESETS[k].mixingRatio) || 'custom';
+const presetBox = h('div', { class: 'segmented small' },
+  ...[['fast', t('Fast')], ['balanced', t('Balanced')], ['soft', t('Soft')], ['single', t('Single colour')], ['custom', t('Custom')]]
+    .map(([v, label]) => h('button', { 'data-v': v, type: 'button' }, label)));
+const PRESET_HINTS = {
+  fast: 'The LEDs follow the picture almost instantly: lively, for games and sport.',
+  balanced: 'Quick enough to follow the action, calm enough not to flicker: for most films.',
+  soft: 'Slow glides from one colour to the next: calm, but late on hard cuts.',
+  single: 'The whole strip takes the average colour of the screen: the most soothing.',
+  custom: 'Your own values: choose a preset to start again from it.',
+};
+const presetHint = h('p', { class: 'hint' });
+const setPresetPick = segmented(presetBox, async (v) => {
+  const p = PROFILE_PRESETS[v];
+  if (!p) { setPresetPick(presetOf(prof())); return; } // "Custom" is a state, not a choice
+  const before = { ...prof() };
+  Object.assign(prof(), { smoothing: p.smoothing / 30, mixingRatio: p.mixingRatio / 100 });
+  renderProfiles();
+  const r = await sendProfile();
+  if (!confirmed(r)) { Object.assign(prof(), before); renderProfiles(); }
+});
+function renderPreset() {
+  const v = presetOf(prof());
+  setPresetPick(v);
+  presetHint.textContent = t(PRESET_HINTS[v]);
+}
 const darkFloor = slider({
   key: 'darkFloor', label: t('Residual white in the dark'), min: 0, max: 40, fmt: (v) => (v === 0 ? t('off') : v <= 10 ? t('very faint') : v <= 20 ? t('faint') : v <= 30 ? t('medium') : t('strong')),
   ends: [t('− fade to black'), t('more white +')],
@@ -1142,6 +1179,7 @@ const darkFloor = slider({
 });
 $('#profileCard').append(
   h('p', { class: 'explain' }, t('How the LEDs follow the picture in Screen mode.')),
+  presetBox, presetHint,
   ...Object.values(profSliders).map((s) => s.el),
   h('div', { class: 'row-title mt' }, h('span', {}, t('Dark scenes'))),
   darkFloor.el,
@@ -1150,6 +1188,7 @@ function renderProfiles(force = false) {
   if (force) editing.clear();
   if (typeof S.darkFloor === 'number') darkFloor.set(S.darkFloor);
   for (const [k, s] of Object.entries(profSliders)) s.set(prof()[k]);
+  renderPreset();
 }
 
 // ------------------------------------------------------------------------------------------------

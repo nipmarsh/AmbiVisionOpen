@@ -352,9 +352,9 @@ calibration runs.
   or a fixed colour, **Music** = reacts to sound) and the style of Ambience and Music.
 - **Profile**: how the LEDs follow the picture, three settings only: smoothing, mix with the average screen
   colour (taken from the centre of the screen, where the LEDs' own light does not reach) and *Residual white in
-  the dark*, a faint white added to the LEDs in dark scenes (0 = fade to black). The original app's capture
-  styles (Smart, Soft, Fast, Average, User) were presets of these settings: the box folds the one it was on into
-  them once.
+  the dark*, a faint white added to the LEDs in dark scenes (0 = fade to black). Presets (*Fast*, *Balanced*,
+  *Soft*, *Single colour*) set the first two in one tap; values that match none show *Custom*. The original app's
+  capture styles were such presets: the box folds the one it was on into the settings once.
 - **Settings**:
   - *Connection*: find the box, reload its settings, manual IP, language, box Wi-Fi;
   - *LED strip output*: **MagicLink** (original controller, Bluetooth) or **WLED** (see section 8), and live
