@@ -229,7 +229,8 @@ bridge server: open it, it finds the box on its own. While it runs, a phone on t
 use the remote: *File → Phone address…* shows the address to open.
 
 The apps are not signed with a paid developer certificate, so the first launch is blocked once:
-macOS: right-click the app → *Open* → *Open*; Windows: *More info* → *Run anyway*.
+macOS: open the app once (macOS says it cannot verify it, press *Done*), then *System Settings → Privacy &
+Security*, *Open Anyway* at the bottom, and confirm; Windows: *More info* → *Run anyway*.
 
 To build them yourself: `cd desktop && npm install && npm run dist` (installers in `desktop/dist/`;
 each system builds its own: macOS for `.dmg`, Windows for `.exe`). The GitHub workflow
