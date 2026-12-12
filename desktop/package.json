@@ -58,7 +58,10 @@
       ],
       "category": "public.app-category.utilities",
       "identity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "AmbiVision Pro finds and controls your AmbiVision box on the local network."
+      }
     },
     "win": {
       "target": [

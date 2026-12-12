@@ -492,6 +492,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | LEDs switch on with the projector off | *Automatic on and off*: choose *Not very sensitive*; the gauge shows whether the motion bar crosses the line |
 | LEDs go to standby during a calm scene | choose *Very sensitive* or lengthen the delay |
 | Dark scenes: LEDs too dark or too bright | *Profile → Residual white in the dark* |
+| The Mac app does not find the box | *System Settings → Privacy & Security → Local Network*: turn *AmbiVision Pro* on (its log shows `EHOSTUNREACH`) |
 | The phone app does not find the box | phone on the same Wi-Fi as the box; iOS: *Settings → AmbiVision → Local network* must be on |
 | Box unreachable after a change | power-cycle; remove the card to get the original system back |
 
