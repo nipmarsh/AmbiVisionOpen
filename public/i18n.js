@@ -3,6 +3,19 @@
 // data-i18n are translated by applyI18n (key = their HTML content, whitespace collapsed); data-i18n-attr lists
 // attributes to translate (placeholder, title, aria-label).
 const FR = {
+  "Search again": "Chercher à nouveau",
+  "Enter its address": "Saisir son adresse",
+  "The local network is blocked for this app": "Le réseau local est bloqué pour cette app",
+  "The system does not let the app talk to devices on your network, so it cannot find the AmbiVision.": "Le système empêche l'app de parler aux appareils de ton réseau : elle ne peut pas trouver l'AmbiVision.",
+  "On a Mac: System Settings → Privacy & Security → Local Network, turn AmbiVision Pro on.": "Sur Mac : Réglages Système → Confidentialité et sécurité → Réseau local, active AmbiVision Pro.",
+  "The box is found a few seconds later, no restart needed.": "Le boîtier est trouvé quelques secondes après, sans redémarrer.",
+  "Connecting to AmbiVision ({ip})…": "Connexion à l'AmbiVision ({ip})…",
+  "Looking for your AmbiVision on the network…": "Recherche de ton AmbiVision sur le réseau…",
+  "AmbiVision ({ip}) is not answering": "L'AmbiVision ({ip}) ne répond pas",
+  "No AmbiVision found yet": "Aucun AmbiVision trouvé pour l'instant",
+  "Is the box plugged in? Its front LED is green when it is ready.": "Le boîtier est-il branché ? Sa LED en façade est verte quand il est prêt.",
+  "Is this device on the same Wi-Fi as the box? A guest network blocks it.": "Cet appareil est-il sur le même Wi-Fi que le boîtier ? Un réseau invité le bloque.",
+  "A new or reset box is not on your Wi-Fi yet: join the \"ambivisionpro\" Wi-Fi, then set it up in Settings.": "Un boîtier neuf ou réinitialisé n'est pas encore sur ton Wi-Fi : rejoins le Wi-Fi « ambivisionpro », puis configure-le dans Réglages.",
   "Fast": "Rapide",
   "Balanced": "Équilibré",
   "Soft": "Doux",

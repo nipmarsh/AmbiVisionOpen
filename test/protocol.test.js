@@ -208,6 +208,21 @@ test('NetClient: a device that moves to another address is listed once', async (
   assert.deepEqual([...c.devices.keys()].sort(), ['192.168.1.2', '192.168.1.7']);
 });
 
+test('NetClient: a refused broadcast means the system blocks the local network, until a datagram arrives', async () => {
+  const { NetClient } = await import('../public/net-client.js');
+  class C extends NetClient { udpSend() {} interfaces() { return []; } }
+  const c = new C({ ip: '192.168.1.2' });
+  const err = Object.assign(new Error('send EHOSTUNREACH'), { code: 'EHOSTUNREACH' });
+  c.noteSendError('192.168.1.2', err); // a single device not answering ARP (box off): not a block
+  assert.equal(c.snapshot().blocked, false);
+  c.noteSendError('192.168.1.255', Object.assign(new Error('x'), { code: 'ENETDOWN' })); // other errors: no
+  assert.equal(c.snapshot().blocked, false);
+  c.noteSendError('255.255.255.255', err);
+  assert.equal(c.snapshot().blocked, true);
+  c.onMessage('AmbiVision(eec995_V.36L)', '192.168.1.2', 'udp');
+  assert.equal(c.snapshot().blocked, false);
+});
+
 test('BUILD line of the "5" answer', () => {
   assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n BUILD= {102}\n').state.build, 102);
   assert.equal(parsePayload('4 VERSION= {eec995_V.36L}\n').state.build, undefined);

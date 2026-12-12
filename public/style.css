@@ -361,3 +361,10 @@ body.off .power svg { stroke: var(--muted); }
 .matter-qr svg { border-radius: 8px; max-width: 70vw; height: auto; }
 .matter-how { margin: 8px 0 0; padding-left: 18px; font-size: 13px; opacity: .85; }
 .matter-how li { margin: 4px 0; }
+
+/* No device yet: the home screen shows only the connection card */
+body.no-device #view-home > :not(#connectCard) { display: none; }
+.connect-card h3 { margin: 0 0 8px; font-size: 17px; }
+.connect-card ul { margin: 8px 0 12px; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.connect-card li { margin: 4px 0; }
+.connect-card.warn h3 { color: #e0a030; }

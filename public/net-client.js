@@ -12,6 +12,7 @@ import { canSeal, sealWifi } from './seal.js';
 const PING_INTERVAL_MS = 5000;
 const OFFLINE_AFTER_MS = 16000;
 const STALE_AFTER_MS = 120000;
+const BLOCK_MEMORY = 3 * PING_INTERVAL_MS; // a block is reported until 3 ping rounds pass without a refused broadcast
 
 export const ipToInt = (s) => s.split('.').reduce((a, o) => ((a << 8) | (Number(o) & 255)) >>> 0, 0) >>> 0;
 export const intToIp = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
@@ -66,6 +67,7 @@ export class NetClient extends Emitter {
     this.devices = new Map(); // ip -> { ip, name, lastSeen }
     this.sealKeys = new Map(); // ip -> WIFI_SEAL key of the device (sealed Wi-Fi credentials)
     this.ip = opts.ip || null;
+    this.blockedAt = 0;      // last refused broadcast (see noteSendError)
     this.state = {};
     this.stateVersion = 0;
     this.acks = 0;           // "Ok" answers received from the selected device (one per command handled)
@@ -97,7 +99,21 @@ export class NetClient extends Emitter {
       state: this.state,
       stateVersion: this.stateVersion,
       imageVersion: this.imageVersion,
+      // The system refuses our datagrams (macOS "Local Network" permission not granted)
+      blocked: this.blockedAt > 0 && Date.now() - this.blockedAt < BLOCK_MEMORY,
     };
+  }
+
+  /**
+   * A failed send. A refused BROADCAST says the system blocks the local network (macOS 15 and later, until
+   * the user allows the app): a broadcast needs no answer from any device, unlike a unicast to a box that is
+   * off (EHOSTUNREACH too, once ARP gives up).
+   */
+  noteSendError(host, err) {
+    if (/(^|\.)255$/.test(host) && /EHOSTUNREACH|EPERM|EACCES/.test(err?.code || err?.message || '')) {
+      if (!this.blockedAt) this.log('error', 'The system blocks the local network: no datagram can leave');
+      this.blockedAt = Date.now();
+    }
   }
 
   /** Call once the socket is open. */
@@ -329,6 +345,7 @@ export class NetClient extends Emitter {
 
   /** A datagram or TCP chunk received from `from` (latin-1 string). */
   onMessage(raw, from, via) {
+    this.blockedAt = 0;
     const text = from === this.ip ? this.extractImage(raw) : raw;
     if (!text.trim()) { this.lastSeen = Date.now(); return; }
     const parsed = parsePayload(text);

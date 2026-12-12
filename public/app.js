@@ -1876,7 +1876,50 @@ function applyStatus(s) {
   $('#statusText').textContent = s.online ? (S.deviceName || t('Connected')) : (s.ip ? t('Offline') : t('Searching…'));
   renderAll();
 }
+// --- Connection card: until a device answers, the home screen says what is going on -----------------
+// Searching (spinner) for the first seconds, then what to check; the system blocking the local network
+// (macOS asks once per app) is said as such, since nothing else would explain it.
+const SEARCH_GRACE_MS = 10000;
+let offlineSince = 0;
+function renderConnect(s) {
+  const card = $('#connectCard');
+  const show = !s.online;
+  document.body.classList.toggle('no-device', show);
+  card.hidden = !show;
+  if (!show) { offlineSince = 0; return; }
+  offlineSince ||= Date.now();
+  const searchAgain = h('button', { class: 'btn primary', onclick: async (e) => {
+    e.target.disabled = true;
+    offlineSince = Date.now();
+    renderConnect(status);
+    try { await api('/api/discover', {}); } catch (err) { toast(err.message); }
+    e.target.disabled = false;
+  } }, t('Search again'));
+  const byAddress = h('button', { class: 'btn', onclick: () => { go('settings'); $('#manualIp').focus(); } }, t('Enter its address'));
+  card.classList.toggle('warn', !!s.blocked);
+  if (s.blocked) {
+    card.replaceChildren(
+      h('h3', {}, t('The local network is blocked for this app')),
+      h('p', { class: 'explain' }, t('The system does not let the app talk to devices on your network, so it cannot find the AmbiVision.')),
+      h('ul', {},
+        h('li', {}, t('On a Mac: System Settings → Privacy & Security → Local Network, turn AmbiVision Pro on.')),
+        h('li', {}, t('The box is found a few seconds later, no restart needed.'))),
+      h('div', { class: 'btns' }, searchAgain));
+  } else if (Date.now() - offlineSince < SEARCH_GRACE_MS) {
+    card.replaceChildren(h('h3', { class: 'spin' }, s.ip ? t('Connecting to AmbiVision ({ip})…', { ip: s.ip }) : t('Looking for your AmbiVision on the network…')));
+  } else {
+    card.replaceChildren(
+      h('h3', {}, s.ip ? t('AmbiVision ({ip}) is not answering', { ip: s.ip }) : t('No AmbiVision found yet')),
+      h('ul', {},
+        h('li', {}, t('Is the box plugged in? Its front LED is green when it is ready.')),
+        h('li', {}, t('Is this device on the same Wi-Fi as the box? A guest network blocks it.')),
+        h('li', {}, t('A new or reset box is not on your Wi-Fi yet: join the "ambivisionpro" Wi-Fi, then set it up in Settings.'))),
+      h('div', { class: 'btns' }, searchAgain, byAddress));
+  }
+}
+
 function renderAll() {
+  renderConnect(status);
   renderHome();
   renderLeds();
   renderCapture();

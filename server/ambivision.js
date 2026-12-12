@@ -49,7 +49,7 @@ export class AmbiVisionClient extends NetClient {
   udpSend(text, host) {
     const buf = Buffer.from(text, 'latin1');
     this.udp.send(buf, 0, buf.length, this.port, host, (err) => {
-      if (err) this.log('error', `Cannot send to ${host}: ${err.message}`);
+      if (err) { this.log('error', `Cannot send to ${host}: ${err.message}`); this.noteSendError(host, err); }
     });
   }
 
