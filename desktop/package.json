@@ -85,6 +85,26 @@
       ],
       "category": "Utility",
       "maintainer": "AmbiVision Open"
+    },
+    "dmg": {
+      "window": {
+        "width": 540,
+        "height": 400
+      },
+      "iconSize": 80,
+      "contents": [
+        {
+          "x": 130,
+          "y": 130,
+          "type": "file"
+        },
+        {
+          "x": 410,
+          "y": 130,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     }
   },
   "allowScripts": {
