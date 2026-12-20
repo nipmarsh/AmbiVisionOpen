@@ -86,7 +86,7 @@ Keys added by the open firmware, absent from the original:
 
 | Line | Direction | Role |
 |---|---|---|
-| `AmbiVision4CALIBRATE={camera\|exposure\|screen\|lens\|continue\|cancel\|undo\|hold\|release}` | remote → box | start a calibration step, continue after a prompt, cancel, restore the previous snapshot (`undo`); `hold`/`release` keep the box awake during a remote-driven step (expires after 3 min) |
+| `AmbiVision4CALIBRATE={camera\|colours\|exposure\|screen\|lens\|continue\|cancel\|undo\|hold\|release}` | remote → box | start a calibration step, continue after a prompt, cancel, restore the previous snapshot (`undo`); `hold`/`release` keep the box awake during a remote-driven step (expires after 3 min) |
 | ` CALIBRATION= a{0\|1} s{step} {%} c{code} w{0\|1}\n` | box → remote | state: `a{1}` running, `a{0}` just finished (final code); `w{1}` waiting for the user. Codes: 0 ok, 1 screen saturated, 2 gains without effect, 3 partial neutrality, 4 failure / no convergence, 5 cancelled, 6 corners not set |
 | ` CALIBRATION_ASK= {text}\n`, ` CALIBRATION_LOG= {l1\|l2…}\n` | box → remote | prompt shown while waiting; last 30 log lines |
 | ` CALIB_DONE= {0..255}\n` | both | completed steps (bits: 1 exposure, 2 camera), stored by the box so every client sees the same state |
@@ -98,7 +98,8 @@ Keys added by the open firmware, absent from the original:
 | ` DARK_FLOOR= {0..40}\n` | both | residual white in dark scenes (` DARK_BOOST=`, removed: accepted and ignored) |
 | ` DEVICE_TIME= {epoch} {tz} {ntp}\n` | box → remote | box clock, time zone, NTP-synced flag |
 
-See `firmware/README.md` for the maintenance keys (SSH, updates, MagicLink, WLED output, debug log).
+See `firmware/README.md` for the maintenance keys (SSH, updates, MagicLink, WLED output, debug log) and
+for the test pattern (`MIRE=`, and `MIRE_WANT=`, `CAST_SCAN=`, `CAST_DEVICE=`, `CAST=` to show it on a Cast device).
 
 ## Replies from the box
 

@@ -7,6 +7,8 @@
 //   AMBI_IP=192.168.1.50 device IP (otherwise: last IP used, otherwise automatic discovery)
 //   AMBI_TRANSPORT=udp   udp (default) or tcp
 //   AMBI_EXTRA=127.0.0.1 extra discovery targets (comma-separated)
+//   AMBI_ON_BOX=1        this machine IS the box (os/, ambi-web.service): always 127.0.0.1, no search
+//   AMBI_HOSTS=a.b.com   public names to accept (reverse proxy); local names and addresses always are (guard.js)
 //   AMBI_DATA=folder     where config.json is kept (default: data/ next to the server)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,7 +17,12 @@ import { fileURLToPath } from 'node:url';
 import dgram from 'node:dgram';
 import os from 'node:os';
 import { AmbiVisionClient } from './ambivision.js';
+import { refusal } from './guard.js';
+import { followPattern, patternPng } from './pattern.js';
 import { build } from '../public/protocol.js';
+
+// One-file build for the box (tools/build-web.mjs): the files of public/ are inside, { name: Buffer }
+const ASSETS = globalThis.AMBI_ASSETS || null;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -32,9 +39,12 @@ function saveConfig(patch) {
 }
 
 const cfg = loadConfig();
+const ON_BOX = process.env.AMBI_ON_BOX === '1';
+const HOSTS = (process.env.AMBI_HOSTS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 const client = new AmbiVisionClient({
-  ip: process.env.AMBI_IP || cfg.ip || null,
-  transport: process.env.AMBI_TRANSPORT || cfg.transport || 'udp',
+  ip: ON_BOX ? '127.0.0.1' : process.env.AMBI_IP || cfg.ip || null,
+  fixed: ON_BOX,
+  transport: ON_BOX ? 'udp' : process.env.AMBI_TRANSPORT || cfg.transport || 'udp',
   extraTargets: (process.env.AMBI_EXTRA || '').split(',').map((s) => s.trim()).filter(Boolean),
 });
 
@@ -144,7 +154,7 @@ const api = {
   'GET /api/log': () => logRing,
   'POST /api/discover': async () => ({ devices: await client.discover() }),
   'POST /api/select': ({ ip, transport }) => {
-    if (transport) { client.transport = transport === 'tcp' ? 'tcp' : 'udp'; saveConfig({ transport: client.transport }); }
+    if (transport && !ON_BOX) { client.transport = transport === 'tcp' ? 'tcp' : 'udp'; saveConfig({ transport: client.transport }); }
     client.select(String(ip));
     return client.snapshot();
   },
@@ -180,6 +190,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const key = `${req.method} ${url.pathname}`;
 
+  const why = refusal({ method: req.method, host: req.headers.host, origin: req.headers.origin }, HOSTS);
+  if (why) return sendJson(res, 403, { error: why });
+
   if (key === 'GET /api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write(`event: status\ndata: ${JSON.stringify(client.snapshot())}\n\n`);
@@ -195,10 +208,13 @@ const server = http.createServer(async (req, res) => {
       const meta = files['latest.json'] ? JSON.parse(files['latest.json'].toString('utf8')) : null;
       if (!meta || !meta.file || !files[meta.file] || !files[`${meta.file}.sig`]) throw new Error('Invalid update file (latest.json, binary and signature expected)');
       if (!/^[\w.-]+$/.test(meta.file)) throw new Error('Invalid binary name');
-      // optional Matter bridge of the same build (integrations/matter), downloaded by the device after the binary
-      const extra = meta.matter ? [meta.matter.file, `${meta.matter.file}.sig`] : [];
+      // optional Matter bridge (integrations/matter) and web remote of the same build, downloaded after the binary
+      const extra = [meta.matter, meta.web].filter(Boolean).flatMap((x) => [x.file, `${x.file}.sig`]);
       if (meta.matter && (!/^ambi-matter_\d+\.mjs$/.test(meta.matter.file) || !files[meta.matter.file] || !files[`${meta.matter.file}.sig`])) {
         throw new Error('Invalid update file (Matter bridge missing)');
+      }
+      if (meta.web && (!/^ambi-web_\d+\.mjs$/.test(meta.web.file) || !files[meta.web.file] || !files[`${meta.web.file}.sig`])) {
+        throw new Error('Invalid update file (web remote missing)');
       }
       if (!client.ip) throw new Error('Device not found');
       fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
@@ -254,6 +270,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Test pattern fetched by the Cast device (pattern.js)
+  const mirePng = req.method === 'GET' && /^\/mire\/(\d{1,2})\.png$/.exec(url.pathname);
+  if (mirePng) {
+    const png = patternPng(Number(mirePng[1]));
+    if (!png) return sendJson(res, 404, { error: 'Not found' });
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+    res.end(png);
+    return;
+  }
+
   if (api[key]) {
     try {
       const body = req.method === 'POST' ? await readBody(req) : {};
@@ -268,7 +294,10 @@ const server = http.createServer(async (req, res) => {
   let file = path.normalize(path.join(PUBLIC, decodeURIComponent(url.pathname)));
   if (!file.startsWith(PUBLIC)) return sendJson(res, 403, { error: 'Forbidden' });
   if (url.pathname === '/' || !path.extname(file)) file = path.join(PUBLIC, 'index.html');
-  fs.readFile(file, (err, buf) => {
+  const read = ASSETS
+    ? (f, cb) => { const b = ASSETS[path.relative(PUBLIC, f)]; cb(b ? null : new Error('Not found'), b); }
+    : fs.readFile;
+  read(file, (err, buf) => {
     if (err) return sendJson(res, 404, { error: 'Not found' });
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(buf);
@@ -293,7 +322,23 @@ server.on('error', (e) => {
   }
   throw e;
 });
+let pattern = null; // on the box: test pattern on a Cast device, as asked by the firmware
+async function bye() {
+  // closes what is on the Cast device, without holding the exit for a device that does not answer
+  await Promise.race([pattern?.stop(), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+  process.exit(0);
+}
 server.listen(PORT, HOST, () => {
+  if (ON_BOX) {
+    pattern = followPattern({
+      state: process.env.AMBI_MIRE_STATE || 'http://127.0.0.1:8080/mire/state',
+      port: PORT,
+      file: path.join(DATA, 'cast.json'),
+      device: loadConfig().cast || null,
+      save: (cast) => saveConfig({ cast }),
+      log: (m) => client.log('info', m),
+    });
+  }
   if (standalone) {
     fs.mkdirSync(DATA, { recursive: true });
     fs.writeFileSync(PID_FILE, `${process.pid}\n`);
@@ -303,4 +348,17 @@ server.listen(PORT, HOST, () => {
   console.log('From the phone: http://<this-machine-IP>:' + PORT + '\n');
 });
 
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { client.stop(); server.close(); process.exit(0); });
+// On the box (runtime/ambi-web_<build>.mjs): when a firmware update brings a newer one, stop; systemd starts the
+// newest (ambi-web-start.sh). Not while an update is followed: it may come from here, and its result must show.
+const SELF = fileURLToPath(import.meta.url);
+const BUILD = Number(/^ambi-web_(\d+)\.mjs$/.exec(path.basename(SELF))?.[1]) || 0;
+if (BUILD) {
+  setInterval(() => {
+    if (client.update) return;
+    let newest = BUILD;
+    try { for (const f of fs.readdirSync(path.dirname(SELF))) newest = Math.max(newest, Number(/^ambi-web_(\d+)\.mjs$/.exec(f)?.[1]) || 0); } catch { /* */ }
+    if (newest > BUILD) { console.log(`Web remote build ${newest} installed: restarting on it`); bye(); }
+  }, Number(process.env.AMBI_NEWER_MS) || 30000);
+}
+
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { client.stop(); server.close(); bye(); });

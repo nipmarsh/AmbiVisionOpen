@@ -6,6 +6,9 @@
 // plus <UPDATE_URL>/<file> and <UPDATE_URL>/<file>.sig (RSA-SHA256 signature of the binary).
 // Optional "matter": {"file": "ambi-matter_<build>.mjs", "sha256": "<hex>"}: the Matter bridge of the same build
 // (integrations/matter), signed the same way and installed next to the binary (its service runs the newest).
+// Optional "web": {"file": "ambi-web_<build>.mjs", "sha256": "<hex>"}: the remote served by the box (tools/build-web.sh),
+// same rules, except that a file the source does not have (404) is skipped: desktop apps up to 1.1.2 pass on the
+// latest.json of a .ambi file but not this file.
 // The signature is checked with runtime/update_pub.pem (openssl): without a key, nothing is installed.
 //
 // Rollback (pure logic: rp::BootState, tested): runtime/.boot_<n> keeps the number of consecutive failed
@@ -19,10 +22,11 @@
 #include "core/loop.h"
 #include <functional>
 #include <string>
+#include <vector>
 
 class Updater {
 public:
-    static constexpr int BUILD = 151;                // number of this build (ambivision_<BUILD>)
+    static constexpr int BUILD = 153;                // number of this build (ambivision_<BUILD>)
     explicit Updater(core::Loop *loop = nullptr);
     ~Updater();
     Updater(const Updater &) = delete;
@@ -39,10 +43,20 @@ public:
     void onRestartRequested(std::function<void()> f) { restartRequested_ = std::move(f); }
 
 private:
-    void install(const std::string &tmp, const std::string &file, int build, const std::string &mtmp, const std::string &mfile);
-    void download(const std::string &file, const std::string &sha, int build, const std::string &mfile, const std::string &msha);
-    void fetchSigned(const std::string &file, const std::string &sha, size_t maxBytes, int build, const std::string &alsoRemove,
-                     std::function<void(const std::string &)> done);
+    struct Extra {                                // JavaScript file that goes with the binary
+        std::string prefix, file, sha, label;     // "ambi-matter_", "ambi-matter_<n>.mjs", hex, for the messages
+        bool optional = false;                    // skipped when the source does not have it (404)
+    };
+    struct Staged {                               // downloaded and verified, not installed yet
+        std::string tmp;
+        std::string file;
+        std::string prefix;                       // empty for the binary
+    };
+    void install(const std::vector<Staged> &staged, int build);
+    void download(const std::string &file, const std::string &sha, int build, const std::vector<Extra> &extras);
+    void fetchExtras(const std::vector<Extra> &extras, size_t i, int build, const std::vector<Staged> &staged);
+    void fetchSigned(const std::string &file, const std::string &sha, size_t maxBytes, int build, const std::vector<Staged> &staged,
+                     std::function<void(const std::string &)> done, std::function<void()> missing = {});
     void fail(const std::string &why);
     core::Loop *loop_;
     core::http::Handle req_;                      // request in progress (abandoned on destruction)

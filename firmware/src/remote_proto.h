@@ -103,6 +103,10 @@ struct Changes {
     bool calibrate = false;                 // CALIBRATE= received (outside any(): nothing to save)
     std::string calibName;                  // camera | cancel | undo | exposure | screen | lens | continue | hold | release
     int mire = -1;                          // MIRE= {index}: colour of the test pattern the device serves (outside any())
+    int mireWant = -1;                      // MIRE_WANT= {1|0|2}: show the pattern on the Cast device, close it, keep it if still shown
+    bool castScan = false;                  // CAST_SCAN={}: look for Cast devices
+    bool castDeviceSet = false;             // CAST_DEVICE= {id}: device that shows the pattern ("": none)
+    std::string castDevice;                 // letters, digits and '-', 64 at most
     std::vector<std::string> ignored;      // unknown keys (logged)
     bool any() const;
 };
@@ -193,8 +197,18 @@ struct Runtime {
     // a{active} g{gain}", metric / floor / threshold ×100; only once the detector has run
     bool motionValid = false, motionActive = false;
     int motionM100 = 0, motionFloor100 = 0, motionThr100 = 0, motionGain = 0;
-    // Test pattern served by the device (mire.h): "MIRE= {colour} p{HTTP port}" when it listens (port > 0)
+    // Test pattern served by the device (mire.h): "MIRE= {colour} p{HTTP port} a{number of the last
+    // change}" when it listens (port > 0)
     int mirePort = 0, mireColour = 0;
+    unsigned mireSeq = 0;
+    // Pattern cast by the web remote of the box (server/pattern.js, its cast.json): "CAST= d{id} n{name} s{state}
+    // q{change shown} e{reason}" and "CAST_FOUND= s{searching} d{id|name|model}..."; absent when it does not run.
+    // state: idle | starting | shown | failed | taken (the device went to something else)
+    struct CastFound { std::string id, name, model; };
+    bool castRunning = false, castScanning = false;
+    std::string castId, castName, castState, castError;
+    unsigned castShown = 0;
+    std::vector<CastFound> castFound;
     // Calibration in progress: "CALIBRATION= a{1} s{step} {progress %} c{code}"
     bool calibActive = false;
     bool calibDone = false; // calibration finished: still emit CALIBRATION= (a{0}) for the result

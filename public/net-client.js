@@ -58,6 +58,7 @@ export class NetClient extends Emitter {
    * @param {'udp'|'tcp'} [opts.transport]
    * @param {string[]} [opts.extraTargets] extra discovery targets (e.g. 127.0.0.1)
    * @param {number} [opts.port]
+   * @param {boolean} [opts.fixed]      the device is this machine (server on the box): never look for another one
    */
   constructor(opts = {}) {
     super();
@@ -67,6 +68,7 @@ export class NetClient extends Emitter {
     this.devices = new Map(); // ip -> { ip, name, lastSeen }
     this.sealKeys = new Map(); // ip -> WIFI_SEAL key of the device (sealed Wi-Fi credentials)
     this.ip = opts.ip || null;
+    this.fixed = !!opts.fixed;
     this.blockedAt = 0;      // last refused broadcast (see noteSendError)
     this.state = {};
     this.stateVersion = 0;
@@ -84,6 +86,9 @@ export class NetClient extends Emitter {
   interfaces() { return []; }
   tcpWrite(text) { this.udpSend(text, this.ip); }
 
+  /** Where Wi-Fi credentials go: the device's access point, or the device itself when we run on it. */
+  get wifiTarget() { return this.fixed ? this.ip : AP_ADDRESS; }
+
   get online() {
     return !!this.ip && Date.now() - this.lastSeen < OFFLINE_AFTER_MS;
   }
@@ -94,6 +99,9 @@ export class NetClient extends Emitter {
       transport: this.transport,
       online: this.online,
       lastSeen: this.lastSeen || null,
+      // On the box: the device is 127.0.0.1 for us, `address` is what the user and the projector can open
+      onBox: this.fixed,
+      address: this.fixed ? this.interfaces()[0]?.address || null : this.ip,
       devices: [...this.devices.values()],
       update: this.update || null, // firmware update followed by the server: { build, phase, sent, total }
       state: this.state,
@@ -133,6 +141,7 @@ export class NetClient extends Emitter {
 
   /** Targets of a search cycle: broadcast + access point + the whole subnet in unicast. */
   discoveryTargets() {
+    if (this.fixed) return [this.ip];
     const ifaces = this.interfaces();
     return [...broadcastAddresses(ifaces), AP_ADDRESS, ...subnetHosts(ifaces), ...this.extraTargets];
   }
@@ -165,7 +174,7 @@ export class NetClient extends Emitter {
    * selected device answers, nothing changes; if it no longer answers, switch to a device seen recently.
    */
   autoSelect() {
-    if (this.online) return;
+    if (this.fixed || this.online) return;
     const now = Date.now();
     const fresh = [...this.devices.values()]
       .filter((d) => !d.ip.startsWith('127.') && now - d.lastSeen < OFFLINE_AFTER_MS);
@@ -192,6 +201,7 @@ export class NetClient extends Emitter {
   }
 
   select(ip) {
+    if (this.fixed && ip !== this.ip) return;
     this.ip = ip;
     this.state = {};
     this.stateVersion++;
@@ -277,12 +287,12 @@ export class NetClient extends Emitter {
    * Returns { text, sealed }.
    */
   async wifiFrame(ssid, password) {
-    let key = this.sealKeys.get(AP_ADDRESS) || (this.ip === AP_ADDRESS && this.state.wifiSeal);
+    let key = this.sealKeys.get(this.wifiTarget) || (this.ip === this.wifiTarget && this.state.wifiSeal);
     if (!key) {
-      this.udpSend(frame(build.getAllSettings()), AP_ADDRESS);
+      this.udpSend(frame(build.getAllSettings()), this.wifiTarget);
       for (let i = 0; i < 25 && !key; i++) {
         await new Promise((r) => setTimeout(r, 100));
-        key = this.sealKeys.get(AP_ADDRESS);
+        key = this.sealKeys.get(this.wifiTarget);
       }
     }
     if (key && await canSeal()) {
@@ -299,7 +309,7 @@ export class NetClient extends Emitter {
 
   async sendWifi(ssid, password) {
     const { text, sealed } = await this.wifiFrame(ssid, password);
-    this.udpSend(text, AP_ADDRESS);
+    this.udpSend(text, this.wifiTarget);
     return { ok: true, sealed, msg: sealed ? 'Sent encrypted (UDP)' : 'Sent (UDP)' };
   }
 

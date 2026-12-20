@@ -94,7 +94,36 @@ function motionLive() {
   const c = (v) => Math.round(v * 100);
   return `MOTION_LIVE= m{${c(M)}} f{${c(floor)}} t{${c(thr)}} a{${Date.now() < motionAwakeUntil ? 1 : 0}} g{${Math.round(30 + 60 * (floor - 1.5))}}`;
 }
-const dump = () => [`CURRENT_MODES=${s.modes.join('')}`, ...Object.values(s.lines), motionLive(), ''].join('\n');
+// Test pattern on a Cast device (MOCK_CAST=1): a fake one that shows each colour after 1.5 s; MOCK_CAST=fail refuses
+const cast = process.env.MOCK_CAST ? { c: 0, seq: 1, want: false, scanUntil: 0, id: '', state: 'idle', shown: 0, found: false, timer: null } : null;
+function castShow() {
+  clearTimeout(cast.timer);
+  cast.state = cast.want && cast.id ? 'starting' : 'idle';
+  cast.shown = 0;
+  if (cast.state === 'starting') {
+    cast.timer = setTimeout(() => {
+      if (process.env.MOCK_CAST === 'fail') cast.state = 'failed'; else { cast.state = 'shown'; cast.shown = cast.seq; }
+      console.log(`   (Cast device: ${cast.state}, pattern ${cast.c})`);
+    }, 1500);
+  }
+}
+function castCommand(line) {
+  const v = line.match(/\{([^}]*)\}/)?.[1] ?? '';
+  if (line.startsWith('MIRE=')) { cast.c = Number(v); cast.seq++; castShow(); }
+  else if (line.startsWith('MIRE_WANT=')) { if (v === '2') return true; const on = v === '1'; if (on !== cast.want) { cast.want = on; castShow(); } }
+  else if (line.startsWith('CAST_DEVICE=')) { cast.id = v; castShow(); }
+  else if (line.startsWith('CAST_SCAN=')) { cast.scanUntil = Date.now() + 3000; cast.found = true; }
+  else return false;
+  return true;
+}
+function castLines() {
+  if (!cast) return [];
+  const scanning = Date.now() < cast.scanUntil;
+  return [` MIRE= {${cast.c}} p{8080} a{${cast.seq}}`,
+    ` CAST= d{${cast.id}} n{${cast.id ? 'Living room TV' : ''}} s{${cast.state}} q{${cast.shown}} e{${cast.state === 'failed' ? 'notfound' : ''}}`,
+    ` CAST_FOUND= s{${scanning ? 1 : 0}}${cast.found && !scanning ? ' d{ab12|Living room TV|Streamer} d{cd34|Bedroom|Smart TV}' : ''}`];
+}
+const dump = () => [`CURRENT_MODES=${s.modes.join('')}`, ...Object.values(s.lines), ...castLines(), motionLive(), ''].join('\n');
 
 // --- Simulated camera calibration: CALIBRATE={camera} moves CAMERA_EXPERIMENTAL towards a neutral target over
 // ~1.5 s while publishing CALIBRATION= (a{1} increasing then a{0}); undo/cancel restore the previous snapshot.
@@ -260,6 +289,7 @@ function handle(text, reply) {
       if (rest.startsWith('HUE_LIGHTS=')) { s.lines.HUE_LIGHTS = rest.trim(); break; }
       for (const raw of rest.split('\n')) {
         const line = raw.trim();
+        if (cast && castCommand(line)) continue;
         const cal = line.match(/^CALIBRATE=\{(\w+)\}/);
         if (cal) {
           if (cal[1] === 'camera') { delete s.lines.CALIBRATION_LOG; startCameraCalib(); }

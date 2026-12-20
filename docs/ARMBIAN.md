@@ -76,6 +76,9 @@ white balance) are set on the `ov5640` sub-device (`/dev/v4l-subdevN`). Of the u
 - Optional Wi-Fi (`AMBI_WIFI_SSID` / `AMBI_WIFI_PSK` → a NetworkManager connection, mode 600).
 - `/home/lufa/runtime/` with the firmware and the update public key, `ambivision.service` (starts
   the newest `runtime/ambivision_<n>`, restarts it, reboots the box after 100 restarts in 10 min).
+- `ambi-web.service`: the remote at `http://ambivision.local` (port 80), the newest `runtime/ambi-web_<n>.mjs` run by
+  Debian's Node. The name is mDNS from systemd-resolved (`resolved.conf.d/ambivision.conf`, and `connection.mdns=2` in
+  the NetworkManager configuration). A box installed before it: `sh tools/install-web.sh`.
 - sudoers `ambivision`: only the commands the firmware runs with `sudo -n` (rfcomm, evtest,
   timedatectl, reboot/shutdown, ssh start/stop, LED `tee`, nmcli, hardware check).
 - `/usr/local/sbin/ambi-hwcheck.sh`: hardware check (overlays, camera probe and test capture, front

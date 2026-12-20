@@ -11,7 +11,8 @@
 #     installed offline in the image (emulated ARM chroot);
 #   - user lufa (uid 1000) WITHOUT a usable password, root locked, Armbian first-boot wizard disabled; sshd
 #     with keys only (plus the password chosen from the remote, see below);
-#   - /home/lufa/runtime with the firmware + ambivision.service, and the Matter bridge (Node.js, ambi-matter.service);
+#   - /home/lufa/runtime with the firmware + ambivision.service, the Matter bridge (Node.js, ambi-matter.service)
+#     and the remote at http://ambivision.local (ambi-web.service);
 #   - ambi-hwcheck.sh (hardware diagnostic) in /usr/local/sbin.
 #
 # Variables (all optional):
@@ -106,6 +107,8 @@ if [ "${AMBI_NO_FIRMWARE:-0}" != 1 ]; then
     cp "$HOME/.ambi-keys/update_pub.pem" "$STAGE/runtime/"
     # Matter bridge (Google Home, Alexa): one JavaScript file run by Debian's Node.js (ambi-matter.service)
     sh "$ROOT/tools/build-matter.sh" "$STAGE/runtime/ambi-matter_$BUILD.mjs" >/dev/null
+    # The remote itself, at http://ambivision.local (ambi-web.service)
+    sh "$ROOT/tools/build-web.sh" "$STAGE/runtime/ambi-web_$BUILD.mjs" >/dev/null
 fi
 cp "$ROOT/firmware/scripts/ambi-ssh-password" "$STAGE/"
 [ "$TARGET" = sd ] || cp -R "$ROOT/os/installer" "$STAGE/installer"
@@ -210,7 +213,7 @@ cp -R /stage/rootfs/. $R/
 # root owner for the copied files only (not the whole /etc: shadow, ssl... have their groups)
 (cd /stage/rootfs && find etc usr -type f) | while read -r f; do chown 0:0 "$R/$f"; done
 chmod 440 $R/etc/sudoers.d/ambivision
-chmod 755 $R/usr/local/sbin/ambi-hwcheck.sh $R/usr/local/lib/ambivision/ambi-start.sh $R/usr/local/lib/ambivision/ambi-matter-start.sh
+chmod 755 $R/usr/local/sbin/ambi-hwcheck.sh $R/usr/local/lib/ambivision/ambi-start.sh $R/usr/local/lib/ambivision/ambi-matter-start.sh $R/usr/local/lib/ambivision/ambi-web-start.sh
 chmod 600 $R/etc/netplan/*.yaml
 chroot $R visudo -cf /etc/sudoers.d/ambivision >/dev/null
 # IR keymap: sunxi-ir -> ambivision.toml, at the top of rc_maps.cfg
@@ -231,7 +234,7 @@ fi
 mkdir -p $R/home/lufa/runtime/Logs
 if [ -d /stage/runtime ]; then
     cp /stage/runtime/* $R/home/lufa/runtime/
-    chmod 755 $R/home/lufa/runtime/ambivision_*; chmod 644 $R/home/lufa/runtime/update_pub.pem $R/home/lufa/runtime/ambi-matter_*.mjs
+    chmod 755 $R/home/lufa/runtime/ambivision_*; chmod 644 $R/home/lufa/runtime/update_pub.pem $R/home/lufa/runtime/ambi-*.mjs
     log "firmware installed: $(ls $R/home/lufa/runtime | grep ambivision_)"
 else
     log "firmware NOT installed (AMBI_NO_FIRMWARE=1)"
@@ -277,7 +280,7 @@ sed -i "s/^127.0.1.1.*/127.0.1.1\tambivision/" $R/etc/hosts
 grep -q "^127.0.1.1" $R/etc/hosts || printf "127.0.1.1\tambivision\n" >> $R/etc/hosts
 # Services: NetworkManager instead of systemd-networkd; firmware; sshd
 chroot $R systemctl -q disable systemd-networkd.service systemd-networkd-wait-online.service systemd-networkd.socket 2>/dev/null || true
-chroot $R systemctl -q enable NetworkManager.service ssh.service ambivision.service ambi-matter.service bluetooth.service
+chroot $R systemctl -q enable NetworkManager.service ssh.service ambivision.service ambi-matter.service ambi-web.service bluetooth.service
 chroot $R systemctl -q mask wpa_supplicant@wlan0.service 2>/dev/null || true
 echo "AmbiVision — Armbian mainline (microSD). Diagnostic: sudo ambi-hwcheck.sh" > $R/etc/motd
 
@@ -332,7 +335,7 @@ BK=1; [ "$NO_BACKUP" = 1 ] && BK=0
 printf "SIZE=%s\nSHA256=%s\nBACKUP=%s\n" $PSIZE $PSUM $BK > $R/opt/ambi-emmc/install.conf
 install -o 0 -g 0 -m 0755 /stage/installer/ambi-emmc-install.sh $R/usr/local/sbin/ambi-emmc-install.sh
 install -o 0 -g 0 -m 0644 /stage/installer/ambi-emmc-install.service $R/etc/systemd/system/
-chroot $R systemctl -q disable ambivision.service ambi-matter.service
+chroot $R systemctl -q disable ambivision.service ambi-matter.service ambi-web.service
 chroot $R systemctl -q enable ambi-emmc-install.service
 echo "AmbiVision — eMMC INSTALLER card. Log: /var/log/ambi-emmc-install.log, backup: ~lufa/emmc-backup" > $R/etc/motd
 sync; umount $R

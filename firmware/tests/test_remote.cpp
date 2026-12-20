@@ -117,8 +117,27 @@ int main(int argc, char **argv)
         CHECK_EQ(rp::apply(parse("AmbiVision4 OVERALL_BRIGHTNESS={5}\n").settings, w).mire, -1);
         Runtime rt;
         CHECK(settingsFrame(w, rt).find("MIRE=") == std::string::npos); // not listening
-        rt.mirePort = 8080; rt.mireColour = 2;
-        CHECK(settingsFrame(w, rt).find(" MIRE= {2} p{8080}\n") != std::string::npos);
+        rt.mirePort = 8080; rt.mireColour = 2; rt.mireSeq = 7;
+        CHECK(settingsFrame(w, rt).find(" MIRE= {2} p{8080} a{7}\n") != std::string::npos);
+        // pattern cast by the web remote of the box: request, search, device (an identifier, or nothing for Off)
+        m = rp::apply(parse("AmbiVision4 MIRE_WANT= {1}\n").settings, w);
+        CHECK_EQ(m.mireWant, 1); CHECK_EQ(m.mire, -1); CHECK(!m.any()); CHECK(m.ignored.empty());
+        CHECK_EQ(rp::apply(parse("AmbiVision4 MIRE_WANT= {2}\n").settings, w).mireWant, 2);
+        CHECK_EQ(rp::apply(parse("AmbiVision4 MIRE_WANT= {0}\n").settings, w).mireWant, 0);
+        CHECK_EQ(rp::apply(parse("AmbiVision4 MIRE= {1}\n").settings, w).mireWant, -1);
+        CHECK(rp::apply(parse("AmbiVision4 CAST_SCAN={}\n").settings, w).castScan);
+        m = rp::apply(parse("AmbiVision4 CAST_DEVICE= {0a-F9}\n").settings, w);
+        CHECK(m.castDeviceSet); CHECK(m.castDevice == "0a-F9"); CHECK(!m.any());
+        m = rp::apply(parse("AmbiVision4 CAST_DEVICE= {}\n").settings, w);
+        CHECK(m.castDeviceSet); CHECK(m.castDevice.empty());
+        CHECK(!rp::apply(parse("AmbiVision4 CAST_DEVICE= {a\"b}\n").settings, w).castDeviceSet);
+        CHECK(!rp::apply(parse("AmbiVision4 CAST_DEVICE= {" + std::string(65, 'a') + "}\n").settings, w).castDeviceSet);
+        CHECK(settingsFrame(w, rt).find("CAST") == std::string::npos); // no web remote running on the box
+        rt.castRunning = true; rt.castId = "ab"; rt.castName = "Salon {1}"; rt.castState = "shown"; rt.castShown = 7;
+        rt.castFound = {{"ab", "Salon", "Google TV|x"}, {"cd", "T\xC3\xA9l\xC3\xA9", ""}};
+        const std::string f = settingsFrame(w, rt);
+        CHECK(f.find(" CAST= d{ab} n{Salon (1)} s{shown} q{7} e{}\n") != std::string::npos);
+        CHECK(f.find(" CAST_FOUND= s{0} d{ab|Salon|Google TV x} d{cd|T\xE9l\xE9|}\n") != std::string::npos);
     }
     // LED_WHITE= k{2000..8000}: white balance of the WLED strip as a colour temperature (MagicLink: its own shaping)
     {

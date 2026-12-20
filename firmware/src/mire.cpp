@@ -68,7 +68,7 @@ static std::string reply(const char *status, const char *type, const std::string
     return r;
 }
 
-std::string respond(const std::string &request, int colour, unsigned seq)
+std::string respond(const std::string &request, const State &state)
 {
     if (request.find("\r\n\r\n") == std::string::npos && request.find("\n\n") == std::string::npos) {
         if (request.size() < MAX_REQUEST) return {};
@@ -84,9 +84,12 @@ std::string respond(const std::string &request, int colour, unsigned seq)
     if (method != "GET" && !head) return reply("405 Method Not Allowed", "text/plain", "Method not allowed\n", false);
     if (path == "/" || path == "/mire" || path == "/mire/") return reply("200 OK", "text/html; charset=utf-8", PAGE, head);
     if (path == "/mire/state") {
-        const int c = colour < 0 || colour >= COUNT ? 0 : colour;
+        const int c = state.colour < 0 || state.colour >= COUNT ? 0 : state.colour;
+        std::string device; // identifier checked by remote_proto (letters, digits, '-'): nothing to escape
+        if (state.deviceSet) device = ",\"device\":\"" + state.device + "\"";
         return reply("200 OK", "application/json",
-                     "{\"c\":" + std::to_string(c) + ",\"at\":" + std::to_string(seq) + "}", head);
+                     "{\"c\":" + std::to_string(c) + ",\"at\":" + std::to_string(state.seq) + ",\"want\":" + std::to_string(state.want) +
+                         ",\"scan\":" + (state.scan ? "true" : "false") + device + "}", head);
     }
     return reply("404 Not Found", "text/plain", "Not found\n", head);
 }

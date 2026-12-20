@@ -1,8 +1,11 @@
 #!/bin/sh
-# Prepares the files of a public GitHub release in dist/release-<version>/:
+# Prepares the files of a public GitHub release in dist/release-<version of package.json>/ (<version> below: firmware):
 #   ambivision-<version>-sd.img.xz             bootable card (runs from the microSD, eMMC untouched)
 #   ambivision-<version>-emmc-installer.img.xz installer card (backs up then replaces the eMMC)
 #   ambivision-<version>-<build>.ambi          signed firmware update (Settings > Device > Install an update)
+#   ambi-matter_<build>.mjs, ambi-web_<build>.mjs  Matter bridge and web remote (also inside the three above)
+#   ambivision-demo-<app version>.zip          browser demo with a simulated box
+#   ambivision-remote-<app version>.apk        Android app, when ~/.ambi-keys/android-release.jks exists (+ .pass)
 #   *.sha256, THIRD_PARTY_LICENSES.txt
 #
 # The images are rebuilt WITHOUT any personal data: no Wi-Fi, no SSH key, no settings (the variables are
@@ -13,7 +16,12 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION=$(sed -n 's/^static constexpr char VERSION\[\] = "\([^"]*\)".*/\1/p' "$ROOT/firmware/src/app.cpp")
 [ -n "$VERSION" ] || { echo "version not found in firmware/src/app.cpp"; exit 1; }
-OUT="$ROOT/dist/release-$VERSION"
+APP=$(node -p "require('$ROOT/package.json').version")
+for p in desktop mobile; do
+    [ "$(node -p "require('$ROOT/$p/package.json').version")" = "$APP" ] || { echo "$p/package.json is not at version $APP"; exit 1; }
+done
+grep -q "versionName \"$APP\"" "$ROOT/mobile/android/app/build.gradle" || { echo "mobile/android/app/build.gradle is not at version $APP"; exit 1; }
+OUT="$ROOT/dist/release-$APP"
 W="$HOME/.ambi-armbian"
 TC="$HOME/.ambi-toolchain/sources"
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }
@@ -28,7 +36,23 @@ xz -T0 -6 -c "$W/armbian-ambi.img" > "$OUT/ambivision-$VERSION-sd.img.xz"
 xz -T0 -6 -c "$W/armbian-ambi-emmc-installer.img" > "$OUT/ambivision-$VERSION-emmc-installer.img.xz"
 
 sh "$ROOT/tools/release-firmware.sh" "$OUT/fw" >/dev/null
-mv "$OUT"/fw/*.ambi "$OUT/"; rm -rf "$OUT/fw"
+mv "$OUT"/fw/*.ambi "$OUT"/fw/ambi-*.mjs "$OUT/"; rm -rf "$OUT/fw"
+
+(cd "$ROOT" && npm run -s build:demo >/dev/null && cd dist-demo && zip -qr "$OUT/ambivision-demo-$APP.zip" .)
+
+K="$HOME/.ambi-keys"
+if [ -f "$K/android-release.jks" ]; then # needs a JDK 21 (JAVA_HOME) and the Android SDK
+    echo "Building the Android app..."
+    BT=$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/build-tools/* | sort -V | tail -n 1)
+    A="$ROOT/mobile/android/app/build/outputs/apk/release"
+    (cd "$ROOT/mobile" && npm run -s sync >/dev/null && cd android && ./gradlew -q assembleRelease)
+    "$BT/zipalign" -f -p 4 "$A/app-release-unsigned.apk" "$A/aligned.apk"
+    "$BT/apksigner" sign --ks "$K/android-release.jks" --ks-pass "file:$K/android-release.pass" --v4-signing-enabled false \
+        --out "$OUT/ambivision-remote-$APP.apk" "$A/aligned.apk"
+    "$BT/apksigner" verify "$OUT/ambivision-remote-$APP.apk"
+else
+    echo "No $K/android-release.jks: no Android app"
+fi
 
 # Licenses of the libraries linked into the firmware binary (from the toolchain sources)
 L="$OUT/THIRD_PARTY_LICENSES.txt"
@@ -60,7 +84,7 @@ rm -rf "$X"
 cp "$ROOT/LICENSE" "$OUT/LICENSE.txt"
 cp "$ROOT/LICENSE-APP-STORE-EXCEPTION" "$OUT/LICENSE-APP-STORE-EXCEPTION.txt"
 
-(cd "$OUT" && for f in *.img.xz *.ambi; do sha256 "$f" > "$f.sha256"; done)
+(cd "$OUT" && for f in *.img.xz *.ambi *.mjs *.zip *.apk; do [ -f "$f" ] || continue; sha256 "$f" > "$f.sha256"; done)
 ls -lh "$OUT"
 echo "Upload everything in $OUT to the GitHub release."
 echo "The desktop installers and the updater's latest*.yml come from .github/workflows/desktop.yml on the tag"

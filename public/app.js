@@ -554,25 +554,115 @@ async function loadMireInfo() {
 }
 // Firmware that serves the pattern itself (MIRE= p{port}): the projector opens the device, from every remote (the
 // phone app has no server); otherwise the remote's own server serves it (GET/POST /api/mire)
+// On the box itself the device is 127.0.0.1: the address to show is the one the server gives
+const boxAddress = (s = status) => s.address || s.ip;
 const boxMire = () => !!(S.mire?.port && status.ip);
 const mireFollows = () => boxMire() || !!mireInfo?.follow;
 /** Sets the colour of the pattern on the projector (the device's acknowledgement when it serves it). */
 const setMire = (c) => (boxMire() ? cmd('mire', c) : api('/api/mire', { c }).catch(() => { /* changed by hand */ }));
 const mireUrl = () => {
-  if (boxMire()) return `http://${status.ip}${S.mire.port === 80 ? '' : `:${S.mire.port}`}/`;
+  if (boxMire()) return `http://${boxAddress()}${S.mire.port === 80 ? '' : `:${S.mire.port}`}/`;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   const host = local && mireInfo?.hosts?.length ? `${mireInfo.hosts[0]}:${mireInfo.port}` : location.host;
   return `${location.protocol}//${host}${location.pathname.replace(/[^/]*$/, '')}mire.html?follow=1`;
 };
+// --- The pattern on a Cast device, shown by the web remote of the box (CAST=): asked for with MIRE_WANT=, which expires
+// after 2 min. A failure falls back on the page opened by hand, until the next calibration or comparison.
+const CAST_ERRORS = {
+  notfound: '{n} was not found on the network: is it on?',
+  refused: '{n} refused to show the test pattern.',
+  taken: 'Something else was started on {n}: the test pattern was closed.',
+};
+let castOff = false;    // failed: shown by hand for now
+let castWanted = false; // asked for by this page: renewed and closed by calibrationRun
+let castTurn = 0;
+let castAt = 0;         // last colour asked for: the renewals stop CAST_KEEP_MS later (a page left open)
+const CAST_KEEP_MS = 600000;
+const castShown = () => S.cast?.state === 'shown' && S.cast.shown === S.mire.seq;
+const casting = () => !!(boxMire() && S.cast?.id && !castOff);
+/** Shows colour c and waits until the Cast device confirms it. Resolves undefined, or the reason of the failure. */
+async function castMire(c) {
+  const turn = ++castTurn, before = S.mire.seq, n = S.cast.name;
+  castWanted = true; castAt = Date.now();
+  let why = '';
+  // taken: the device belongs to someone else until a new request
+  const again = S.cast.state === 'taken' ? [['mireWant', false]] : [];
+  if (confirmed(await batch(...again, ['mire', c], ['mireWant', true]))) {
+    for (const until = Date.now() + 45000; Date.now() < until; await sleep(300)) { // search, start and first picture included
+      const fresh = await readState();
+      if (turn !== castTurn) return undefined; // another colour was asked for meanwhile
+      if (!S.cast?.id) break;
+      if (!fresh || S.mire.seq === before) continue; // state from before the request
+      if (castShown()) {
+        await sleep(1500); // fade of the receiver, then the latency of the screen
+        return undefined;
+      }
+      if (S.cast.state === 'failed' || S.cast.state === 'taken') { why = S.cast.error; break; }
+    }
+  }
+  castOff = true;
+  closeCast();
+  return t(CAST_ERRORS[why] || '{n} does not answer.', { n });
+}
+function closeCast() {
+  castWanted = false;
+  return cmd('mireWant', false);
+}
+$('#mireClose').addEventListener('click', async () => { castTurn++; if (confirmed(await closeCast())) toast(t('Test pattern closed')); });
+
+function renderCast() {
+  $('#castCard').hidden = !S.cast; // only a box whose web remote runs can do it
+  if (!S.cast) return;
+  const scanning = !!S.castFound?.scanning;
+  $('#scanCast').disabled = scanning;
+  const list = [{ id: '', label: t('Off (opened by hand)') }];
+  if (S.cast.id) list.push({ id: S.cast.id, label: S.cast.name });
+  for (const d of S.castFound?.devices || []) {
+    const label = [d.name, d.model].filter(Boolean).join(' · ');
+    const known = d.id && list.find((x) => x.id === d.id);
+    if (known) known.label = label; else list.push({ id: d.id, label });
+  }
+  $('#castFound').replaceChildren(...list.map((d) => h('button', {
+    class: `btn wide${S.cast.id === d.id ? ' active' : ''}`, onclick: () => setCastDevice(d.id, d.label),
+  }, d.label)));
+}
+async function setCastDevice(id, label) {
+  const j = job(t('Setting the device of the test pattern…'));
+  if (!confirmed(await cmd('castDevice', id))) return j.end();
+  const until = Date.now() + 10000; // the web remote of the box reads it every second
+  do { await sleep(500); await readState(); } while (S.cast?.id !== id && Date.now() < until);
+  if (S.cast?.id !== id) return j.end(t('The device did not report the change: check it in a moment'));
+  castOff = false;
+  j.end(id ? t('Test pattern shown on: {n}', { n: label }) : t('Test pattern opened by hand'));
+}
+$('#scanCast').addEventListener('click', async () => {
+  const j = job(t('Searching for Cast devices…'));
+  if (!confirmed(await cmd('castScan'))) return j.end();
+  const until = Date.now() + 15000;
+  do { await sleep(1000); await readState(); } while (S.castFound?.scanning !== false && Date.now() < until);
+  if (S.castFound?.scanning !== false) return j.end(t('The search did not finish: try again'));
+  const n = S.castFound.devices.length;
+  j.end(n ? t('{n} Cast device(s) with a screen found: tap the one you watch films on', { n }) : t('No Cast device with a screen found: is it on and on the same network as the box?'));
+});
+
 const setMirePick = segmented($('#mirePick'), async (v) => {
   $('#mireTip').textContent = t(MIRE_TIPS[v]);
-  await setMire(Number(v));
+  if (S.cast?.id) {
+    castOff = false;
+    const j = job(t('Showing the test pattern on {n}…', { n: S.cast.name }));
+    j.end(await castMire(Number(v)));
+  } else await setMire(Number(v));
   if (S.currentMode !== MODE.CAPTURE) { const r = await cmd('setMode', MODE.CAPTURE); if (confirmed(r)) S.currentMode = MODE.CAPTURE; }
 });
 function renderCompare() {
   $('#compareCard').hidden = !S.zoneGains;
   if (!S.zoneGains) return;
   if (!mireInfo && !boxMire()) { loadMireInfo(); return; }
+  $('#mireClose').hidden = !['starting', 'shown'].includes(S.cast?.state) || calibrating > 0;
+  if (casting()) {
+    $('#mireLink').replaceChildren(t('The buttons below show the pattern on {n}. It closes by itself after 2 minutes.', { n: S.cast.name }));
+    return;
+  }
   const url = mireFollows() ? mireUrl() : 'mire.html';
   const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
   $('#mireLink').replaceChildren(...(mireFollows()
@@ -581,6 +671,7 @@ function renderCompare() {
 }
 
 function renderLeds() {
+  renderCast();
   renderWhite();
   renderCompare();
   if (!isEditing('ledsType')) setLedsType(S.ledsType);
@@ -775,11 +866,11 @@ const MIRE_OF = { white: 0, black: 1, gray: 6 };
 const MIRE_NAMES = { 0: 'white', 1: 'black', 2: 'red', 3: 'green', 4: 'blue' };
 const screenShows = (what) => {
   document.dispatchEvent(new CustomEvent('ambi-screen', { detail: what }));
-  setMire(MIRE_OF[what] ?? 0);
+  if (!casting()) setMire(MIRE_OF[what] ?? 0);
 };
 /** Line under a calibration instruction: where to open the pattern on the projector, and the colour it switches to. */
 function mireHint(what) {
-  const name = t({ white: 'white', black: 'black', gray: 'dark grey' }[what] || 'white');
+  const name = t(what === 'gray' ? 'dark grey' : what);
   if (!mireInfo && !boxMire()) return h('p', { class: 'hint' }, h('a', { href: 'mire.html', target: '_blank', rel: 'noopener' }, t('test pattern')));
   const url = mireFollows() ? mireUrl() : 'mire.html';
   const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
@@ -791,7 +882,17 @@ function mireHint(what) {
 async function askWithMire(W, what, title, text, okLabel) {
   if (!mireInfo && !boxMire()) await loadMireInfo();
   screenShows(what);
-  return W.ask(title, text, okLabel, mireHint(what));
+  if (!casting()) return W.ask(title, text, okLabel, mireHint(what));
+  const n = S.cast.name;
+  for (;;) {
+    W.busy(title, t('Showing the test pattern on {n}…', { n }));
+    const why = await castMire(MIRE_OF[what] ?? 0);
+    const go = await W.ask(title, text, okLabel, ...(why ? [h('p', { class: 'bad' }, why), mireHint(what)]
+      : [h('p', { class: 'hint' }, t('The test pattern is on {n}. Not on the screen? Select the input of {n}.', { n }))]));
+    if (!go || why) return go;
+    await readState();
+    if (castShown()) return go; // otherwise it expired or was closed while waiting: shown again, asked again
+  }
 }
 
 $('#takePhoto').addEventListener('click', async () => {
@@ -840,16 +941,16 @@ function noteUserState(st) {
   if (st.profiles?.general && st.profiles?.user) userSnap.profiles = { general: { ...st.profiles.general }, user: { ...st.profiles.user } };
 }
 async function calibrationRun(fn) {
-  calibrating++;
+  if (!calibrating++) castOff = false;
   // Calibration hold on the device: no moving-picture standby while a frozen pattern is shown (otherwise
   // the LEDs go off after ~1 min in the middle of a measurement). The device expires it by itself (3 min)
   // if the page disappears: it is renewed every minute.
   cmd('calibrate', 'hold');
-  const keep = setInterval(() => cmd('calibrate', 'hold'), 60000);
+  const keep = setInterval(() => { cmd('calibrate', 'hold'); if (castWanted && Date.now() - castAt < CAST_KEEP_MS) cmd('mireWant', 'renew'); }, 60000);
   try { return await fn(); } finally {
     clearInterval(keep);
     calibrating--; calibEndAt = Date.now();
-    if (!calibrating) cmd('calibrate', 'release');
+    if (!calibrating) { if (castWanted) closeCast(); cmd('calibrate', 'release'); }
   }
 }
 const onCalib = (sel, fn) => $(sel).addEventListener('click', () => calibrationRun(fn));
@@ -940,12 +1041,19 @@ async function runBoxCalibration(name, title, W = calW, logEl = calLog) {
     if (pat) {
       const c = +pat[1];
       if (!mireInfo && !boxMire()) await loadMireInfo();
-      if (mireFollows()) {
+      const name = MIRE_NAMES[c] || 'white';
+      const cast = casting();
+      const why = cast ? await castMire(c) : undefined;
+      if (why || !mireFollows()) {
+        const go = await W.ask(title, t('Set the test pattern to {c}, then continue.', { c: t(name) }), t('Continue'),
+          ...(why ? [h('p', { class: 'bad' }, why), mireHint(name)] : []));
+        if (!go) {
+          await cmd('calibrate', 'cancel');
+          return null;
+        }
+      } else if (!cast) {
         await setMire(c);
         await sleep(1500); // the page polls every 500 ms, then the projector's own latency
-      } else if (!await W.ask(title, t('Set the test pattern to {c}, then continue.', { c: t(MIRE_NAMES[c] || 'white') }), t('Continue'))) {
-        await cmd('calibrate', 'cancel');
-        return null;
       }
       S.calibration = { ...st, waiting: false };
       await cmd('calibrate', 'continue');
@@ -1240,7 +1348,9 @@ $('#sendWifi').addEventListener('click', async () => {
     const r = await api('/api/wifi', { ssid, password });
     j.end();
     const msg = r.sealed ? t('Sent encrypted') : t('Sent unencrypted (the device or this app does not support encryption)');
-    $('#wifiResult').textContent = t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg });
+    $('#wifiResult').textContent = status.onBox
+      ? t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi, then open http://ambivision.local.', { msg })
+      : t('{msg}. The device joins your network: reconnect this machine to your Wi-Fi and press "Search".', { msg });
   } catch (e) { j.end(e.message); }
 });
 
@@ -1273,6 +1383,8 @@ function linkLine(d) {
 }
 
 function renderDevices() {
+  for (const el of document.querySelectorAll('.off-box')) el.hidden = !!status.onBox; // served by the box: nothing to look for
+  for (const el of document.querySelectorAll('.on-box')) el.hidden = !status.onBox;
   const box = $('#devices');
   box.replaceChildren();
   if (!status.devices.length && !status.ip) box.append(h('div', { class: 'empty' }, t('No device found yet.')));
@@ -1282,7 +1394,7 @@ function renderDevices() {
     box.append(h('div', {
       class: `device${d.ip === status.ip ? ' active' : ''}`,
       onclick: () => api('/api/select', { ip: d.ip, transport }).catch((e) => toast(e.message)),
-    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip), linkLine(d)),
+    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip === status.ip ? boxAddress() : d.ip), linkLine(d)),
     h('span', {}, d.ip === status.ip ? (status.online ? t('Connected') : t('Offline')) : t('Select'))));
   }
   setTransport(status.transport || 'udp');
@@ -1825,7 +1937,7 @@ function renderSettings() {
   $('#setTimeBtn').hidden = !!S.deviceTime?.ntp;
   kv.replaceChildren(...[
     [t('Model / firmware'), S.deviceName || '—'],
-    [t('Address'), status.ip || '—'],
+    [t('Address'), boxAddress() || '—'],
     ['Transport', (status.transport || 'udp').toUpperCase()],
     [t('Wi-Fi network'), S.networkName || '—'],
     [t('Device time'), S.deviceTime ? `${new Date((S.deviceTime.epoch * 1000) + (Date.now() - S.deviceTime.at)).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: S.deviceTime.tz || 'UTC', dateStyle: 'short', timeStyle: 'short' })} (${S.deviceTime.tz || '?'}${S.deviceTime.ntp ? t(', synchronised over the Internet') : ''})` : '—'],
@@ -1906,15 +2018,15 @@ function renderConnect(s) {
         h('li', {}, t('The box is found a few seconds later, no restart needed.'))),
       h('div', { class: 'btns' }, searchAgain));
   } else if (Date.now() - offlineSince < SEARCH_GRACE_MS) {
-    card.replaceChildren(h('h3', { class: 'spin' }, s.ip ? t('Connecting to AmbiVision ({ip})…', { ip: s.ip }) : t('Looking for your AmbiVision on the network…')));
+    card.replaceChildren(h('h3', { class: 'spin' }, s.ip ? t('Connecting to AmbiVision ({ip})…', { ip: boxAddress(s) }) : t('Looking for your AmbiVision on the network…')));
   } else {
     card.replaceChildren(
-      h('h3', {}, s.ip ? t('AmbiVision ({ip}) is not answering', { ip: s.ip }) : t('No AmbiVision found yet')),
+      h('h3', {}, s.ip ? t('AmbiVision ({ip}) is not answering', { ip: boxAddress(s) }) : t('No AmbiVision found yet')),
       h('ul', {},
         h('li', {}, t('Is the box plugged in? Its front LED is green when it is ready.')),
         h('li', {}, t('Is this device on the same Wi-Fi as the box? A guest network blocks it.')),
         h('li', {}, t('A new or reset box is not on your Wi-Fi yet: join the "ambivisionpro" Wi-Fi, then set it up in Settings.'))),
-      h('div', { class: 'btns' }, searchAgain, byAddress));
+      h('div', { class: 'btns' }, ...(s.onBox ? [] : [searchAgain, byAddress])));
   }
 }
 

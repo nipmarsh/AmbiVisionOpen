@@ -49,13 +49,19 @@ if [ "${AMBI_NO_MATTER:-0}" != 1 ]; then
     openssl dgst -sha256 -verify "$KEYS/update_pub.pem" -signature "$OUT/$M.sig" "$OUT/$M" >/dev/null
     MATTER_JSON=$(printf ', "matter": {"file": "%s", "sha256": "%s"}' "$M" "$(sha256 "$OUT/$M" | cut -d' ' -f1)")
 fi
-printf '{"build": %s, "version": "%s", "file": "%s", "sha256": "%s"%s}\n' "$BUILD" "$VERSION" "$F" "$SHA" "$MATTER_JSON" > "$OUT/latest.json"
+# The remote served by the box (http://ambivision.local), signed the same way
+W="ambi-web_$BUILD.mjs"
+sh "$ROOT/tools/build-web.sh" "$OUT/$W" >/dev/null
+openssl dgst -sha256 -sign "$KEYS/update_key.pem" -out "$OUT/$W.sig" "$OUT/$W"
+openssl dgst -sha256 -verify "$KEYS/update_pub.pem" -signature "$OUT/$W.sig" "$OUT/$W" >/dev/null
+WEB_JSON=$(printf ', "web": {"file": "%s", "sha256": "%s"}' "$W" "$(sha256 "$OUT/$W" | cut -d' ' -f1)")
+printf '{"build": %s, "version": "%s", "file": "%s", "sha256": "%s"%s%s}\n' "$BUILD" "$VERSION" "$F" "$SHA" "$MATTER_JSON" "$WEB_JSON" > "$OUT/latest.json"
 # Single file for the remote: ustar tar without macOS attributes
 PKG="ambivision-$VERSION-$BUILD.ambi"
 if [ -n "$MATTER_JSON" ]; then
-    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig" "$M" "$M.sig")
+    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig" "$M" "$M.sig" "$W" "$W.sig")
 else
-    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig")
+    (cd "$OUT" && COPYFILE_DISABLE=1 tar --format ustar -cf "$PKG" latest.json "$F" "$F.sig" "$W" "$W.sig")
 fi
 echo "Version $VERSION (build $BUILD) ready in $OUT:"
 ls -l "$OUT"

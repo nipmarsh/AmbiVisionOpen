@@ -11,7 +11,8 @@ An open replacement for the software of the **AmbiVision Pro** camera-based ambi
   Wizard* mobile app. One interface, in English or French, available as:
   - a **phone app** for Android and iOS that talks to the box directly over Wi-Fi;
   - a **desktop app** for macOS, Windows and Linux;
-  - a **web page** served by a small Node.js server, for any browser.
+  - a **web page** served by the box itself at `http://ambivision.local`, for any browser (or by a small Node.js
+    server on any machine).
 
 It speaks the original network protocol (UDP/TCP port 45457), so the web remote also drives a box
 that still runs the original firmware (with fewer features).
@@ -25,13 +26,13 @@ that still runs the original firmware (with fewer features).
 
 | | Original firmware | AmbiVision Open |
 |---|---|---|
-| Remote | abandoned phone app, no longer installs | Android / iOS app, desktop app (macOS, Windows, Linux) and web remote, EN/FR |
+| Remote | abandoned phone app, no longer installs | served by the box at `http://ambivision.local`, Android / iOS app, desktop app (macOS, Windows, Linux), EN/FR |
 | Screen corners | manual | automatic detection by the box, fine-tune with a finger on the camera photo |
 | Fisheye lens | ignored | lens distortion measured and corrected (capture zones follow the curved edges) |
-| Colour calibration | "Not supported yet" | guided exposure + camera calibration, run by the box |
+| Colour calibration | "Not supported yet" | guided exposure + camera calibration, run by the box, which can show the test pattern by itself on a Cast device |
 | Capture | 640×480 | 1280×720, ~30 frames/s |
 | Standby | brightness thresholds | moving-picture detection whose threshold adapts to the camera noise of the room (no wake-ups from sun, clouds, dawn or dusk); live gauge in the remote |
-| Dark scenes | | adjustable brightening over the camera's real gain range, residual white, no red drift from the LEDs' own reflection on the screen |
+| Dark scenes | | adjustable residual white, no red drift from the LEDs' own reflection on the screen |
 | LED strip | MagicLink over Bluetooth: at most ~11 frames/s, 511 LEDs | MagicLink, or a WLED controller over Wi-Fi: ~30 frames/s, up to 2048 LEDs |
 | Philips Hue | broken pairing | guided pairing, light placement, light state restored after sync |
 | Voice assistants | | Google Home, Alexa, Apple Home and Home Assistant over Matter, locally (optional bridge, `integrations/matter/`) |
@@ -71,7 +72,7 @@ that still runs the original firmware (with fewer features).
 | Image | `ambivision-<version>-sd.img.xz` | `ambivision-<version>-emmc-installer.img.xz` |
 | What happens | the box boots the new system from the card | the card backs up the eMMC, copies the new system to it, checks it and powers off |
 | The card | stays in the box | is removed afterwards (keep it: it holds the backup) |
-| Original system | untouched: remove the card to get it back | replaced (backup on the card, see §8) |
+| Original system | untouched: remove the card to get it back | replaced (backup on the card, see §9) |
 | Best for | trying it out | permanent use |
 
 **Software on your computer**
@@ -79,7 +80,8 @@ that still runs the original firmware (with fewer features).
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Write the card | `tools/write-sd.sh`, [balenaEtcher](https://etcher.balena.io/) or [Raspberry Pi Imager](https://www.raspberrypi.com/software/) | balenaEtcher or Raspberry Pi Imager | `tools/write-sd.sh`, balenaEtcher or Raspberry Pi Imager |
-| Web remote | [Node.js](https://nodejs.org/) 18+ | Node.js 18+ | Node.js 18+ |
+| Remote | nothing: a browser is enough (§5) | same | same |
+| Run the web remote from the source code (optional) | [Node.js](https://nodejs.org/) 18+ | Node.js 18+ | Node.js 18+ |
 | Build the image yourself (optional) | [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [colima](https://github.com/abiosoft/colima) | [WSL 2](https://learn.microsoft.com/windows/wsl/install) (Ubuntu) + Docker Desktop with WSL integration | Docker Engine |
 
 ## 2. Get the image
@@ -90,8 +92,7 @@ From the [Releases](../../releases) page, download the image you chose (`…-sd.
 `…-emmc-installer.img.xz`) and its `.sha256` file. Release images contain **no Wi-Fi and no SSH
 key**: the box opens its setup access point on first boot (§4), and SSH is enabled from the remote.
 
-To use the web remote, also get the source code: `git clone https://github.com/nipmarsh/AmbiVisionOpen.git`
-(or *Code → Download ZIP*).
+The image holds the remote too (§5): the source code is only needed to build things yourself.
 
 ### 2.2 Or build it yourself
 
@@ -134,10 +135,10 @@ The script builds the firmware first. Optional variables, set in front of the co
 Example: `AMBI_WIFI_SSID="MyHome" AMBI_WIFI_PSK="secret" sh tools/make-armbian-sd.sh emmc`
 
 Images built with your Wi-Fi or SSH key are personal: do not share them. `tools/package-release.sh`
-builds both clean images, the signed firmware update and the license notices for a public release
-in `dist/release-<version>/`.
+builds both clean images, the signed firmware update, the demo, the Android app and the license notices for a
+public release in `dist/release-<version>/`.
 
-> The first build creates an update signing key in `~/.ambi-keys/` (see §8). Back it up: boxes
+> The first build creates an update signing key in `~/.ambi-keys/` (see §9). Back it up: boxes
 > flashed with your images only accept updates signed with it.
 
 ## 3. Write the image to the card
@@ -192,7 +193,7 @@ The microSD slot is inside the camera unit:
    **Red steady**: nothing was installed (or the copy failed its check); the log is on the card in
    `/boot/ambi-emmc-install.log` (readable from any computer only on Linux; otherwise boot the card
    again and look at it over SSH). The box still boots its previous system without the card.
-4. Keep the card: it holds the backup of the original system (§8). Booted again, an installer card
+4. Keep the card: it holds the backup of the original system (§9). Booted again, an installer card
    that already did its job does nothing.
 
 ## 4. First boot and Wi-Fi setup
@@ -202,12 +203,13 @@ The microSD slot is inside the camera unit:
    no card), plug it back in.
    The H3 boots from the microSD when there is one, else from the eMMC. The first boot takes about
    2 minutes (the file system is expanded, SSH host keys are created).
-2. The green front LED means the firmware is running; red means a problem (see §9).
+2. The green front LED means the firmware is running; red means a problem (see §10).
 3. **If you pre-configured Wi-Fi**, the box joins your network: go to §5.
 4. **Otherwise**, about 90 s after boot the box opens an open Wi-Fi network named
    **`ambivisionpro`**:
-   - connect the computer that will run the web remote to `ambivisionpro`;
-   - start the remote (§5) with `AMBI_IP=10.42.0.1 npm start`;
+   - connect your phone or computer to `ambivisionpro`;
+   - open **http://10.42.0.1** in its browser: the box serves the remote itself (older images: start the remote of
+     §5 on a computer with `AMBI_IP=10.42.0.1 npm start`);
    - in *Settings → Connection → Set up the device Wi-Fi*, enter your 2.4 GHz network name and
      password, then *Send to the device*;
    - reconnect your computer to your home network; the box joins it within a minute or two.
@@ -220,6 +222,22 @@ The microSD slot is inside the camera unit:
    the box cannot reach a known network 90 s after boot.
 
 ## 5. Get the remote
+
+### In the browser: http://ambivision.local
+
+Nothing to install: the box serves the remote. On the same network, open **http://ambivision.local** in Chrome (or
+any browser), or `http://<IP of the box>`. The browser says "Not secure" because it is plain HTTP on your own
+network. There is no password: anyone on your network can use it, as with the original app.
+
+A box installed with a release before 1.2.0 needs it added once. Install the latest update first (§9), then, from a
+computer with Node.js and the source code (`git clone https://github.com/nipmarsh/AmbiVisionOpen.git`), over SSH (§9):
+
+```bash
+sh tools/install-web.sh lufa@<IP of the box>
+```
+
+If it says that Node.js is missing on the box, run `sh tools/install-matter.sh lufa@<IP of the box>` first. Later updates
+bring the new versions of the remote by themselves.
 
 ### Desktop app (macOS, Windows, Linux)
 
@@ -318,7 +336,15 @@ total* computes the sides from a total count. The box applies the new layout wit
 Show a **bright** picture full screen: the white test pattern or a bright video. The box serves the test pattern
 itself: open `http://<box address>:8080/` full screen on the projector (Google TV, a browser on the source...); its
 colour then follows the remote, from any remote (phone app included). [public/mire.html](public/mire.html) is the
-same pattern, changed by hand. Press **Detect the screen**: the box switches the LEDs off, finds the
+same pattern, changed by hand.
+
+With a Cast device (streaming box, Chromecast, TV or projector with Cast, any brand), the box can do this alone: under
+*Show the test pattern on*, search, then choose the device you watch films on (another path to the screen can change
+the colours). Each step then opens the pattern, switches its colour and closes it at the end. Whatever the device is
+playing stops, and nothing is cast until you choose one. This needs a box that serves the remote (§5). Devices without
+Cast (Apple TV, Fire TV, a computer, a console) use the page's address above.
+
+Press **Detect the screen**: the box switches the LEDs off, finds the
 screen corners, then measures the lens distortion. Check the result on the photo: the outline must
 follow the screen edges. If needed, drag the 4 points onto the corners and press *Send the corners*.
 If the camera is mounted upside down or sideways, choose under *Top of the screen on the photo* the side of the
@@ -338,12 +364,12 @@ depth of these zones; they are drawn on the photo as the box reads them.
 ### 4. Colour calibration
 
 Two steps, **in order**, measured by the box's own camera on your setup. Follow the instructions
-on screen (they ask you to show the white or dark-grey test pattern):
+on screen (they ask for the white test pattern, then its colours, which the box switches by itself):
 
 - **0. Exposure**: sets the exposure time to the projector's colour wheel (removes coloured bands on
   DLP projectors) and the camera gain range.
-- **1. Camera**: makes the camera see the white screen as a true white, then evens out the tint of
-  each side.
+- **1. Camera**: makes the camera see the white screen as a true white, measures how it sees red, green and blue,
+  then evens out the tint around the screen.
 
 *Reset* goes back to the factory camera colours. Do not use the remote for something else while a
 calibration runs.
@@ -426,18 +452,18 @@ on its network by mDNS), then tap yours. The box remembers it by its MAC address
 another address, the box finds it again by itself within a minute. Entering the address by hand still works
 (a comma typed on a phone keypad counts as a dot). The status line shows its LED count and version; the box adopts WLED's LED count and spreads it
 over the sides. Then, in the **LED** tab, set the LEDs per side and the strip start as usual (the RGB / RGBW
-type is not used with WLED: the colour order is set in WLED). In the **LED** tab, *White balance of the strip*:
-*Measure automatically* (projector on, any picture: the strip flashes white for about a minute while the camera
-corrects its light on the wall under the screen until it is neutral; a WS2815 strip comes out at about red 100 %,
-green 100 %, blue 28 %). Then, if you wish, adjust by eye with the **colour temperature** (6600 K changes nothing).
-Do the camera calibration (*4. Colour calibration*) first: the measurement uses its per-side tint. This card only shows
-with WLED: the MagicLink strip keeps the shaping of its own controller. Redo *4. Colour calibration* for the new strip. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
+type is not used with WLED: the colour order is set in WLED). Redo
+*4. Colour calibration* for the new strip, then set the *White balance of the strip* (**LED** tab) by eye: show white on
+the strip, look at the light on the wall next to something white, and move the **temperature** (too yellow or too blue)
+and the **tint** (too green or too pink, for a coloured wall) until it looks white. This card only shows with WLED: the
+MagicLink strip keeps the shaping of its own controller. *MagicLink* in the same place switches back at any time; while WLED is in use the box leaves the
 MagicLink alone.
 
 ## 9. Updates, SSH, factory reset
 
-**Updates.** Build a signed release, then install it from the remote (*Settings → Device → Install
-an update…*):
+**Updates.** Download the `.ambi` file from the [Releases](../../releases) page and install it from the remote
+(*Settings → Device → Install an update…*). A box only accepts updates signed with the key of its image: with an image
+you built yourself, build the update too:
 
 ```bash
 sh tools/bump-build.sh && sh tools/release-firmware.sh       # -> firmware/release/ambivision-<version>-<build>.ambi
@@ -492,6 +518,7 @@ the card). On a Linux computer, the backup file can also be copied from the card
 | LEDs switch on with the projector off | *Automatic on and off*: choose *Not very sensitive*; the gauge shows whether the motion bar crosses the line |
 | LEDs go to standby during a calm scene | choose *Very sensitive* or lengthen the delay |
 | Dark scenes: LEDs too dark or too bright | *Profile → Residual white in the dark* |
+| `http://ambivision.local` does not open | type `http://` in full; same network, and no guest network? Some Android phones and corporate networks do not resolve `.local`: use `http://<IP of the box>` |
 | The Mac app does not find the box | *System Settings → Privacy & Security → Local Network*: turn *AmbiVision Pro* on (its log shows `EHOSTUNREACH`) |
 | The phone app does not find the box | phone on the same Wi-Fi as the box; iOS: *Settings → AmbiVision → Local network* must be on |
 | Box unreachable after a change | power-cycle; remove the card to get the original system back |
@@ -505,6 +532,7 @@ public/      web remote (vanilla JS, PWA, no framework); protocol.js = protocol 
              net-client.js = network client shared by the Node server and the phone app
 server/      Node HTTP server + REST API + SSE stream, zero npm dependencies
 firmware/    camera firmware (C++20, static binary), see firmware/README.md
+integrations/ optional Matter bridge (Google Home, Alexa, Apple Home, Home Assistant)
 os/          Armbian overlays and root file system additions, see os/README.md and docs/ARMBIAN.md
 tools/       build, image, release and reference scripts; mock-device.js = fake box
 test/        Node tests (protocol, detection, lens, calibration references)
@@ -517,7 +545,9 @@ npm run demo                     # fake box + server
 make -C firmware/tests           # pure firmware modules on the host
 sh tools/test-firmware.sh        # all firmware tests in an emulated ARM Debian (Docker)
 sh tools/test-emmc-installer.sh  # eMMC installer against a fake eMMC (Docker)
-sh tools/package-release.sh      # clean images, signed update and license notices for a GitHub release
+sh tools/smoke-update.sh         # signed updates end to end: emulated firmware + fake releases (Docker)
+sh tools/smoke-cast.sh           # test pattern on a fake Cast device, end to end (Docker)
+sh tools/package-release.sh      # all the files of a GitHub release except the desktop installers (made by the CI)
 ```
 
 Conventions: the server and the web page have no npm dependencies; any protocol change comes with

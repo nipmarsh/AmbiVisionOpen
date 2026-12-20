@@ -134,6 +134,15 @@ export const build = {
     if (!Number.isFinite(+c)) throw new Error('Invalid pattern colour');
     return settings(` MIRE= {${Math.max(0, Math.min(11, Math.round(c)))}}\n`);
   },
+  // The same pattern shown on a Cast device by the web remote of the box: asked for (expires after 2 min unless sent
+  // again) or closed; search for devices; device to use (identifier, '' for none)
+  /** true: show the pattern on the Cast device, false: close it, 'renew': keep it (never starts it again) */
+  mireWant: (on) => settings(` MIRE_WANT= {${on === 'renew' ? 2 : on ? 1 : 0}}\n`),
+  castScan: () => settings(' CAST_SCAN={}\n'),
+  castDevice: (id) => {
+    if (!/^[\w-]{0,64}$/.test(id ?? '') || /_/.test(id ?? '')) throw new Error('Invalid Cast device');
+    return settings(` CAST_DEVICE= {${id ?? ''}}\n`);
+  },
   // WLED output (firmware extension): anti-flicker threshold in levels (0.3..2, sent in hundredths)
   wledOutput: ({ hold }) => {
     if (!Number.isFinite(+hold)) throw new Error('Invalid threshold');
@@ -413,10 +422,24 @@ export function parsePayload(text) {
     if (l != null && v('l') != null && v('c') != null) state.ledSmooth = { light: +v('l'), colour: +v('c') };
   }
   {
-    // test pattern served by the device: "MIRE= {colour} p{port}" (absent: the device does not serve it)
+    // test pattern served by the device: "MIRE= {colour} p{port} a{number of the last change}" (absent: not served)
     const l = lineOf(text, 'MIRE=');
-    const m = l?.match(/\{(\d+)\}\s*p\{(\d+)\}/);
-    if (m) state.mire = { c: +m[1], port: +m[2] };
+    const m = l?.match(/\{(\d+)\}\s*p\{(\d+)\}(?:\s*a\{(\d+)\})?/);
+    if (m) {
+      state.mire = { c: +m[1], port: +m[2] };
+      if (m[3]) {
+        state.mire.seq = +m[3];
+        // cast by the web remote of the box; null when it does not run
+        const c = lineOf(text, 'CAST=');
+        const g = (k) => c.match(new RegExp(`\\b${k}\\{([^}]*)\\}`))?.[1] ?? '';
+        state.cast = c && { id: g('d'), name: g('n'), state: g('s'), shown: +g('q') || 0, error: g('e') };
+        const f = lineOf(text, 'CAST_FOUND=');
+        state.castFound = f && {
+          scanning: /\bs\{1\}/.test(f),
+          devices: [...f.matchAll(/\bd\{([^}]*)\}/g)].map((x) => { const [id, name, model] = x[1].split('|'); return { id, name, model: model || '' }; }),
+        };
+      }
+    }
   }
   {
     const l = lineOf(text, 'LED_WHITE=');

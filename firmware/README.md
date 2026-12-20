@@ -12,8 +12,8 @@ keep working.
 
 | Area | From the original | Added |
 |---|---|---|
-| Capture | 4-corner rectification, capture zones, LED order, auto gain, profiles and sub-modes | mainline V4L2 camera, 1280×720 capture, lens distortion model, letterbox detection, dark-scene boost and residual white |
-| Calibration | — (`82` was never implemented) | box-driven exposure and camera calibration (`CALIBRATE=`), per-side tint (`ZONE_GAINS`) |
+| Capture | 4-corner rectification, capture zones, LED order, auto gain, profiles and sub-modes | mainline V4L2 camera, 1280×720 capture, lens distortion model, letterbox detection, residual white in dark scenes |
+| Calibration | — (`82` was never implemented) | box-driven exposure, camera and colour-matrix calibration (`CALIBRATE=`), tint per side (`ZONE_GAINS`) and per LED; test pattern page on port 8080 (`MIRE=`), shown by itself on a Cast device (`MIRE_WANT=`) |
 | Screen | photo (`UPDATE_CAMERA_VIEW` + `9`), corner search (`81`) | sub-pixel corner search + lens fit (`CALIBRATE={screen\|lens}`) |
 | MagicLink | frames, CRC, 16/24 bits, "half" mode, colour curves, pacing, Bluetooth and Wi-Fi | up to 511 LEDs, sync statistics, low-level colour balance of RGB strips |
 | Ambience | 5 effects, auto off (`AUTO_OFF_MOOD`: 180 min, else 24 h) | — |
@@ -36,6 +36,7 @@ src/camera.*           V4L2 capture + media pipeline         src/ledmapper.*    
 src/lens.h, lens_fit.* lens distortion model and fit         src/screenfinder.* screen corner search
 src/calib*.*           camera / exposure calibration         src/activity.*     motion standby
 src/hue*.*             Philips Hue                           src/ir.*           IR receiver
+src/wled.*, ddp.*      WLED output over DDP                  src/mire.*         test pattern page, Cast request
 src/updater.*          signed updates                        src/system.*       system commands (nmcli, LEDs…)
 src/settings_store.*   original settings file                src/core/*         loop, net, http, process, ini, audio, json, sha256
 ```
@@ -48,6 +49,7 @@ sh tools/build-firmware.sh             # static binary firmware/build/ambivision
 make -C firmware/tests                 # pure modules on the host (native compiler)
 make -C firmware/tests/core portable   # core: INI, JSON, SHA-256 on the host
 sh tools/test-firmware.sh              # all tests in an emulated armhf Debian trixie (Docker)
+sh tools/smoke-wled.sh                 # WLED output end to end; also smoke-update.sh and smoke-cast.sh (Docker)
 sh tools/deploy-firmware.sh <ip>       # push to a running box over SSH
 sh tools/bump-build.sh                 # next build number (Updater::BUILD), committed
 sh tools/release-firmware.sh           # signed .ambi release in firmware/release/
@@ -99,6 +101,9 @@ installs `runtime/ambivision_<n>` and restarts. A release also carries the Matte
 (`latest.json`: `"matter": {"file": "ambi-matter_<n>.mjs", "sha256": …}`, signed the same way; `AMBI_NO_MATTER=1`
 leaves it out): it is downloaded and verified with the binary (nothing is installed unless both are), installed as
 `runtime/ambi-matter_<n>.mjs` (the two newest are kept), and `ambi-matter.service` restarts on it by itself.
+It also carries the remote served by the box (`"web": {"file": "ambi-web_<n>.mjs", …}`, `ambi-web.service`), under the same
+rules, except that a source without this file (404: desktop apps up to 1.1.2) does not stop the update.
+End-to-end check of all these cases: `sh tools/smoke-update.sh`.
 
 **Rollback**: a boot counts as successful once the server has started and run for 20 s; a clean stop
 (SIGTERM, reboot, restart after an update) does not count. After 3 interrupted boots in a row
@@ -119,9 +124,12 @@ calibration keys):
 | `UPDATE_URL={http://…}` | update source |
 | `MAGIC_LINK_WIFI={0/1}` | MagicLink over Wi-Fi (UDP 45450) instead of Bluetooth |
 | `MAGIC_LINK_ADDR={aa:bb:cc:dd:ee:ff}` | MagicLink Bluetooth address; `{}` forgets it and starts the controller search |
-| `LED_WHITE= k{K} r{%} g{%} b{%}` | white balance of the WLED strip: a colour temperature (2000..8000, 6600 = neutral; channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`) times channel gains (15..100 %, 100 by default), in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
+| `LED_WHITE= k{K} t{tint} r{%} g{%} b{%}` | white balance of the WLED strip, set by eye: a green–magenta tint and a colour temperature (2000..8000, 6600 = neutral; channel gains `kelvinRgb(K) / kelvinRgb(6600)`, WLED's `colorKtoRGB`) times channel gains (15..100 %, 100 by default), in the LED tables; WLED strip only (the MagicLink strip keeps its controller's shaping); sent back by `5` |
 | `WLED= e{0/1} a{a.b.c.d} m{mac}` | WLED output (`wled.*`, `ddp.*`) instead of the MagicLink: `e{1}` needs an address (strict IPv4); `e{0}` keeps it. `m{}` (12 hex, optional) identifies the controller; a new address without it forgets the stored one (relearnt from `/json/info`). With WLED, up to 2048 LEDs (511 with the MagicLink; switching back with more spreads 511 over the sides) |
-| `MIRE= {0..11}` | colour of the test pattern the device serves over HTTP on port 8080 (`mire.*`: `GET /` the page, `GET /mire/state` `{"c":colour,"at":seq}`, polled every 500 ms by the page), numbered like `public/mire.html`; `5` sends `MIRE= {colour} p{8080}` while it listens |
+| `MIRE= {0..11}` | colour of the test pattern the device serves over HTTP on port 8080 (`mire.*`: `GET /` the page, `GET /mire/state` `{"c":colour,"at":seq,...}`, polled every 500 ms by the page), numbered like `public/mire.html`; `5` sends `MIRE= {colour} p{8080} a{seq}` while it listens |
+| `MIRE_WANT= {1\|0\|2}` | show the pattern on the chosen Cast device (1), close it (0), or keep it (2); expires after 2 min unless kept. A 2 that comes too late does nothing: it must not start the pattern over a film. Done by the web remote of the box (`server/pattern.js`), which reads `want`, `scan` and `device` in `/mire/state` and reports in `AMBI_WEB_DIR/cast.json` (default `/home/lufa/.ambi-web`). While it runs, `5` sends `CAST= d{id} n{name} s{idle\|starting\|shown\|failed\|taken} q{seq shown} e{reason}`: measure only once `q` equals the `a` of `MIRE=`. End to end: `sh tools/smoke-cast.sh` |
+| `CAST_SCAN={}` | search for Cast devices with a screen (about 3 s); result `CAST_FOUND= s{searching} d{id\|name\|model}...` |
+| `CAST_DEVICE= {id}` | device that shows the pattern (empty: none), kept by the web remote; erased by a factory reset |
 | `WLED_SCAN={}` | mDNS search for WLED controllers (`mdns.*`, PTR `_wled._tcp.local`, 3 s), each checked with `GET /json/info`; `5` then sends `WLED_FOUND= s{1 while searching} d{ip\|name\|leds\|mac}…` |
 | `IR_CLEAR` | forget learnt IR codes |
 | `DEBUG_LOG={0/1}` | persistent verbose log |

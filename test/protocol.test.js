@@ -279,6 +279,23 @@ test('WLED strip white balance: LED_WHITE= k{K}', () => {
   assert.throws(() => build.mire('x'));
   assert.deepEqual(parsePayload('5 MIRE= {2} p{8080}\n').state.mire, { c: 2, port: 8080 });
   assert.equal(parsePayload('5 LED_WHITE= k{3000}\n').state.mire, undefined);
+});
+
+test('test pattern on a Cast device: request, search, choice, report', () => {
+  assert.equal(build.mireWant(true), '4 MIRE_WANT= {1}\n');
+  assert.equal(build.mireWant(false), '4 MIRE_WANT= {0}\n');
+  assert.equal(build.mireWant('renew'), '4 MIRE_WANT= {2}\n');
+  assert.equal(build.castScan(), '4 CAST_SCAN={}\n');
+  assert.equal(build.castDevice('0a-F9'), '4 CAST_DEVICE= {0a-F9}\n');
+  assert.equal(build.castDevice(''), '4 CAST_DEVICE= {}\n');
+  assert.throws(() => build.castDevice('a}b'));
+  const { state } = parsePayload('5 MIRE= {2} p{8080} a{7}\n CAST= d{ab} n{Salon (1)} s{shown} q{7} e{}\n CAST_FOUND= s{0} d{ab|Salon|Google TV} d{cd|T\xe9l\xe9|}\n');
+  assert.deepEqual(state.mire, { c: 2, port: 8080, seq: 7 });
+  assert.deepEqual(state.cast, { id: 'ab', name: 'Salon (1)', state: 'shown', shown: 7, error: '' });
+  assert.deepEqual(state.castFound, { scanning: false, devices: [{ id: 'ab', name: 'Salon', model: 'Google TV' }, { id: 'cd', name: 'T\xe9l\xe9', model: '' }] });
+  // no web remote running on the box: said so, instead of keeping the last report
+  assert.equal(parsePayload('5 MIRE= {2} p{8080} a{8}\n').state.cast, null);
+  assert.equal(parsePayload('5 MIRE= {2} p{8080}\n').state.cast, undefined);
   // tint: green (-50) .. magenta (+50), clamped, sent with the temperature; read back
   assert.equal(build.ledWhite(4000, 12.4), '4 LED_WHITE= k{4000} t{12}\n');
   assert.equal(build.ledWhite(4000, -80), '4 LED_WHITE= k{4000} t{-50}\n');

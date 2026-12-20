@@ -261,6 +261,15 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         if (k == "OVERALL_BRIGHTNESS") { c.overallBrigthness = clampi(e.num(0, c.overallBrigthness), 0, 100); ch.colors = true; }
         else if (k == "CALIBRATE") { ch.calibrate = true; ch.calibName = e.groups.empty() ? std::string() : e.groups[0].value; }
         else if (k == "MIRE") ch.mire = clampi(e.num(0, 0), 0, 11);
+        else if (k == "MIRE_WANT") ch.mireWant = clampi(e.num(0, 0), 0, 2);
+        else if (k == "CAST_SCAN") ch.castScan = true;
+        else if (k == "CAST_DEVICE") {
+            const std::string id = e.groups.empty() ? std::string() : e.groups[0].value;
+            const bool ok = id.size() <= 64 && std::all_of(id.begin(), id.end(), [](char x) {
+                return (x >= '0' && x <= '9') || (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || x == '-';
+            });
+            if (ok) { ch.castDeviceSet = true; ch.castDevice = id; }
+        }
         else if (k == "BRIGHTNESS") {
             c.cLeftBrightness = clampi(e.byLabel('l', c.cLeftBrightness), 0, 100);
             c.cTopBrightness = clampi(e.byLabel('t', c.cTopBrightness), 0, 100);
@@ -630,7 +639,15 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     if (rt.motionValid)
         o << " MOTION_LIVE= m{" << rt.motionM100 << "} f{" << rt.motionFloor100 << "} t{" << rt.motionThr100 << "} a{"
           << (rt.motionActive ? 1 : 0) << "} g{" << rt.motionGain << "}\n";
-    if (rt.mirePort > 0) o << " MIRE= {" << rt.mireColour << "} p{" << rt.mirePort << "}\n";
+    if (rt.mirePort > 0) o << " MIRE= {" << rt.mireColour << "} p{" << rt.mirePort << "} a{" << std::to_string(rt.mireSeq) << "}\n";
+    if (rt.castRunning) {
+        o << " CAST= d{" << protoText(rt.castId) << "} n{" << protoText(rt.castName) << "} s{" << protoText(rt.castState) << "} q{"
+          << std::to_string(rt.castShown) << "} e{" << protoText(rt.castError) << "}\n";
+        o << " CAST_FOUND= s{" << b(rt.castScanning) << "}";
+        for (const Runtime::CastFound &d : rt.castFound)
+            o << " d{" << protoText(d.id) << "|" << protoText(d.name) << "|" << protoText(d.model) << "}";
+        o << "\n";
+    }
     if (rt.calibActive || rt.calibDone)
     {
         o << " CALIBRATION= a{" << (rt.calibActive ? 1 : 0) << "} s{" << rt.calibStep << "} {" << rt.calibPct << "} c{" << rt.calibCode

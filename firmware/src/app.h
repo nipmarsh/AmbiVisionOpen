@@ -4,6 +4,7 @@
 #include "core/loop.h"
 #include "bt_finder.h"
 #include "core/net.h"
+#include "mire.h"
 #include "model.h"
 #include "remote_proto.h"
 #include <cstdint>
@@ -96,6 +97,10 @@ private:
     bool mireListening_ = false;
     int mireColour_ = 0;
     unsigned mireSeq_ = 1;
+    mire::Want mireWant_;                   // pattern wanted on the Cast device (MIRE_WANT=)
+    int64_t castScanUntil_ = 0;             // CAST_SCAN=: asked of the web remote of the box for a few seconds
+    bool castDeviceSet_ = false;            // CAST_DEVICE= received since the start (the web remote keeps it)
+    std::string castDevice_;
     struct MireConn { core::TcpConn::Ptr sock; std::string buf; };
     std::vector<std::unique_ptr<MireConn>> mireConns_;
     void dropMireConn(MireConn *c);

@@ -10,12 +10,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <tuple>
 #include <vector>
 #include <sys/stat.h>
 #include <unistd.h>
 
 constexpr size_t MAX_BINARY = 64 * 1024 * 1024;   // binary refused beyond (H3 memory: 512 MB)
-constexpr size_t MAX_BRIDGE = 32 * 1024 * 1024;   // Matter bridge (one JavaScript file, ~6 MB)
+constexpr size_t MAX_BRIDGE = 32 * 1024 * 1024;   // Matter bridge, web remote (one JavaScript file each, ~6 MB at most)
 constexpr int JSON_TIMEOUT = 20000, BINARY_TIMEOUT = 300000;
 
 // Data on the medium before the rename (sys::fsyncPath): otherwise a power cut right after installation could
@@ -160,12 +161,21 @@ void Updater::check(bool install)
         std::transform(sha.begin(), sha.end(), sha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         // Imposed name: only an ambivision_<n> binary of the runtime folder can be written
         if (build <= 0 || file != "ambivision_" + std::to_string(build) || sha.size() != 64) return fail("invalid latest.json");
-        // Optional Matter bridge of the same build: "matter": {"file": "ambi-matter_<n>.mjs", "sha256": "<hex>"}
-        const std::string mfile = o["matter"]["file"].toString();
-        std::string msha = o["matter"]["sha256"].toString();
-        std::transform(msha.begin(), msha.end(), msha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        if (o.contains("matter") && (mfile != "ambi-matter_" + std::to_string(build) + ".mjs" || msha.size() != 64))
-            return fail("invalid latest.json (matter)");
+        // Optional files of the same build: "matter" and "web": {"file": "ambi-<name>_<n>.mjs", "sha256": "<hex>"}
+        std::vector<Extra> extras;
+        for (const auto &[key, label, optional] : {std::tuple{"matter", "Matter bridge", false}, std::tuple{"web", "web remote", true}}) {
+            if (!o.contains(key)) continue;
+            Extra x;
+            x.prefix = std::string("ambi-") + key + '_';
+            x.file = o[key]["file"].toString();
+            x.sha = o[key]["sha256"].toString();
+            x.label = label;
+            x.optional = optional;
+            std::transform(x.sha.begin(), x.sha.end(), x.sha.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (x.file != x.prefix + std::to_string(build) + ".mjs" || x.sha.size() != 64)
+                return fail(std::string("invalid latest.json (") + key + ")");
+            extras.push_back(std::move(x));
+        }
         if (build <= BUILD) {
             busy_ = false;
             state_ = "up to date (" + std::to_string(BUILD) + ")";
@@ -184,30 +194,32 @@ void Updater::check(bool install)
             busy_ = false;
             return;
         }
-        download(file, sha, build, mfile, msha);
+        download(file, sha, build, extras);
     });
 }
 
 // Downloads <url>/<file> and <file>.sig into runtime/.incoming_<file>, checks the SHA-256 then the RSA signature
 // (update_pub.pem). done(tmp) gets the verified file; on any failure fail() is called, the partial files and
-// alsoRemove (a file verified before) are deleted, and done is not called.
+// the staged ones (verified before) are deleted, and done is not called. missing: called instead on a 404, if given.
 void Updater::fetchSigned(const std::string &file, const std::string &sha, size_t maxBytes, int build,
-                          const std::string &alsoRemove, std::function<void(const std::string &)> done)
+                          const std::vector<Staged> &staged, std::function<void(const std::string &)> done,
+                          std::function<void()> missing)
 {
     const std::string pub = runtimeDir() + "/update_pub.pem";
-    const auto drop = [alsoRemove](const std::string &tmp) {
+    const auto drop = [staged](const std::string &tmp) {
         std::remove(tmp.c_str());
         std::remove((tmp + ".sig").c_str());
-        if (!alsoRemove.empty()) std::remove(alsoRemove.c_str());
+        for (const Staged &f : staged) std::remove(f.tmp.c_str());
     };
     core::http::Request rq;
     rq.url = url_ + '/' + file;
     rq.timeoutMs = BINARY_TIMEOUT;
     rq.maxBytes = maxBytes;
-    req_ = core::http::send(loop_, rq, [this, file, sha, build, pub, drop, done](const core::http::Response &r) {
+    req_ = core::http::send(loop_, rq, [this, file, sha, build, pub, drop, done, missing](const core::http::Response &r) {
         const std::string tmp = runtimeDir() + "/.incoming_" + file;
         if (!*alive_) return drop(tmp); // Updater being destroyed (aborted)
         req_.reset();
+        if (missing && r.error.empty() && r.status == 404) return missing();
         if (!httpError(r).empty()) return drop(tmp), fail(httpError(r));
         core::Sha256 h;
         h.update(r.body);
@@ -239,54 +251,67 @@ void Updater::fetchSigned(const std::string &file, const std::string &sha, size_
     });
 }
 
-// The binary, then the Matter bridge when the release carries one: nothing is installed unless both are verified
-void Updater::download(const std::string &file, const std::string &sha, int build, const std::string &mfile,
-                       const std::string &msha)
+// The binary, then the files that go with it: nothing is installed unless all of them are verified
+void Updater::download(const std::string &file, const std::string &sha, int build, const std::vector<Extra> &extras)
 {
     const std::string pub = runtimeDir() + "/update_pub.pem";
     if (!sys::fileExists(pub)) return fail("public key missing (" + pub + ")");
     state_ = "downloading " + std::to_string(build);
-    fetchSigned(file, sha, MAX_BINARY, build, {}, [this, file, build, mfile, msha](const std::string &tmp) {
-        if (mfile.empty()) return install(tmp, file, build, {}, {});
-        state_ = "downloading " + std::to_string(build) + " (Matter bridge)";
-        fetchSigned(mfile, msha, MAX_BRIDGE, build, tmp, [this, tmp, file, build, mfile](const std::string &mtmp) {
-            install(tmp, file, build, mtmp, mfile);
-        });
+    fetchSigned(file, sha, MAX_BINARY, build, {}, [this, file, build, extras](const std::string &tmp) {
+        fetchExtras(extras, 0, build, {{tmp, file, {}}});
     });
 }
 
-// Keeps the two newest runtime/ambi-matter_<n>.mjs (5-6 MB each): the newest runs, the other is the one before
-static void pruneBridges(const std::string &dir)
+void Updater::fetchExtras(const std::vector<Extra> &extras, size_t i, int build, const std::vector<Staged> &staged)
+{
+    if (i >= extras.size()) return install(staged, build);
+    const Extra x = extras[i];
+    state_ = "downloading " + std::to_string(build) + " (" + x.label + ")";
+    std::function<void()> missing;
+    if (x.optional) missing = [this, extras, i, build, staged, x]() {
+        logw("update: %s not provided by the source, skipped", x.file.c_str());
+        fetchExtras(extras, i + 1, build, staged);
+    };
+    fetchSigned(x.file, x.sha, MAX_BRIDGE, build, staged, [this, extras, i, build, staged, x](const std::string &tmp) {
+        std::vector<Staged> all = staged;
+        all.push_back({tmp, x.file, x.prefix});
+        fetchExtras(extras, i + 1, build, all);
+    }, missing);
+}
+
+// Keeps the two newest runtime/<prefix><n>.mjs (up to 6 MB each): the newest runs, the other is the one before
+static void pruneScripts(const std::string &dir, const std::string &prefix)
 {
     std::vector<int> builds;
     if (DIR *d = ::opendir(dir.c_str())) {
         while (const dirent *e = ::readdir(d)) {
             int n = 0;
             char tail[8] = {};
-            if (std::sscanf(e->d_name, "ambi-matter_%d%7s", &n, tail) == 2 && std::strcmp(tail, ".mjs") == 0 && n > 0) builds.push_back(n);
+            if (std::strncmp(e->d_name, prefix.c_str(), prefix.size()) == 0 &&
+                std::sscanf(e->d_name + prefix.size(), "%d%7s", &n, tail) == 2 && std::strcmp(tail, ".mjs") == 0 && n > 0) builds.push_back(n);
         }
         ::closedir(d);
     }
     std::sort(builds.rbegin(), builds.rend());
-    for (size_t i = 2; i < builds.size(); ++i) std::remove((dir + "/ambi-matter_" + std::to_string(builds[i]) + ".mjs").c_str());
+    for (size_t i = 2; i < builds.size(); ++i) std::remove((dir + '/' + prefix + std::to_string(builds[i]) + ".mjs").c_str());
 }
 
-// End of the installation: both files verified. The bridge goes first (its service restarts on it by itself);
-// the binary last, its rename is what makes the update happen.
-void Updater::install(const std::string &tmp, const std::string &file, int build, const std::string &mtmp,
-                      const std::string &mfile)
+// End of the installation, every file verified. The scripts go first (their services restart on them by
+// themselves); the binary (staged[0]) last, its rename is what makes the update happen.
+void Updater::install(const std::vector<Staged> &staged, int build)
 {
-    if (!mtmp.empty()) {
-        const std::string mdst = runtimeDir() + '/' + mfile;
-        ::chmod(mtmp.c_str(), 0644);
-        if (!sys::fsyncPath(mtmp) || std::rename(mtmp.c_str(), mdst.c_str()) != 0) {
-            std::remove(mtmp.c_str());
-            std::remove(tmp.c_str());
-            return fail("installation failed (Matter bridge)");
+    for (size_t i = 1; i < staged.size(); ++i) {
+        const Staged &x = staged[i];
+        ::chmod(x.tmp.c_str(), 0644);
+        if (!sys::fsyncPath(x.tmp) || std::rename(x.tmp.c_str(), (runtimeDir() + '/' + x.file).c_str()) != 0) {
+            for (const Staged &f : staged) std::remove(f.tmp.c_str());
+            return fail("installation failed (" + x.file + ")");
         }
         syncDir(runtimeDir());
-        pruneBridges(runtimeDir());
+        pruneScripts(runtimeDir(), x.prefix);
     }
+    const std::string tmp = staged[0].tmp;
+    const std::string file = staged[0].file;
     const std::string dst = runtimeDir() + '/' + file;
     state_ = "installing " + std::to_string(build);
     // Permissions set and data written to flash BEFORE the (atomic) rename: the binary only appears under its

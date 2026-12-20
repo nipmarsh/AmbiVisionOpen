@@ -409,6 +409,8 @@ void App::factoryReset()
     sys::resetSshPassword();
     // Matter bridge: forgets every assistant and takes a new pairing code at its next start (after the reboot)
     if (sys::fileExists(matterDir())) sys::writeFile(matterDir() + "/.reset", "1", true);
+    castDeviceSet_ = true; // the web remote forgets the Cast device (it reads this every second)
+    castDevice_.clear();
     std::weak_ptr<bool> alive = alive_;
     auto restart = [this, alive]() {
         const auto a = alive.lock();
@@ -420,6 +422,33 @@ void App::factoryReset()
     };
     sys::forgetWifi(restart);          // resale: no network of the owner left
     loop_->after(15000, restart);      // nmcli stuck: restart anyway
+}
+
+// Web remote of the box (server/pattern.js): AMBI_WEB_DIR/cast.json, what it casts and the devices it found. Trusted
+// only while that process is alive. `want`: request in progress; a result of an earlier one is not shown as its own.
+static void castStatus(rp::Runtime &rt, unsigned want)
+{
+    const std::string env = sys::env("AMBI_WEB_DIR");
+    std::string text;
+    if (!sys::readFile((env.empty() ? std::string("/home/lufa/.ambi-web") : env) + "/cast.json", text, 8192)) return;
+    core::Json o;
+    if (!core::Json::parse(text, o)) return;
+    const long long pid = o["pid"].toInt();
+    if (pid <= 0 || !sys::fileExists("/proc/" + std::to_string(pid))) return;
+    rt.castRunning = true;
+    rt.castId = o["id"].toString();
+    rt.castName = o["name"].toString();
+    rt.castState = o["state"].toString();
+    rt.castError = o["error"].toString();
+    rt.castShown = unsigned(o["shown"].toInt());
+    if (want && !rt.castId.empty() && unsigned(o["request"].toInt()) != want) {
+        rt.castState = "starting";
+        rt.castShown = 0;
+        rt.castError.clear();
+    }
+    rt.castScanning = rt.castScanning || o["scanning"].toBool();
+    for (const core::Json &d : o["found"].items())
+        rt.castFound.push_back({d["id"].toString(), d["name"].toString(), d["model"].toString()});
 }
 
 // Matter bridge (integrations/matter, its own service ambi-matter.service): installed when the runtime folder holds
@@ -512,6 +541,9 @@ rp::Runtime App::runtime() const
     rt.calibWaiting = jt.waiting;
     rt.mirePort = mireListening_ ? mire::PORT : 0;
     rt.mireColour = mireColour_;
+    rt.mireSeq = mireSeq_;
+    rt.castScanning = nowMs() < castScanUntil_; // asked for, not started yet
+    castStatus(rt, mireWant_.current(nowMs()));
     rt.calibAsk = jt.ask;
     rt.calibLog = jt.log;
     matterStatus(rt);
@@ -896,7 +928,14 @@ void App::newMireHttp(core::TcpConn::Ptr s)
     s->onData([this, c](const char *d, size_t n) {
         if (!c->sock) return;
         c->buf.append(d, n);
-        const std::string r = mire::respond(c->buf, mireColour_, mireSeq_);
+        mire::State st;
+        st.colour = mireColour_;
+        st.seq = mireSeq_;
+        st.want = mireWant_.current(nowMs());
+        st.scan = nowMs() < castScanUntil_;
+        st.deviceSet = castDeviceSet_;
+        st.device = castDevice_;
+        const std::string r = mire::respond(c->buf, st);
         if (r.empty()) return;
         c->sock->onData(nullptr);
         c->sock->write(r);
@@ -1144,6 +1183,10 @@ void App::handle(const std::string &command, const Reply &reply)
         if (ch.updateCameraView) engine_->requestPhoto(); // photo taken in the background, returned by "9"
         if (ch.wledScan) wled_->scan();
         if (ch.mire >= 0) { mireColour_ = ch.mire; ++mireSeq_; }
+        if (ch.mireWant == 2) mireWant_.renew(nowMs());
+        else if (ch.mireWant >= 0) mireWant_.set(ch.mireWant == 1, nowMs());
+        if (ch.castScan) castScanUntil_ = nowMs() + 3000; // read every second by the web remote
+        if (ch.castDeviceSet) { castDeviceSet_ = true; castDevice_ = ch.castDevice; }
         if (ch.calibrate) { // camera | cancel | undo | hold | release (outside any(): nothing to save)
             if (ch.calibName == "hold" || ch.calibName == "release") engine_->holdCalibration(ch.calibName == "hold");
             else if (ch.calibName == "exposure" || ch.calibName == "screen" || ch.calibName == "lens" || ch.calibName == "colours") engine_->startJob(ch.calibName);

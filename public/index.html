@@ -122,6 +122,7 @@
           <button data-v="10" data-i18n>Orange</button><button data-v="11" data-i18n>Skin tone</button><button data-v="1" data-i18n>Black</button>
         </div>
         <p class="hint" id="mireTip"></p>
+        <button class="btn wide" id="mireClose" data-i18n hidden>Close the test pattern</button>
       </div>
     </section>
 
@@ -129,6 +130,13 @@
     <section class="view" id="view-capture">
       <h2>Capture</h2>
       <p class="explain" data-i18n>In order, from 1 to 4. Steps 1 to 3 only need to be redone if the camera or the screen moves.</p>
+
+      <div class="card" id="castCard" hidden>
+        <div class="row-title"><span data-i18n>Show the test pattern on</span></div>
+        <p class="explain" data-i18n>The box can show the test pattern by itself on a Cast device (streaming box, Chromecast, TV…): it opens it for each step, changes its colour and closes it at the end. Choose the device you watch films on, because another path to the screen can change the colours. What it is playing stops.</p>
+        <div class="wled-found" id="castFound"></div>
+        <button class="btn wide" id="scanCast" data-i18n>Search for Cast devices</button>
+      </div>
 
       <div class="card">
         <div class="row-title"><span data-i18n>1. Locate the screen</span></div>
@@ -192,10 +200,10 @@
       <div class="card">
         <div class="devices" id="devices"></div>
         <div class="btns">
-          <button class="btn" id="discover" data-i18n>Search</button>
+          <button class="btn off-box" id="discover" data-i18n>Search</button>
           <button class="btn" id="refresh" data-i18n>Read the settings again</button>
         </div>
-        <div class="auto">
+        <div class="auto off-box">
           <label class="field grow"><span data-i18n>Manual IP</span><input id="manualIp" inputmode="decimal" placeholder="192.168.1.50"></label>
           <div class="segmented small" id="transport"><button data-v="udp">UDP</button><button data-v="tcp">TCP</button></div>
           <button class="btn" id="connectIp" data-i18n>Connect</button>
@@ -211,12 +219,13 @@
         <summary data-i18n>Set up the device Wi-Fi</summary>
         <ol class="steps">
           <li data-i18n>When it has no known Wi-Fi network (first boot, factory reset, moved house), the device opens the open network <b>ambivisionpro</b> for 10 minutes, about 90 s after power-on.</li>
-          <li data-i18n>Connect <b>the machine running the server</b> to that network.</li>
+          <li class="off-box" data-i18n>Connect <b>the machine running the server</b> to that network.</li>
+          <li class="on-box" hidden data-i18n>Connect your phone or computer to that network and open <b>http://10.42.0.1</b>.</li>
           <li data-i18n>Enter your <b>2.4 GHz</b> Wi-Fi (5 GHz is not supported) and send.</li>
         </ol>
         <label class="field"><span data-i18n>Network name (SSID)</span><input id="ssid" autocomplete="off"></label>
         <label class="field"><span data-i18n>Password</span><input id="wifiPw" type="password" autocomplete="off" placeholder="not read back: the device never sends it" data-i18n-attr="placeholder"></label>
-        <button class="btn primary wide" id="sendWifi" data-i18n>Send to the device (10.42.0.1)</button>
+        <button class="btn primary wide" id="sendWifi" data-i18n>Send to the device</button>
         <p class="hint" id="wifiResult"></p>
       </details>
 

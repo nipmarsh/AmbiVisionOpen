@@ -40,13 +40,16 @@ sh tools/smoke-wled.sh [leds] [follow]       # WLED output end to end: firmware 
 sudo sh tools/write-sd.sh <disk> [sd|emmc|file.img.xz]
 sh tools/bump-build.sh                       # BUILD + 1 in firmware/src/updater.h, committed
 sh tools/release-firmware.sh                 # signed .ambi update (key outside the repo); refuses a released build
-sh tools/package-release.sh                  # images + signed update + licence notices for a GitHub release
+sh tools/package-release.sh                  # all files of a GitHub release (images, signed update, demo, APK, licences) except the CI desktop installers
 
 cd desktop && npm install && npm start       # Electron (npm run dist:mac|win|linux to package)
 git tag v<desktop version> && git push origin v<desktop version>   # CI attaches installers + latest*.yml (ask first)
 AMBI_UPDATE_FEED=http://127.0.0.1:8099/ <app binary>   # desktop updater against a local folder, not GitHub
 cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
 cd integrations/matter && npm install && npm start   # Matter bridge (Google Home, Alexa): prints the pairing QR code
+sh tools/smoke-cast.sh                       # test pattern on a Cast device end to end: firmware + ambi-web in emulated armhf + fake device
+sh tools/smoke-update.sh                     # signed updates end to end: firmware in emulated armhf + fake releases
+sh tools/build-web.sh <out.mjs>              # the remote (server/ + public/) as one file for the box; tools/install-web.sh: older box
 sh tools/build-matter.sh <out.mjs>           # the bridge as one file (image, releases); tools/install-matter.sh: older box
 ```
 
@@ -94,6 +97,16 @@ browser / Electron / Capacitor WebView
   On the box it runs as `ambi-matter.service` (Debian's Node 20, the newest `runtime/ambi-matter_<build>.mjs`, data in
   `/home/lufa/.ambi-matter`); releases carry it next to the binary (`latest.json` `matter`), the updater verifies and
   installs both, and the firmware relays its `status.json` to the remote as `MATTER=`.
+- **The box serves the remote too** (`http://ambivision.local`, port 80): `ambi-web.service` runs the newest
+  `runtime/ambi-web_<build>.mjs`, which is `server/` with `public/` embedded (`globalThis.AMBI_ASSETS`), with `AMBI_ON_BOX=1`:
+  the client is `fixed` on 127.0.0.1 (no search) and the status carries `onBox` and `address` (the LAN address: show
+  that one, never `ip`). Releases carry it (`latest.json` `web`); it restarts on a newer file once no update is followed.
+  The name is mDNS from systemd-resolved. `server/guard.js` refuses public host names and cross-origin POSTs.
+- **Test pattern on a Cast device** (`server/cast.js` protocol, `server/pattern.js` follower; on the box only): remotes talk
+  only to the firmware (`CAST_SCAN`, `CAST_DEVICE`, `MIRE`, `MIRE_WANT`, renewed, 2 min expiry), `ambi-web` polls
+  `/mire/state` and answers through `cast.json`, which the firmware relays as `CAST=`. So it works from the phone app too.
+  In `app.js`, `castMire(c)` waits for the confirmed colour before a measurement; a failure falls back on the page opened
+  by hand. Never cast before the user has chosen a device, and never take it back from someone else's application.
 - `mobile/prepare.js` and `desktop/prepare.js` copy `public/` into the app. `mobile/www/` is generated:
   never edit it.
 - The UI is vanilla JS with no framework and no npm dependencies (keep it that way for `server/` and
