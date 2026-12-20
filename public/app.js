@@ -556,16 +556,25 @@ async function loadMireInfo() {
 // phone app has no server); otherwise the remote's own server serves it (GET/POST /api/mire)
 // On the box itself the device is 127.0.0.1: the address to show is the one the server gives
 const boxAddress = (s = status) => s.address || s.ip;
+// The name the box announces on the network (mDNS). Only a box whose web remote runs has it (CAST= is in its state),
+// and two boxes would both claim it: the IP address is shown instead
+const BOX_NAME = 'ambivision.local';
+const boxNamed = (s = status) => !!(s.onBox || S.cast) && new Set((s.devices || []).map((d) => d.name)).size < 2;
+const boxHost = (s = status) => (boxNamed(s) ? BOX_NAME : boxAddress(s));
+/** Name and IP address, for information: the IP address is still what SSH or a router page may need. */
+const boxLabel = (s = status) => (boxNamed(s) && boxAddress(s) ? `${BOX_NAME} (${boxAddress(s)})` : boxAddress(s));
 const boxMire = () => !!(S.mire?.port && status.ip);
 const mireFollows = () => boxMire() || !!mireInfo?.follow;
 /** Sets the colour of the pattern on the projector (the device's acknowledgement when it serves it). */
 const setMire = (c) => (boxMire() ? cmd('mire', c) : api('/api/mire', { c }).catch(() => { /* changed by hand */ }));
-const mireUrl = () => {
-  if (boxMire()) return `http://${boxAddress()}${S.mire.port === 80 ? '' : `:${S.mire.port}`}/`;
+const mireUrl = (host = boxHost()) => {
+  if (boxMire()) return `http://${host}${S.mire.port === 80 ? '' : `:${S.mire.port}`}/`;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
-  const host = local && mireInfo?.hosts?.length ? `${mireInfo.hosts[0]}:${mireInfo.port}` : location.host;
-  return `${location.protocol}//${host}${location.pathname.replace(/[^/]*$/, '')}mire.html?follow=1`;
+  const own = local && mireInfo?.hosts?.length ? `${mireInfo.hosts[0]}:${mireInfo.port}` : location.host;
+  return `${location.protocol}//${own}${location.pathname.replace(/[^/]*$/, '')}mire.html?follow=1`;
 };
+/** The same page by IP address, for a projector or TV whose browser does not know .local names; nothing if not needed. */
+const mireByIp = () => (boxMire() && boxNamed() && boxAddress() ? [t(' (or {url})', { url: mireUrl(boxAddress()) })] : []);
 // --- The pattern on a Cast device, shown by the web remote of the box (CAST=): asked for with MIRE_WANT=, which expires
 // after 2 min. A failure falls back on the page opened by hand, until the next calibration or comparison.
 const CAST_ERRORS = {
@@ -666,7 +675,7 @@ function renderCompare() {
   const url = mireFollows() ? mireUrl() : 'mire.html';
   const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
   $('#mireLink').replaceChildren(...(mireFollows()
-    ? [t('On the projector, open '), link, t(': it follows the buttons below.')]
+    ? [t('On the projector, open '), link, ...mireByIp(), t(': it follows the buttons below.')]
     : [t('Open the '), link, t(' on the projector and change its colour there (tap, or ← →).')]));
 }
 
@@ -875,7 +884,7 @@ function mireHint(what) {
   const url = mireFollows() ? mireUrl() : 'mire.html';
   const link = h('a', { href: url, target: '_blank', rel: 'noopener' }, mireFollows() ? url : t('test pattern'));
   return h('p', { class: 'hint' }, ...(mireFollows()
-    ? [t('Test pattern on the projector: open '), link, t(' full screen (F). It switches to {c} by itself.', { c: name })]
+    ? [t('Test pattern on the projector: open '), link, ...mireByIp(), t(' full screen (F). It switches to {c} by itself.', { c: name })]
     : [t('Open the '), link, t(' full screen on the projector and set it to {c} (tap, or ← →).', { c: name })]));
 }
 /** Sets the pattern and asks the user to start, with the pattern's address. */
@@ -1394,7 +1403,7 @@ function renderDevices() {
     box.append(h('div', {
       class: `device${d.ip === status.ip ? ' active' : ''}`,
       onclick: () => api('/api/select', { ip: d.ip, transport }).catch((e) => toast(e.message)),
-    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip === status.ip ? boxAddress() : d.ip), linkLine(d)),
+    }, h('div', {}, h('b', {}, d.name || 'AmbiVision'), h('small', {}, d.ip === status.ip ? boxLabel() : d.ip), linkLine(d)),
     h('span', {}, d.ip === status.ip ? (status.online ? t('Connected') : t('Offline')) : t('Select'))));
   }
   setTransport(status.transport || 'udp');
@@ -1937,7 +1946,7 @@ function renderSettings() {
   $('#setTimeBtn').hidden = !!S.deviceTime?.ntp;
   kv.replaceChildren(...[
     [t('Model / firmware'), S.deviceName || '—'],
-    [t('Address'), boxAddress() || '—'],
+    [t('Address'), boxLabel() || '—'],
     ['Transport', (status.transport || 'udp').toUpperCase()],
     [t('Wi-Fi network'), S.networkName || '—'],
     [t('Device time'), S.deviceTime ? `${new Date((S.deviceTime.epoch * 1000) + (Date.now() - S.deviceTime.at)).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: S.deviceTime.tz || 'UTC', dateStyle: 'short', timeStyle: 'short' })} (${S.deviceTime.tz || '?'}${S.deviceTime.ntp ? t(', synchronised over the Internet') : ''})` : '—'],
@@ -2018,10 +2027,10 @@ function renderConnect(s) {
         h('li', {}, t('The box is found a few seconds later, no restart needed.'))),
       h('div', { class: 'btns' }, searchAgain));
   } else if (Date.now() - offlineSince < SEARCH_GRACE_MS) {
-    card.replaceChildren(h('h3', { class: 'spin' }, s.ip ? t('Connecting to AmbiVision ({ip})…', { ip: boxAddress(s) }) : t('Looking for your AmbiVision on the network…')));
+    card.replaceChildren(h('h3', { class: 'spin' }, s.ip ? t('Connecting to AmbiVision ({ip})…', { ip: boxHost(s) }) : t('Looking for your AmbiVision on the network…')));
   } else {
     card.replaceChildren(
-      h('h3', {}, s.ip ? t('AmbiVision ({ip}) is not answering', { ip: boxAddress(s) }) : t('No AmbiVision found yet')),
+      h('h3', {}, s.ip ? t('AmbiVision ({ip}) is not answering', { ip: boxLabel(s) }) : t('No AmbiVision found yet')),
       h('ul', {},
         h('li', {}, t('Is the box plugged in? Its front LED is green when it is ready.')),
         h('li', {}, t('Is this device on the same Wi-Fi as the box? A guest network blocks it.')),

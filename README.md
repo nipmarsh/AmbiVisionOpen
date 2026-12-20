@@ -334,9 +334,9 @@ total* computes the sides from a total count. The box applies the new layout wit
 ### 1. Locate the screen
 
 Show a **bright** picture full screen: the white test pattern or a bright video. The box serves the test pattern
-itself: open `http://<box address>:8080/` full screen on the projector (Google TV, a browser on the source...); its
-colour then follows the remote, from any remote (phone app included). [public/mire.html](public/mire.html) is the
-same pattern, changed by hand.
+itself: open `http://ambivision.local:8080/` (or `http://<IP of the box>:8080/`) full screen on the projector (Google
+TV, a browser on the source...); its colour then follows the remote, from any remote (phone app included).
+[public/mire.html](public/mire.html) is the same pattern, changed by hand.
 
 With a Cast device (streaming box, Chromecast, TV or projector with Cast, any brand), the box can do this alone: under
 *Show the test pattern on*, search, then choose the device you watch films on (another path to the screen can change

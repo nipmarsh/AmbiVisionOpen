@@ -133,6 +133,7 @@ const FR = {
   "black": "noir",
   "dark grey": "gris foncé",
   "Test pattern on the projector: open ": "Mire sur le projecteur : ouvre ",
+  " (or {url})": " (ou {url})",
   " full screen (F). It switches to {c} by itself.": " en plein écran (F). Elle passe en {c} toute seule.",
   " full screen on the projector and set it to {c} (tap, or ← →).": " en plein écran sur le projecteur et mets-la en {c} (toucher, ou ← →).",
   " on the projector and change its colour there (tap, or ← →).": " sur le projecteur et change sa couleur là-bas (toucher, ou ← →).",

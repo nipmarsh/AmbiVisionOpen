@@ -100,7 +100,8 @@ browser / Electron / Capacitor WebView
 - **The box serves the remote too** (`http://ambivision.local`, port 80): `ambi-web.service` runs the newest
   `runtime/ambi-web_<build>.mjs`, which is `server/` with `public/` embedded (`globalThis.AMBI_ASSETS`), with `AMBI_ON_BOX=1`:
   the client is `fixed` on 127.0.0.1 (no search) and the status carries `onBox` and `address` (the LAN address: show
-  that one, never `ip`). Releases carry it (`latest.json` `web`); it restarts on a newer file once no update is followed.
+  that one, never `ip`). `app.js` shows `ambivision.local` (`boxHost`, `boxLabel`) when the box announces it, with the
+  IP beside it. Releases carry it (`latest.json` `web`); it restarts on a newer file once no update is followed.
   The name is mDNS from systemd-resolved. `server/guard.js` refuses public host names and cross-origin POSTs.
 - **Test pattern on a Cast device** (`server/cast.js` protocol, `server/pattern.js` follower; on the box only): remotes talk
   only to the firmware (`CAST_SCAN`, `CAST_DEVICE`, `MIRE`, `MIRE_WANT`, renewed, 2 min expiry), `ambi-web` polls
