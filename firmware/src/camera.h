@@ -46,7 +46,7 @@ public:
     Camera(const Camera &) = delete;
     Camera &operator=(const Camera &) = delete;
     ~Camera();
-    bool open(const std::string &dev = "/dev/video0", int width = 640, int height = 480, int fps = 30);
+    bool open(int width = 640, int height = 480, int fps = 30); // the node is found by name (camnode.h)
     void close();
     // Formats of the sensor and of the CSI bridge; true if there is no pipeline to set up
     static bool configurePipeline(int width, int height, int fps);

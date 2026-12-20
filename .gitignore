@@ -37,6 +37,7 @@ firmware/tests/test_bt_finder
 firmware/tests/test_ddp
 firmware/tests/test_mdns
 firmware/tests/test_mire
+firmware/tests/test_camnode
 
 # Matter bridge pairing data (fabric keys): private
 integrations/matter/.local/

@@ -1,4 +1,5 @@
 #include "camera.h"
+#include "camnode.h"
 #include "log.h"
 #include <algorithm>
 #include <cerrno>
@@ -55,22 +56,31 @@ static bool subdevSetFormat(const std::string &node, int pad, int w, int h, int 
     return ok;
 }
 
-static void findSubdevs(std::string &sensor, std::string &bridge)
+static std::vector<cam::Node> videoNodes()
 {
+    std::vector<cam::Node> out;
     if (DIR *d = opendir("/sys/class/video4linux")) {
         while (dirent *e = readdir(d)) {
             const std::string n = e->d_name;
-            if (n.rfind("v4l-subdev", 0) != 0) continue;
+            if (n[0] == '.') continue;
             char name[128] = {0};
             const int fd = ::open(("/sys/class/video4linux/" + n + "/name").c_str(), O_RDONLY | O_CLOEXEC);
             if (fd < 0) continue;
             const ssize_t r = ::read(fd, name, sizeof name - 1);
             ::close(fd);
-            const std::string nm = r > 0 ? std::string(name, size_t(r)) : std::string();
-            if (nm.find("ov5640") != std::string::npos) sensor = "/dev/" + n;
-            else if (nm.find("csi-bridge") != std::string::npos) bridge = "/dev/" + n;
+            out.push_back({n, r > 0 ? std::string(name, size_t(r)) : std::string()});
         }
         closedir(d);
+    }
+    return out;
+}
+
+static void findSubdevs(std::string &sensor, std::string &bridge)
+{
+    for (const cam::Node &v : videoNodes()) {
+        if (v.node.rfind("v4l-subdev", 0) != 0) continue;
+        if (v.name.find("ov5640") != std::string::npos) sensor = "/dev/" + v.node;
+        else if (v.name.find("csi-bridge") != std::string::npos) bridge = "/dev/" + v.node;
     }
 }
 
@@ -138,9 +148,14 @@ int Camera::bufIoctl(int op, kabi::V4l2Buffer32 &b)
     return 0;
 }
 
-bool Camera::open(const std::string &dev, int width, int height, int fps)
+bool Camera::open(int width, int height, int fps)
 {
     close();
+    const std::string dev = cam::pickCapture(videoNodes());
+    if (dev.empty()) {
+        logw("camera: no capture device");
+        return false;
+    }
     const char *zc = std::getenv("AMBI_CAM_ZEROCOPY");
     zeroCopy_ = zc && *zc == '1';
     fd_ = ::open(dev.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);

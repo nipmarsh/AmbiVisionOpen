@@ -32,7 +32,7 @@ src/magiclink_proto.*  MagicLink protocol (pure, tested)     src/magiclink.*    
 src/remote_proto.*     port 45457 protocol (pure, tested)    src/app.*          45457 server, wiring
 src/audio_fx.*         FFT + audio effects (pure, tested)    src/audio_input.*  microphone (ALSA)
 src/effects.*          ambience + smoothing (pure)           src/engine.*       capture thread
-src/camera.*           V4L2 capture + media pipeline         src/ledmapper.*    image -> LED colours
+src/camera.*, camnode.h  V4L2 capture + media pipeline       src/ledmapper.*    image -> LED colours
 src/lens.h, lens_fit.* lens distortion model and fit         src/screenfinder.* screen corner search
 src/calib*.*           camera / exposure calibration         src/activity.*     motion standby
 src/hue*.*             Philips Hue                           src/ir.*           IR receiver

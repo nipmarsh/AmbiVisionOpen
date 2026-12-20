@@ -926,9 +926,9 @@ void Engine::run()
         int64_t now = monoUs();
         if (!cam.isOpen() && now >= retryCam) {
             // 1280×720 (double resolution) if requested, 640×480 fallback if the pipeline refuses it
-            bool opened = wantHd && cam.open("/dev/video0", 1280, 720, 30);
+            bool opened = wantHd && cam.open(1280, 720, 30);
             if (!opened && wantHd) logw("camera: 1280×720 unavailable, falling back to 640×480");
-            if (!opened) opened = cam.open("/dev/video0", 640, 480, 60);
+            if (!opened) opened = cam.open(640, 480, 60);
             camHd = opened && cam.width() == 1280;
             if (opened) {
                 mapper.configure(c, cam.width(), cam.height()); // zones in pixels of the new resolution
