@@ -222,10 +222,15 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
    what is left is below r+g+b = 30, where one level of a channel is a large change of hue. Then `fx::toStripEncoding`:
    the camera's colours are sRGB-encoded, the strip raises values to GAMMAS (1.5); read as is they lost a quarter of
    their saturation, so each LED keeps its brightest channel and the others keep the linear ratios. Then `fx::Smoother`: time-based smoothing
-   with an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
+   with a fast path for real changes (a difference above
+   the noise goes faster than noise, at a pace the smoothing setting still controls, 0 = immediate, 30 = one slow pace), an output hysteresis (`HOLD`, 0.8 level: ±1 shimmer in dark scenes, 22 values per frame, down to 1.3) (frame-rate independent), mixing with the average colour, an
    eye-strain change limit and a residual-white floor. The parameters come from the capture profile
    (`fx::profileFor`). The floor is ADDED to each LED's light in the strip's linear light and fades out at
    `kFloorFade` × itself: when it replaced every LED below it, raising DARK_FLOOR flattened the strip to one white.
+   In a dark scene (strip's mean light below `kLiftTarget` × the floor) every LED's light is multiplied, up to `kLiftMax`,
+   and the floor's white shrinks to half: the white alone gave every LED nearly the same light (replayed films: 9–21 % of the
+   picture's contrast kept on dark pictures, 41–43 % lifted, at the same light; SpongeBob, correlation per LED 0.73 → 0.86).
+   The lift rises over 1 s and falls at once (no flash on a cut). A black picture gets about 56 % of the floor's light.
    A dark LED keeps colour only from what the camera sees at THAT LED (not the average mixed in, 50 % by default):
    otherwise dark scenes went red (every black edge showed the average's tint).
    To tune the colour chain on real scenes: the debug raw recording (`RawDump` in `engine.cpp`, `touch

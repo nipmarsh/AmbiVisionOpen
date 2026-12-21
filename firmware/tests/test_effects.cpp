@@ -114,10 +114,21 @@ int main()
         std::vector<uint8_t> in = {0, 1, 0, 64, 48, 37}, out; // LED 0 black, LED 1 brown (the shoulder)
         const float avg[3] = {36, 23, 16};
         for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 0.21f); // gain 143: compensation 0.21
-        CHECK(std::abs(int(out[0]) - int(out[2])) <= 1 && std::abs(int(out[0]) - 30) <= 1); // neutral floor
+        CHECK(std::abs(int(out[0]) - int(out[2])) <= 1 && out[0] >= 19 && out[0] <= 30); // neutral floor (lifted scene: shrunk)
         // the LED that sees a colour keeps part of it, in proportion to its light below the floor
         CHECK(out[3] > out[5] + 1);
         CHECK(out[3] - out[5] < 64 - 37);
+    }
+    {   // the same with a BRIGHT average (a sky, no gain compensation): the share of colour a black LED keeps is set by
+        // what the camera sees there, not by the level the mixed-in average gives it (0.66 of the sky's teal, replayed film)
+        fx::Profile pr;
+        pr.smoothing = 0; pr.mixing = 20; pr.eyestrain = 0; pr.darkFloor = 29.5f;
+        fx::Smoother sm;
+        std::vector<uint8_t> in = {0, 1, 2}, out;
+        const float avg[3] = {134, 155, 158};
+        for (int k = 0; k < 60; ++k) sm.process(pr, in, avg, out, 1.f / 30, 1.f);
+        CHECK(std::abs(int(out[0]) - int(out[2])) <= 1 && std::abs(int(out[1]) - int(out[2])) <= 1); // neutral
+        CHECK(std::abs(int(out[0]) - 20) <= 2); // the floor, shrunk by the lift: 30 x (1/2 + 1/16)^(1/1.5)
     }
     {   // the floor is ADDED to the light: LEDs keep their order above it, it fades out on bright LEDs, 0 = black
         fx::Profile pr;
@@ -134,6 +145,29 @@ int main()
         fx::Smoother s0;
         for (int k = 0; k < 10; ++k) s0.process(pr, black, avg, o2, 1.f / 30, 1.f);
         CHECK(o2[0] == 0 && o2[1] == 0 && o2[2] == 0);
+    }
+    {   // dark scene lift: a dim picture's differences between LEDs are multiplied up to about the floor's light,
+        // instead of drowning under the same white; a bright picture is untouched, and the lift falls at once on a cut
+        fx::Profile pr;
+        pr.smoothing = 0; pr.mixing = 0; pr.eyestrain = 0; pr.darkFloor = 30;
+        const float avg[3] = {0, 0, 0};
+        std::vector<uint8_t> dim = {4, 4, 4, 12, 12, 12, 24, 6, 3}, out; // grey 4, grey 12, a dim orange
+        fx::Smoother sm;
+        for (int k = 0; k < 90; ++k) sm.process(pr, dim, avg, out, 1.f / 30, 1.f); // 3 s: the lift has risen
+        CHECK(sm.lift() > 3.f && sm.lift() <= fx::kLiftMax);
+        const double Lf = std::pow(30 / 255.0, 1.5);
+        auto unlifted = [&](double v) { const double L = std::pow(v / 255.0, 1.5); return 255 * std::pow(L + Lf * std::max(0.0, 1 - L / (3 * Lf)), 1 / 1.5); };
+        CHECK(out[3] - out[0] > 2 * (unlifted(12) - unlifted(4)));        // more of the picture's contrast
+        CHECK(out[6] - out[8] > out[3] - out[0]);                          // the orange stays a colour
+        CHECK(out[0] > 20);                                                // not darker than the floor
+        std::vector<uint8_t> bright = {200, 200, 200, 120, 120, 120, 90, 40, 20};
+        sm.process(pr, bright, avg, out, 1.f / 30, 1.f);
+        CHECK(sm.lift() == 1.f);                                           // at once
+        CHECK(out[0] == 200 && out[3] == 120);                             // untouched
+        pr.darkFloor = 0; // no floor: no lift
+        fx::Smoother s0;
+        for (int k = 0; k < 90; ++k) s0.process(pr, dim, avg, out, 1.f / 30, 1.f);
+        CHECK(s0.lift() == 1.f && out[0] <= 4 && out[3] <= 12);
     }
     {   // camera encoding (sRGB) -> strip encoding: grey and the brightest channel kept, linear ratios kept at gamma 1.5
         auto lin = [](double v) { v /= 255; return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
@@ -163,15 +197,70 @@ int main()
     }
     {   // black bars: a dark scene does not widen them, content shrinks them at once, a new format settles
         bars::Tracker tr;
+        const bool sharp[4] = {true, true, false, false}, none[4] = {false, false, false, false}, all[4] = {true, true, true, true};
         const float scope[4] = {22, 22, 0, 0}, dark[4] = {22, 40, 80, 60}, full[4] = {0, 0, 0, 0};
-        for (int i = 0; i < 200; ++i) tr.update(scope);
+        for (int i = 0; i < 200; ++i) tr.update(scope, sharp);
         CHECK(std::fabs(tr.smooth(0) - 22) < 0.1f && tr.smooth(2) < 0.1f);
-        for (int i = 0; i < 150; ++i) tr.update(dark); // 5 s of dark scene
-        CHECK(std::fabs(tr.smooth(1) - 22) < 0.1f && tr.smooth(2) < 0.1f && tr.smooth(3) < 0.1f);
-        tr.update(full); // a full-height picture: the bars are smaller
+        for (int i = 0; i < 1800; ++i) tr.update(dark, none); // a minute of dark scene
+        CHECK(std::fabs(tr.smooth(0) - 22) < 0.1f && std::fabs(tr.smooth(1) - 22) < 0.1f);
+        CHECK(tr.smooth(2) < 0.1f && tr.smooth(3) < 0.1f);
+        tr.update(full, none); // a full-height picture: the bars are smaller
         CHECK(tr.target(0) == 0 && tr.target(1) == 0);
-        for (int i = 0; i < bars::Tracker::WINDOW + 120; ++i) tr.update(scope); // back to scope for good
+        for (int i = 0; i < bars::Tracker::WINDOW + 120; ++i) tr.update(scope, sharp); // back to scope for good
         CHECK(std::fabs(tr.smooth(0) - 22) < 0.5f);
+        // real bars come in pairs: a dark object with a sharp edge on one side only is no bar, however long it stays
+        bars::Tracker one;
+        const float left[4] = {0, 0, 60, 0}, uneven[4] = {30, 12, 60, 20};
+        for (int i = 0; i < 200; ++i) one.update(full, all);
+        for (int i = 0; i < 1800; ++i) one.update(left, all);
+        for (int i = 0; i < 1800; ++i) one.update(uneven, all);
+        for (int k = 0; k < 4; ++k) CHECK(one.target(k) == 0 && one.smooth(k) < 0.1f);
+        // corners a little off: each side keeps its own bar, within PAIR lines
+        bars::Tracker off;
+        const float near2[4] = {22, 24, 0, 0};
+        for (int i = 0; i < 400; ++i) off.update(near2, sharp);
+        CHECK(off.target(0) == 22 && off.target(1) == 24);
+        // the film starts on a dark scene: no bar is invented before one has been seen
+        bars::Tracker start;
+        for (int i = 0; i < 600; ++i) start.update(dark, none);
+        for (int k = 0; k < 4; ++k) CHECK(start.target(k) == 0);
+        // dark scenes between two lit ones do not restart the count: scope settles once seen long enough
+        bars::Tracker cut;
+        for (int i = 0; i < 100; ++i) cut.update(full, all);
+        for (int k = 0; k < 4; ++k) {
+            for (int i = 0; i < 100; ++i) cut.update(scope, sharp);
+            for (int i = 0; i < 100; ++i) cut.update(dark, none);
+        }
+        CHECK(cut.target(0) == 22 && cut.target(1) == 22);
+        // an edge is sharp when the light rises by EDGE over a few lines; a dark picture fading in is not
+        CHECK(bars::sharpEdge(2, 20) && !bars::sharpEdge(8, 14));
+    }
+    {   // smoothing: a real change goes through in a few pictures, small ones (camera noise) stay smoothed
+        fx::Profile pr;
+        pr.smoothing = 15; pr.mixing = 0; pr.eyestrain = 0; pr.darkFloor = 0;
+        const float avg[3] = {0, 0, 0};
+        auto step = [&](int smoothing, int from, int to, int pictures) {
+            pr.smoothing = smoothing;
+            fx::Smoother sm;
+            std::vector<uint8_t> in(3, uint8_t(from)), out;
+            for (int k = 0; k < 5; ++k) sm.process(pr, in, avg, out);
+            in.assign(3, uint8_t(to));
+            for (int k = 0; k < pictures; ++k) sm.process(pr, in, avg, out);
+            return int(out[0]);
+        };
+        CHECK(step(15, 60, 160, 1) >= 85 && step(15, 60, 160, 1) <= 92); // 29 % in one picture (17 % with one pace)
+        CHECK(step(15, 160, 60, 3) == 220 - step(15, 60, 160, 3));       // down as fast as up
+        CHECK(step(15, 100, 103, 1) <= 101);                             // 3 levels: slow
+        CHECK(step(15, 100, 103, 40) == 103);                            // but it gets there
+        // the setting is felt over its whole range on a scene cut, and 30 is as soft as one pace for everything
+        int last = 161;
+        for (int s = 0; s <= 30; s += 5) {
+            const int v = step(s, 60, 160, 2);
+            CHECK(v <= last - (s ? 4 : 1));
+            last = v;
+        }
+        CHECK(std::abs(step(30, 60, 160, 2) - 77) <= 1); // 100 x (1 - (10/11)^2)
+        CHECK(step(0, 60, 160, 1) == 160);
     }
     return report("effects");
 }

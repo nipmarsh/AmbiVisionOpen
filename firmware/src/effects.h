@@ -40,6 +40,13 @@ void trustedAverage(const float in[3], float out[3]);
 
 // The dark floor fades out once the LED's own light reaches kFloorFade × the floor (Smoother::process).
 constexpr float kFloorFade = 3.f;
+// Dark scenes, lifted (Smoother::process): when the strip's mean light is below kLiftTarget × the floor, the light of
+// every LED is multiplied (at most kLiftMax) up to it, and the floor's added white shrinks towards kLiftKeep of
+// itself. The white floor alone gave every LED of a dark scene nearly the same white: replayed films (two, 25 min),
+// on dark pictures the strip kept 9-12 % of the picture's contrast and 34-45 % of its saturation, 41-43 % and
+// 70-71 % lifted, at the same light. The lift rises over kLiftRise seconds and falls at once (no flash on a cut to a
+// bright scene); a black picture keeps its floor (lifted black is still black, and the floor shrinks only by half).
+constexpr float kLiftTarget = 1.3f, kLiftMax = 8.f, kLiftKeep = 0.5f, kLiftRise = 1.f;
 
 // Colours from the camera's encoding (sRGB, as the colour matrix and the spatial smoothing take them) to the strip's
 // (the output tables raise values to the GAMMAS power, 1.5 by default): each LED keeps its brightest channel, the
@@ -67,6 +74,12 @@ void spatialSmooth(std::vector<uint8_t> &rgb, const unsigned sides[4], float lig
 // Temporal smoothing based on real elapsed time (dt, seconds), not on the number of frames: the result no
 // longer depends on the camera rate. The constants reproduce exactly the former per-frame smoothing at
 // 30 fps (reference): alpha(dt) = 1 - (1 - alpha30)^(30·dt), change limit = step30 × 30 × dt.
+// That pace is for small differences (camera noise). A difference past FAST_LO × the smoothing setting is a real
+// change of the picture and goes faster, fully at FAST_HI × the setting (at 15: from 3 to 15 levels). The setting s
+// sets that pace too, 1 / (1 + s² / 90) per picture: immediate at 0, as slow as small differences at 30. (A fixed
+// 80 % per picture left the setting without any visible effect.) Film replayed, half of a scene cut at settings
+// 0 / 10 / 15 / 20 / 30: 51 / 77 / 113 / 160 / 257 ms (one pace for everything: 51 / 133 / 173 / 207 / 257), with no
+// more shimmer in still scenes from 15 up.
 class Smoother {
 public:
     static constexpr float REF_FPS = 30.f;
@@ -77,15 +90,19 @@ public:
     void process(const Profile &p, const std::vector<uint8_t> &in, const float avg[3], std::vector<uint8_t> &out,
                  float dt = 1.f / REF_FPS, float gainComp = 1.f, std::vector<uint16_t> *fine = nullptr);
     // fine (optional): the same colours × 256, before the output hysteresis and rounding (WLED rounds at the end)
-    void reset() { state_.clear(); held_.clear(); }
+    void reset() { state_.clear(); held_.clear(); lift_ = 1.f; }
+    float lift() const { return lift_; } // current dark-scene lift (1 = none)
     // Output hysteresis: a channel moves to a new whole value only once the smoothed colour is this far from
     // the one shown (measured on a dark film: ~22 values per frame went up 1 then down 1, mostly at levels 0..15,
     // where 1 level is up to 20 % of the light on the strip: a shimmer)
     static constexpr float HOLD = 0.8f;
+    static constexpr float FAST_LO = 0.2f, FAST_HI = 1.f;
 private:
     std::vector<float> state_;
     std::vector<uint8_t> held_; // last whole values sent
     std::vector<float> conf_; // per LED: the camera sees a real colour (1) or only noise (0)
+    std::vector<float> lin_;  // per LED, this frame: light on the strip (linear) before the floor
+    float lift_ = 1.f;
 };
 
 } // namespace fx

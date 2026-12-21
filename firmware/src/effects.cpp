@@ -167,6 +167,10 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     const float frames = dt * REF_FPS;               // number of elapsed "frames at 30 fps"
     const float a30 = 1.f / (1.f + std::max(0, std::min(30, p.smoothing)) / 3.f); // 0 -> immediate, 30 -> ~0.09
     const float alpha = a30 >= 1.f ? 1.f : 1.f - std::pow(1.f - a30, frames);
+    const float sm = float(std::max(0, std::min(30, p.smoothing)));
+    const float fast30 = 1.f / (1.f + sm * sm / 90.f); // pace of a real change: 0 -> immediate, 30 -> a30
+    const float fast = fast30 >= 1.f ? 1.f : 1.f - std::pow(1.f - fast30, frames);
+    const float fastLo = FAST_LO * sm, fastK = 1.f / std::max(0.1f, (FAST_HI - FAST_LO) * sm);
     const float mix = std::max(0, std::min(100, p.mixing)) / 100.f;
     const float maxStep = p.eyestrain > 0 ? std::max(2.f, 255.f - std::min(250, p.eyestrain)) * frames : 255.f;
     // Target = input × (1 - mix) + average × mix (constant terms hoisted out of the loop); loop per LED over
@@ -195,6 +199,18 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
     const float Lf = DARK_FLOOR > 0.f ? std::pow(DARK_FLOOR / 255.f, gm) : 0.f; // floor in linear light
     const float fadeL = Lf > 0.f ? 1.f / (kFloorFade * Lf) : 0.f;
     const float invComp = gainComp > 0 ? 1.f / gainComp : 1.f;
+    if (Lf > 0.f) lin_.resize(n);
+    float sumL = 0.f;
+    auto put = [&](size_t i, float r, float g, float b) { // output: fine values, then the hysteresis
+        const float v3[3] = {r, g, b};
+        for (int c = 0; c < 3; ++c) {
+            const float v = std::max(0.f, std::min(255.f, v3[c]));
+            if (fine) (*fine)[i + size_t(c)] = uint16_t(std::lround(v * 256.f) > 65535 ? 65535 : std::lround(v * 256.f));
+            uint8_t &h = held_[i + size_t(c)];
+            if (std::fabs(v - float(h)) >= HOLD) h = uint8_t(v + 0.5f);
+            dst[i + size_t(c)] = h;
+        }
+    };
     for (size_t i = 0; i < n; i += 3) {
         float t[3];
         for (int c = 0; c < 3; ++c) t[c] = p.average ? base[c] : src[i + c] * k + base[c];
@@ -203,7 +219,11 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         const float own = p.average ? tmax * invComp : float(std::max(src[i], std::max(src[i + 1], src[i + 2])));
         cf += (std::max(0.f, std::min(1.f, (own - 4.f) / 12.f)) - cf) * alpha; // smoothed camera confidence
         const float wt = std::max(cf, std::max(0.f, std::min(1.f, (tmax - DARK_FLOOR) / (DARK_LEVEL - DARK_FLOOR))));
-        const float a = alpha * (0.25f + 0.75f * wt);
+        float a = alpha * (0.25f + 0.75f * wt);
+        if (alpha < fast) { // a real change goes faster than noise (FAST_LO)
+            const float d = std::max(std::fabs(t[0] - st[i]), std::max(std::fabs(t[1] - st[i + 1]), std::fabs(t[2] - st[i + 2])));
+            a = std::max(a, a + (fast - a) * std::min(1.f, (d - fastLo) * fastK));
+        }
         for (int c = 0; c < 3; ++c) {
             const float d = std::max(-maxStep, std::min(maxStep, (t[c] - st[i + c]) * a));
             st[i + c] += d;
@@ -211,21 +231,34 @@ void Smoother::process(const Profile &p, const std::vector<uint8_t> &in, const f
         float r = st[i], g = st[i + 1], b = st[i + 2];
         const float mx = std::max(r, std::max(g, b));
         if (mx < DARK_LEVEL || Lf > 0.f) {
-            const float wc = std::max(cf, std::min(1.f, mx / DARK_LEVEL)); // share of the colour the camera vouches for
+            // share of the colour the camera vouches for: its own level, not the one the mixed-in average gives the LED
+            // (a black edge under a bright sky kept 0.66 of the sky's teal)
+            const float ownMx = p.average ? mx : float(std::max(src[i], std::max(src[i + 1], src[i + 2]))) * gainComp;
+            const float wc = std::max(cf, std::min(1.f, std::min(mx, ownMx) / DARK_LEVEL));
             float L[3] = {std::pow(std::max(0.f, r * wc) / 255.f, gm), std::pow(std::max(0.f, g * wc) / 255.f, gm),
                           std::pow(std::max(0.f, b * wc) / 255.f, gm)};
-            const float add = Lf * std::max(0.f, 1.f - std::max(L[0], std::max(L[1], L[2])) * fadeL);
-            r = 255.f * std::pow(L[0] + add, invGm);
-            g = 255.f * std::pow(L[1] + add, invGm);
-            b = 255.f * std::pow(L[2] + add, invGm);
+            if (Lf <= 0.f) { // no floor (DARK_FLOOR = 0): no lift either
+                put(i, 255.f * std::pow(L[0], invGm), 255.f * std::pow(L[1], invGm), 255.f * std::pow(L[2], invGm));
+                continue;
+            }
+            // the floor and the output wait for the frame's lift (second loop)
+            for (int c = 0; c < 3; ++c) lin_[i + size_t(c)] = L[c];
+            sumL += 0.2126f * L[0] + 0.7152f * L[1] + 0.0722f * L[2];
+            continue;
         }
-        const float v3[3] = {r, g, b};
-        for (int c = 0; c < 3; ++c) {
-            const float v = std::max(0.f, std::min(255.f, v3[c]));
-            if (fine) (*fine)[i + size_t(c)] = uint16_t(std::lround(v * 256.f) > 65535 ? 65535 : std::lround(v * 256.f));
-            uint8_t &h = held_[i + size_t(c)];
-            if (std::fabs(v - float(h)) >= HOLD) h = uint8_t(v + 0.5f);
-            dst[i + size_t(c)] = h;
+        put(i, r, g, b);
+    }
+    if (Lf > 0.f) {
+        // Dark scene lift (kLiftTarget, see effects.h): the mean light measured on this frame, before the floor
+        const float M = sumL / float(std::max<size_t>(1, n / 3));
+        const float want = M > 0.f ? std::max(1.f, std::min(kLiftMax, kLiftTarget * Lf / M)) : kLiftMax;
+        lift_ = want < lift_ ? want : lift_ + (want - lift_) * (1.f - std::exp(-dt / kLiftRise));
+        const float fl = Lf * (kLiftKeep + (1.f - kLiftKeep) / lift_);
+        for (size_t i = 0; i < n; i += 3) {
+            const float L[3] = {lin_[i] * lift_, lin_[i + 1] * lift_, lin_[i + 2] * lift_};
+            const float add = fl * std::max(0.f, 1.f - std::max(L[0], std::max(L[1], L[2])) * fadeL);
+            put(i, 255.f * std::pow(std::min(1.f, L[0] + add), invGm), 255.f * std::pow(std::min(1.f, L[1] + add), invGm),
+                255.f * std::pow(std::min(1.f, L[2] + add), invGm));
         }
     }
     for (size_t i = n; i < in.size(); ++i) { // size not a multiple of 3 (should not happen)
