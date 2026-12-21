@@ -55,6 +55,9 @@ public:
     // about once a second while enabled
     void setTraceBars(bool on) { traceBars_ = on; }
     const std::vector<float> &barProfile(int side) const { return barProf_[side & 3]; }
+    // Debug (bar trace on): the last picture whose measurement shrank a bar by 4 lines or more
+    struct BarShrink { unsigned n = 0; float m[4] = {}, before[4] = {}, after[4] = {}; bool sharp[4] = {}; std::vector<float> prof[4]; };
+    const BarShrink &barShrink() const { return shrink_; }
     // Incremented at each (re)configuration, including automatic ones (picture size): rowSpans() changed
     unsigned geometryVersion() const { return geometryVersion_; }
     // Number of LED cell computations since creation (measurement, tests)
@@ -116,6 +119,7 @@ private:
     bool traceBars_ = false;
     int traceTick_ = 0;
     std::vector<float> barProf_[4];
+    BarShrink shrink_;
     unsigned cellBuilds_ = 0, geometryVersion_ = 0;
 
     // Fixed grids (computed at configuration)

@@ -802,6 +802,7 @@ void Engine::run()
     double traceAcc = 0;
     int traceN = 0;
     int64_t lastTrace = 0;
+    unsigned lastShrink = 0;          // bar trace: last BarShrink logged
     const char *gd = std::getenv("AMBI_GAIN_DELAY");
     const int kGainDelay = gd ? std::max(0, std::min(6, std::atoi(gd))) : 2;
     const int kGainCeil = 250;
@@ -1346,6 +1347,18 @@ void Engine::run()
                 traceAcc += sd / nn;
                 ++traceN;
                 traceOut = out;
+                if (mapper.barShrink().n != lastShrink) { // a bar shrank on this picture: what was measured
+                    const LedMapper::BarShrink &k = mapper.barShrink();
+                    lastShrink = k.n;
+                    std::string pr;
+                    for (int sd = 0; sd < 4; ++sd) {
+                        pr += sd ? " |" : "";
+                        for (size_t j = 0; j < k.prof[sd].size() && j < 32; ++j) pr += " " + std::to_string(int(k.prof[sd][j] + 0.5f));
+                    }
+                    logd("bars: shrink measured %.0f %.0f %.0f %.0f sharp %d%d%d%d target %.0f %.0f -> %.0f %.0f lines%s",
+                         double(k.m[0]), double(k.m[1]), double(k.m[2]), double(k.m[3]), k.sharp[0], k.sharp[1], k.sharp[2],
+                         k.sharp[3], double(k.before[0]), double(k.before[1]), double(k.after[0]), double(k.after[1]), pr.c_str());
+                }
                 if (now - lastTrace >= 500 * MS) {
                     {   // black bars: smoothed, applied, and the mean grey from each edge inwards (every 4th line)
                         const cv::Vec4f bs = mapper.blackBars();

@@ -123,9 +123,15 @@ private:
         const float black = 0.25f; // share of the points
         auto scan = [&](const cv::Mat &v, const cv::Mat &mean, int n, bool fromEnd) {
             const int lim = n / 4;
-            for (int i = 0; i < lim; ++i) {
+            auto picture = [&](int i) {
                 const float m = v.at<float>(fromEnd ? n - 1 - i : i), g = mean.at<float>(fromEnd ? n - 1 - i : i);
-                if (m >= black && g > 12.f) return float(i);
+                return m >= black && g > 12.f;
+            };
+            // the first of bars::RUN picture lines in a row (a run cut by lim counts)
+            for (int i = 0; i < lim; ++i) {
+                bool all = true;
+                for (int j = i; j < i + bars::RUN && all; ++j) all = j >= lim || picture(j);
+                if (all) return float(i);
             }
             return float(lim);
         };
@@ -133,7 +139,14 @@ private:
         const float l = scan(cols, colMean, W, false), r = scan(cols, colMean, W, true);
         if (t >= H / 4 && b >= H / 4) return;
         const float m[4] = {t, b, l, r};
-        tracker_.update(m);
+        auto sharp = [&](const cv::Mat &mean, int n, bool fromEnd, float at) {
+            const int lim = n / 4, i = int(at);
+            if (i >= lim) return false;
+            auto g = [&](int line) { line = std::max(0, std::min(lim - 1, line)); return mean.at<float>(fromEnd ? n - 1 - line : line); };
+            return bars::sharpEdge(g(i - bars::EDGE_OUT), g(i + bars::EDGE_IN));
+        };
+        const bool edge[4] = {sharp(rowMean, H, false, t), sharp(rowMean, H, true, b), sharp(colMean, W, false, l), sharp(colMean, W, true, r)};
+        tracker_.update(m, edge);
         barTop_ = tracker_.smooth(0);
         barBottom_ = tracker_.smooth(1);
         barLeft_ = tracker_.smooth(2);

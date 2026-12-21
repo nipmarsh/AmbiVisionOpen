@@ -549,20 +549,20 @@ void LedMapper::buildLedCells(const cv::Rect bands[4])
 void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_t *V)
 {
     // Black bars (letterbox / pillarbox): first row/column whose mean exceeds black, limited to 25 %;
-    // bars::Tracker then keeps the smallest over ~10 s and smooths it, so dark scenes do not widen them.
+    // bars::Tracker then decides: content shrinks a bar at once, only a matching pair of sharp edges widens it.
     const Tables &tb = tables();
-    // Scans `lines` rows (or columns) of `per` points from `first`; index of the first non-black one, or
-    // `lines` if all are black. Stops at the first one: only a few rows read on a picture without bars.
+    // Scans `lines` rows (or columns) of `per` points from `first`; index of the first of bars::RUN non-black ones in a
+    // row, or `lines` if there are none. Stops there: only a few rows read on a picture without bars.
     // Only points k0..k1 of each line are read (columns: the rows between the top and bottom bars, whose
     // black would otherwise darken every column). A line is picture when its mean is above black AND at least a
     // quarter of its points are: a channel logo or subtitles in a bar are bright but cover a small part of it (with
-    // the mean alone they made their rows "picture", and the ~10 s minimum of bars::Tracker would then have
+    // the mean alone they made their rows "picture", and bars::Tracker would then have
     // cancelled the bar for good); a bit of dim wall where the edge line leaves the screen spreads over many
     // points but keeps the mean low.
     auto scan = [&](const std::vector<Sample> &v, int first, int lines, int per, int k0, int k1) {
         if (per <= 0 || k1 <= k0) return float(lines);
         const int need = (k1 - k0 + BAR_SHARE - 1) / BAR_SHARE;
-        for (int i = 0; i < lines; ++i) {
+        auto picture = [&](int i) {
             const Sample *s = &v[size_t(first + i) * size_t(per)];
             int lit = 0, sum = 0, r, g, b;
             for (int k = k0; k < k1; ++k) {
@@ -570,9 +570,28 @@ void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_
                 sum += gy;
                 lit += gy > BLACK;
             }
-            if (lit >= need && sum > BLACK * (k1 - k0)) return float(i);
+            return lit >= need && sum > BLACK * (k1 - k0);
+        };
+        // first of bars::RUN picture lines in a row (a lit line at the screen's edge alone is not the picture)
+        int run = 0;
+        for (int i = 0; i < lines; ++i) {
+            run = picture(i) ? run + 1 : 0;
+            if (run == bars::RUN) return float(i + 1 - bars::RUN);
         }
+        if (run) return float(lines - run); // a run cut by the end of the scanned lines counts
         return float(lines);
+    };
+    // Is the line found the sharp edge of a bar? Means of a line a little outside and of one a little inside.
+    auto sharp = [&](const std::vector<Sample> &v, int first, int lines, int per, int k0, int k1, float at) {
+        const int i = int(at);
+        if (i >= lines || k1 <= k0) return false; // nothing found
+        auto mean = [&](int line) {
+            const Sample *s = &v[size_t(first + std::max(0, std::min(lines - 1, line))) * size_t(per)];
+            int sum = 0, r, g, b;
+            for (int k = k0; k < k1; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
+            return float(sum) / float(k1 - k0);
+        };
+        return bars::sharpEdge(mean(i - bars::EDGE_OUT), mean(i + bars::EDGE_IN));
     };
     const int rl = H / 4, cl = W / 4;
     if (traceBars_ && ++traceTick_ >= 30) {
@@ -602,7 +621,37 @@ void LedMapper::updateBlackBars(const uint8_t *Y, const uint8_t *U, const uint8_
     int k1 = std::max(k0, std::min(barColsPer_, (H - apBottom_ - 3 + BAR_COL_STEP - 1) / BAR_COL_STEP));
     { const int cut = (k1 - k0) / 10; k0 += cut; k1 -= cut; }
     const float m[4] = {tm, bm, scan(barCols_, 0, cl, barColsPer_, k0, k1), scan(barCols_, cl, cl, barColsPer_, k0, k1)};
-    tracker_.update(m);
+    const bool edge[4] = {sharp(barRows_, 0, rl, barRowsPer_, r0, r1, m[0]), sharp(barRows_, rl, rl, barRowsPer_, r0, r1, m[1]),
+                          sharp(barCols_, 0, cl, barColsPer_, k0, k1, m[2]), sharp(barCols_, cl, cl, barColsPer_, k0, k1, m[3])};
+    float before[4];
+    for (int i = 0; i < 4; ++i) before[i] = tracker_.target(i);
+    tracker_.update(m, edge);
+    if (traceBars_) {
+        bool drop = false;
+        for (int i = 0; i < 4; ++i) drop = drop || tracker_.target(i) <= before[i] - 4;
+        if (drop) {
+            auto line = [&](const std::vector<Sample> &v, int first, int lines, int per, std::vector<float> &out) {
+                out.assign(size_t(lines), 0.f);
+                for (int i = 0; i < lines && per > 0; ++i) {
+                    const Sample *s = &v[size_t(first + i) * size_t(per)];
+                    int sum = 0, r, g, b;
+                    for (int k = 0; k < per; ++k) sum += grayOf(tb, Y[s[k].y], U[s[k].uv], V[s[k].uv], r, g, b);
+                    out[size_t(i)] = float(sum) / float(per);
+                }
+            };
+            line(barRows_, 0, rl, barRowsPer_, shrink_.prof[0]);
+            line(barRows_, rl, rl, barRowsPer_, shrink_.prof[1]);
+            line(barCols_, 0, cl, barColsPer_, shrink_.prof[2]);
+            line(barCols_, cl, cl, barColsPer_, shrink_.prof[3]);
+            for (int i = 0; i < 4; ++i) {
+                shrink_.m[i] = m[i];
+                shrink_.sharp[i] = edge[i];
+                shrink_.before[i] = before[i];
+                shrink_.after[i] = tracker_.target(i);
+            }
+            ++shrink_.n;
+        }
+    }
     barTop_ = tracker_.smooth(0);
     barBottom_ = tracker_.smooth(1);
     barLeft_ = tracker_.smooth(2);

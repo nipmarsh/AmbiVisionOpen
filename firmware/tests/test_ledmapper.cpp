@@ -193,6 +193,28 @@ static void testBlackBars()
         for (int k = 0; k < 4; ++k) CHECK(std::fabs(a[k] - b[k]) <= 1.5f);
         CHECK(std::fabs(a[0] - p[0]) <= 1.f && std::fabs(a[1] - p[1]) <= 1.f);
     }
+    {   // the wall lit by the LEDs reaching the screen's top edge: the bars stay
+        const DeviceConfig c = captureConfig(40, 65, 40, 65);
+        LedMapper m, plain;
+        ReferenceLedMapper o;
+        m.configure(c);
+        plain.configure(c);
+        o.configure(c);
+        run("letterbox + lit top edge", c, LETTERBOX_GLOW, 3, 1, 150, &m, &o);
+        run("letterbox (comparison)", c, LETTERBOX, 3, 1, 150, &plain, nullptr);
+        const cv::Vec4f a = m.blackBars(), b = o.blackBars(), p = plain.blackBars();
+        std::printf("  bars with a lit edge: new %.1f %.1f %.1f %.1f / reference %.1f %.1f %.1f %.1f / without %.1f %.1f\n",
+                    a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], p[0], p[1]);
+        for (int k = 0; k < 4; ++k) CHECK(std::fabs(a[k] - b[k]) <= 1.5f);
+        CHECK(std::fabs(a[0] - p[0]) <= 1.f && std::fabs(a[1] - p[1]) <= 1.f);
+        // after the bars are established, pictures with the lit edge do not cancel them
+        std::vector<uint8_t> rgb;
+        FrameStats st;
+        for (int i = 0; i < 30; ++i) plain.map(toI420(makeScene(LETTERBOX_GLOW, 3 + i)), rgb, st);
+        const cv::Vec4f q = plain.blackBars();
+        std::printf("  letterbox then 30 pictures with a lit edge: %.1f %.1f -> %.1f %.1f\n", p[0], p[1], q[0], q[1]);
+        CHECK(std::fabs(q[0] - p[0]) <= 1.f && std::fabs(q[1] - p[1]) <= 1.f);
+    }
 }
 
 static void testEdgeCases()
@@ -311,16 +333,15 @@ static void testPartialCopy()
 
 static void testSmoother()
 {
-    // dt = 1/30: identical to the former per-frame smoothing
+    // dt = 1/30, small changes: identical to the former per-frame smoothing (large ones go faster: test_effects)
     fx::Profile p;
-    p.smoothing = 15; p.mixing = 30; p.eyestrain = 200; p.average = false;
-    const float avg[3] = {100, 50, 20};
-    std::vector<uint8_t> in(30, 0), out;
-    for (size_t i = 0; i < in.size(); ++i) in[i] = uint8_t(i * 8);
+    p.smoothing = 30; p.mixing = 30; p.eyestrain = 200; p.average = false;
+    const float avg[3] = {106, 100, 96};
+    std::vector<uint8_t> in(30, 100), out;
     fx::Smoother a;
     std::vector<float> ref(in.begin(), in.end());
-    std::vector<uint8_t> in2(30, 250);
-    const float alpha = 1.f / (1.f + 15 / 3.f), mix = 0.3f, maxStep = 55.f;
+    std::vector<uint8_t> in2(30, 104); // at most 5 levels away once mixed: below the fast path (6 at this setting)
+    const float alpha = 1.f / (1.f + 30 / 3.f), mix = 0.3f, maxStep = 55.f;
     int worst = 0;
     for (int f = 0; f < 21; ++f) {
         const std::vector<uint8_t> &x = f ? in2 : in; // 1st picture: initial state = input, then one step
