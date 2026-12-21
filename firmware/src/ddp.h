@@ -39,8 +39,15 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 // when its target moves by at least `hold` levels (WLED_OUTPUT= h{hundredths}, default HOLD). An ordered dither
 // (LEDs moving up one level in turn in slow dark fades) was tried and removed: by eye it disturbed the spatial
 // smoothing, neighbouring LEDs differing by one level.
+// In dark scenes green and blue have only a few levels (the strip's white balance: 5 green and 3 blue at the
+// residual-white floor), and a channel held up to `hold` levels off tinted LEDs: 11 % of the top's pictures went
+// pink. So when an LED's green-magenta balance is more than GUARD off its target, it takes the floor / ceiling
+// combination closest to it, the blue-yellow balance counted BLUE_WEIGHT as much: few combinations fit both, and
+// scoring green alone turned the pink yellow. Dark scene replayed, pictures off by more than GUARD: green-magenta
+// 59 -> 4 %, blue-yellow 22 -> 29 % (37 % scoring green alone, 13 % with green-magenta left at 45 % scoring both
+// alike); 1.25 -> 1.36 changes per LED per s. Film: green-magenta 8.4 -> 2.1 %, blue-yellow 8.1 -> 6.9 %.
 // held: last values sent, per physical value (resized and reset when the size changes).
-constexpr float HOLD = 0.8f;
+constexpr float HOLD = 0.8f, GUARD = 0.02f, BLUE_WEIGHT = 0.25f;
 void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
                   std::vector<uint8_t> &held, ml::Bytes &out, float hold = HOLD);
 

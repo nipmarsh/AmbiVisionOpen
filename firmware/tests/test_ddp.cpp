@@ -242,5 +242,42 @@ int main()
         ddp::mapStripFine(lay, fl, g.data(), g.size(), h1, o1, 0.5f);
         CHECK(o1[0] != before);   // a lower threshold follows it
     }
+    {   // dark scenes: the hold is per channel, and green has few levels there (the strip's white balance). It must
+        // not leave an LED pink (green lagging behind red and blue), nor green: past GUARD the LED is rounded again
+        ml::StripLayout lay{};
+        lay.top = 1;
+        ml::LutParams lp{};
+        static ml::FineLuts fl;
+        int zg[4][3]; for (auto &s : zg) for (int &g : s) g = 100;
+        ml::buildFineLuts(fl, lp, zg);
+        auto in = [&](int c, float q) { // input giving table value q
+            float lo = 0, hi = 255;
+            for (int k = 0; k < 40; ++k) { const float m = (lo + hi) / 2; (fl.at(1, c, m) < q ? lo : hi) = m; }
+            return uint16_t(std::lround(lo * 256));
+        };
+        auto bal = [&](float r, float g, float b) {
+            const float a0 = r / fl.at(1, 0, 255.f), a1 = g / fl.at(1, 1, 255.f), a2 = b / fl.at(1, 2, 255.f);
+            return (a1 - (a0 + a2) / 2) / (a0 + a1 + a2);
+        };
+        std::vector<uint8_t> h; ml::Bytes o;
+        uint16_t f[3] = {in(0, 8.f), in(1, 4.2f), in(2, 3.f)};
+        ddp::mapStripFine(lay, fl, f, 3, h, o);
+        CHECK(o.size() == 3 && o[0] == 8 && o[1] == 4 && o[2] == 3);
+        f[1] = in(1, 4.75f); // held 4 is 0.75 level off: under the hold, but pink
+        CHECK(bal(8, 4, 3) - bal(8, 4.75f, 3) < -ddp::GUARD);
+        ddp::mapStripFine(lay, fl, f, 3, h, o);
+        CHECK(std::fabs(bal(o[0], o[1], o[2]) - bal(8, 4.75f, 3)) <= ddp::GUARD);
+        CHECK(o[1] == 5);
+        f[1] = in(1, 4.2f);  // and back: 5 is 0.8 level off, would be green
+        ddp::mapStripFine(lay, fl, f, 3, h, o);
+        CHECK(std::fabs(bal(o[0], o[1], o[2]) - bal(8, 4.2f, 3)) <= ddp::GUARD);
+        // the same 0.75-level move at a brighter level stays held: the balance hardly changes there
+        uint16_t g[3] = {in(0, 80.f), in(1, 44.4f), in(2, 30.f)};
+        ddp::mapStripFine(lay, fl, g, 3, h, o);
+        const ml::Bytes before = o;
+        g[1] = in(1, 44.75f);
+        ddp::mapStripFine(lay, fl, g, 3, h, o);
+        CHECK(o == before);
+    }
     return report("ddp");
 }
