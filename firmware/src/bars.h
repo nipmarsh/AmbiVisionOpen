@@ -24,20 +24,47 @@ inline bool sharpEdge(float outside, float inside) { return inside - outside >= 
 // - a bar only grows on evidence: both bars of the pair (top and bottom, left and right) measured the same within
 //   AGREE lines, both with a sharp edge, on WINDOW pictures. Pictures without evidence (dark scenes) are not counted:
 //   they neither widen the bars nor restart the count;
+// - in a dark film both edges are rarely sharp on the same picture (on the box: a letterboxed film whose bars, once
+//   dropped by one full-height picture, never came back, and the top and bottom LEDs read black bars for minutes).
+//   So one side's sharp edge is evidence too when the other side's last sharp edge (at least MIN_ONE lines, held
+//   STEADY pictures, within the last MEMORY pictures) is at the same place, and that side shows nothing inside it now.
+//   On the logged films: such a film's bars right 56 % of the time instead of 0; no more false bars on 16:9 films;
 // - a side never goes further than PAIR lines past the other one (corners placed a little off).
 class Tracker {
 public:
     static constexpr int WINDOW = 300; // pictures with evidence (~10 s at 30 fps)
     static constexpr float K = 0.05f;  // smoothing per picture
     static constexpr float AGREE = 4, PAIR = 2;
+    static constexpr int MEMORY = 900, STEADY = 60; // pictures (~30 s, ~2 s)
+    static constexpr float MIN_ONE = 12;
     void reset() { *this = Tracker(); }
     // m: measured top, bottom, left, right (pixels, 0..255); sharp: sharpEdge() at each of them
     void update(const float m[4], const bool sharp[4])
     {
         for (int a = 0; a < 2; ++a) {
-            const float x = m[2 * a], y = m[2 * a + 1], low = std::min(x, y);
+            float x = m[2 * a], y = m[2 * a + 1];
+            bool seen = std::fabs(x - y) <= AGREE && sharp[2 * a] && sharp[2 * a + 1];
+            for (int s = 0; s < 2 && !seen; ++s) { // one side now, the other one remembered
+                const int i = 2 * a + s, j = 2 * a + 1 - s;
+                if (!sharp[i] || m[i] < MIN_ONE || age_[j] > MEMORY || steady_[j] < STEADY || m[j] < last_[j] - AGREE ||
+                    std::fabs(m[i] - last_[j]) > AGREE)
+                    continue;
+                seen = true;
+                (s ? x : y) = last_[j];
+            }
+            for (int i = 2 * a; i < 2 * a + 2; ++i) { // each side's last sharp edge, and how long it held
+                if (sharp[i] && m[i] > 0) {
+                    steady_[i] = std::fabs(m[i] - last_[i]) <= AGREE ? steady_[i] + 1 : 1;
+                    last_[i] = m[i];
+                    age_[i] = 0;
+                } else if (m[i] < last_[i] - AGREE) {
+                    age_[i] = MEMORY + 1; // content where it was: forgotten
+                } else if (age_[i] <= MEMORY) {
+                    ++age_[i];
+                }
+            }
+            const float low = std::min(x, y);
             const float v[2] = {std::min(x, low + PAIR), std::min(y, low + PAIR)};
-            const bool seen = std::fabs(x - y) <= AGREE && sharp[2 * a] && sharp[2 * a + 1];
             if (seen || v[0] < target_[2 * a] || v[1] < target_[2 * a + 1]) {
                 for (int i = 0; i < 2; ++i) hist_[2 * a + i][pos_[a]] = uint8_t(std::max(0.f, std::min(255.f, v[i])));
                 pos_[a] = (pos_[a] + 1) % WINDOW;
@@ -52,7 +79,8 @@ public:
 private:
     uint8_t hist_[4][WINDOW] = {};
     int n_[2] = {}, pos_[2] = {};
-    float smooth_[4] = {}, target_[4] = {};
+    float smooth_[4] = {}, target_[4] = {}, last_[4] = {};
+    int age_[4] = {MEMORY + 1, MEMORY + 1, MEMORY + 1, MEMORY + 1}, steady_[4] = {};
 };
 
 } // namespace bars

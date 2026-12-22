@@ -232,6 +232,30 @@ int main()
             for (int i = 0; i < 100; ++i) cut.update(dark, none);
         }
         CHECK(cut.target(0) == 22 && cut.target(1) == 22);
+        // a dark letterboxed film: the two edges are sharp on different pictures, never together, the other side dark
+        bars::Tracker lb;
+        const float topOnly[4] = {24, 48, 0, 0}, bottomOnly[4] = {48, 24, 0, 0};
+        const bool topSharp[4] = {true, false, false, false}, bottomSharp[4] = {false, true, false, false};
+        for (int i = 0; i < 100; ++i) lb.update(full, all);
+        for (int k = 0; k < 6; ++k) {
+            for (int i = 0; i < 100; ++i) lb.update(topOnly, topSharp);
+            for (int i = 0; i < 100; ++i) lb.update(bottomOnly, bottomSharp);
+        }
+        CHECK(lb.target(0) == 24 && lb.target(1) == 24 && lb.target(2) == 0);
+        // ... but not from an edge seen too briefly, too long ago, or with the picture inside it now
+        auto oneSided = [&](int held, int gap, const float *between) {
+            bars::Tracker t;
+            for (int i = 0; i < 100; ++i) t.update(full, all);
+            for (int i = 0; i < held; ++i) t.update(topOnly, topSharp);
+            for (int i = 0; i < gap; ++i) t.update(between, none);
+            for (int i = 0; i < 2 * bars::Tracker::WINDOW; ++i) t.update(bottomOnly, bottomSharp);
+            return t.target(1);
+        };
+        const float darkAll[4] = {60, 60, 0, 0}, litTop[4] = {0, 60, 0, 0};
+        CHECK(oneSided(100, 10, darkAll) == 24);
+        CHECK(oneSided(bars::Tracker::STEADY / 2, 10, darkAll) == 0);
+        CHECK(oneSided(100, bars::Tracker::MEMORY + 10, darkAll) == 0);
+        CHECK(oneSided(100, 10, litTop) == 0);
         // an edge is sharp when the light rises by EDGE over a few lines; a dark picture fading in is not
         CHECK(bars::sharpEdge(2, 20) && !bars::sharpEdge(8, 14));
     }

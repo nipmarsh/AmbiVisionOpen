@@ -199,6 +199,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
      logo or subtitles in a bar, or a bit of wall near a corner, do not cancel it; `bars::Tracker` (`bars.h`) shrinks them at once, but only widens them on ~10 s of pictures
      where both sides of a pair agree, each with a sharp edge: dark edges taken for bars (often on one side) put LEDs
      more than 10 % of a side out of place 43 % of the time on a 16:9 film. Dark pictures are not counted.
+     In a dark letterboxed film both edges are rarely sharp on the same picture: one side's sharp edge also counts when the
+     other side's last one (≥ 12 lines, held 2 s, within 30 s) is at the same place and that side is dark inside it.
    - Statistics come from coarser grids: screen mean, ambient light, band peak (used by the auto gain),
      and the screen average colour taken from the **central** part of the screen only, so the LEDs'
      reflection on the screen edges does not tint it.
