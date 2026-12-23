@@ -1,6 +1,6 @@
 {
   "name": "ambivision-web",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Open web remote and camera firmware for the AmbiVision Pro ambilight box",
   "type": "module",
   "private": true,
