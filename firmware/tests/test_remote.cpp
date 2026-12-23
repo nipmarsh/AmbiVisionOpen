@@ -100,6 +100,14 @@ int main(int argc, char **argv)
     // HUE_LIGHTS without a space after the 4; names with spaces, capitals and "="
     ch = rp::apply(parse("AmbiVision4HUE_LIGHTS=h{Spot TV=A}{3}{40}{45}{120}{880}\nh{Lamp}{5}{10}{15}{0}{0}\n").settings, cfg);
     CHECK(ch.hue); CHECK_EQ(cfg.hueLights.size(), size_t(2));
+    // size of the picture zone: read, sent back, kept when an older remote does not send it
+    {
+        DeviceConfig z = cfg;
+        rp::apply(parse("AmbiVision4HUE_LIGHTS=h{A}{3}{40}{45}{120}{880}{250}{700}\nh{B}{5}{1}{2}{0}{0}{0}{0}\n").settings, z);
+        CHECK_EQ(z.hueLights.size(), size_t(2)); CHECK_EQ(z.hueLights[0].w, 250); CHECK_EQ(z.hueLights[0].h, 700); CHECK_EQ(z.hueLights[1].w, 0);
+        rp::apply(parse("AmbiVision4HUE_LIGHTS=h{A}{3}{40}{45}{130}{880}\n").settings, z);
+        CHECK_EQ(z.hueLights[0].x, 130); CHECK_EQ(z.hueLights[0].w, 250); CHECK_EQ(z.hueLights[0].h, 700);
+    }
     CHECK(cfg.hueLights[0].name == "Spot TV=A"); CHECK_EQ(cfg.hueLights[0].to, 45); CHECK_EQ(cfg.hueLights[1].id, 5);
 
     ch = rp::apply(parse("AmbiVision4UPDATE_CAMERA_VIEW\n").settings, cfg);

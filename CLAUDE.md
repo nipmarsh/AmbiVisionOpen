@@ -279,7 +279,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   - The tests in `tests/test_calib*.cpp` hold values from `tools/calib-ref.js`.
 - **Hue** (`hue.cpp`):
   - SSDP discovery and pairing with the bridge button. Each light shows the average colour of the picture zone
-    around its position in the remote (pure `hue_zone.h`: a third of the width × half the height, mean in linear light
+    around its position in the remote (pure `hue_zone.h`: by default a third of the width × half the height, resized per light in the remote: `{w}{h}` at the end of its
+    `HUE_LIGHTS` line, mean in linear light
     from the camera's picture, not the LEDs; `hueZoneFromPosition` in `protocol.js` draws the same zone). A light saved
     without a position still follows its 5 % segment of the strip.
   - At most 10 requests/s. The lights' state is saved and restored around sync (`hue_state`).

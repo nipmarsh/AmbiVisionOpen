@@ -425,7 +425,7 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
         else if (k == "HUE_DEAD_VAL") { c.hueDeadZone = clampi(e.num(0), 0, 145); ch.hue = true; }
         else if (k == "HUE_SMOOTHING_VAL") { c.hueSmoothing = clampi(e.num(0), 0, 20); ch.hue = true; }
         else if (k == "HUE_LIGHTS") {
-            // h{name}{id}{start}{end}{x}{y} per light: a group labelled "h" opens a light
+            // h{name}{id}{start}{end}{x}{y}{w}{h} per light (w, h: size of its picture zone, AmbiVision Open): a group labelled "h" opens a light
             std::vector<HueLight> lights;
             for (size_t gi = 0; gi < e.groups.size(); ++gi) {
                 if (e.groups[gi].label != 'h' || gi + 3 >= e.groups.size()) continue;
@@ -437,6 +437,13 @@ Changes apply(const std::vector<Entry> &entries, DeviceConfig &c)
                 if (gi + 5 < e.groups.size() && e.groups[gi + 4].label == 0 && e.groups[gi + 5].label == 0) {
                     l.x = toInt(e.groups[gi + 4].value);
                     l.y = toInt(e.groups[gi + 5].value);
+                }
+                if (gi + 7 < e.groups.size() && e.groups[gi + 6].label == 0 && e.groups[gi + 7].label == 0) {
+                    l.w = clampi(toInt(e.groups[gi + 6].value), 0, 1000);
+                    l.h = clampi(toInt(e.groups[gi + 7].value), 0, 1000);
+                } else { // a remote that does not know the sizes: they are kept
+                    for (const HueLight &old : c.hueLights)
+                        if (old.id == l.id) { l.w = old.w; l.h = old.h; }
                 }
                 // Invalid light id: ignored (otherwise requests to /lights/0 in a loop)
                 if (l.id <= 0) { ch.ignored.push_back(k + " (light without id)"); continue; }
@@ -671,7 +678,7 @@ std::string settingsFrame(const DeviceConfig &c, const Runtime &rt)
     // HUE_LIGHTS last: its body extends up to the next key
     o << " HUE_LIGHTS=";
     for (const HueLight &l : c.hueLights)
-        o << "h{" << clean(l.name) << "}{" << l.id << "}{" << l.from << "}{" << l.to << "}{" << l.x << "}{" << l.y << "}\n";
+        o << "h{" << clean(l.name) << "}{" << l.id << "}{" << l.from << "}{" << l.to << "}{" << l.x << "}{" << l.y << "}{" << l.w << "}{" << l.h << "}\n";
     o << "\n";
     return std::move(o.s);
 }
@@ -693,7 +700,7 @@ bool mergeHueLights(std::vector<HueLight> &lights, std::vector<std::pair<int, st
         out.push_back(std::move(l));
     }
     auto same = [](const HueLight &a, const HueLight &b) {
-        return a.id == b.id && a.name == b.name && a.from == b.from && a.to == b.to && a.x == b.x && a.y == b.y;
+        return a.id == b.id && a.name == b.name && a.from == b.from && a.to == b.to && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
     };
     const bool changed = out.size() != lights.size() || !std::equal(out.begin(), out.end(), lights.begin(), same);
     if (changed) lights.swap(out);
@@ -804,6 +811,8 @@ void sanitize(DeviceConfig &c)
         if (l.id <= 0 || lights.size() >= 50) continue;
         cl(l.from, 0, 100);
         cl(l.to, 0, 100);
+        cl(l.w, 0, 1000);
+        cl(l.h, 0, 1000);
         lights.push_back(l);
     }
     c.hueLights.swap(lights);

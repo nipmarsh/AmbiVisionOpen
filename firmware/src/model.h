@@ -17,6 +17,7 @@ struct HueLight {
     int id = 0;
     int from = 0, to = 0;   // tracked segment of the perimeter, in %
     int x = 0, y = 0;       // position in the editor (×1000)
+    int w = 0, h = 0;       // size of its picture zone, in 1/1000 of the picture (0: default, hue_zone.h)
 };
 
 enum Mode { MODE_CAPTURE = 1, MODE_MOOD = 2, MODE_AUDIO = 3, MODE_OFF = 4 };

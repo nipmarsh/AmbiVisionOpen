@@ -271,6 +271,7 @@ body.off .power svg { stroke: var(--muted); }
 .hue-place .cap { fill: var(--muted); font-size: 12px; }
 .hue-place .tvr { fill: #0b0d14; stroke: #3a4058; stroke-width: 3; filter: drop-shadow(0 0 14px rgba(var(--live), .35)); }
 .hue-place .zone { fill: rgba(255, 210, 122, .12); stroke: #ffd27a; stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+.hue-place .zone.sel { fill: rgba(255, 210, 122, .28); stroke-width: 2.5; stroke-dasharray: none; }
 .hue-place .tvl { fill: var(--muted); font-size: 14px; text-anchor: middle; }
 .hue-place .bulb circle { fill: #2b3044; stroke: #8a91a8; stroke-width: 2; cursor: grab; }
 .hue-place .bulb.on circle { fill: #ffd27a; stroke: #fff; filter: drop-shadow(0 0 8px rgba(255, 210, 122, .8)); }

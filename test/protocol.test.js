@@ -369,4 +369,12 @@ test('Hue: the picture zone of a light (same values as firmware/tests/test_hue_z
   near(hueZoneFromPosition(0.5, 0.407), 0.333, 0.251);
   near(hueZoneFromPosition(0.02, 0.02), 0.04, 0.04);
   near(hueZoneFromPosition(0.99, 0.84), 0.627, 0.46);
+  near(hueZoneFromPosition(0.5, 0.407, 0.6, 0.2), 0.2, 0.401);
+  near(hueZoneFromPosition(0.02, 0.02, 1, 0.001), 0.04, 0.04);
+});
+
+test('Hue: size of a zone, sent and read back', async () => {
+  assert.match(build.hueLights([{ name: 'A', id: 3, from: 1, to: 6, x: 0.5, y: 0.4, w: 0.25, h: 0.7 }]), /h\{A\}\{3\}\{1\}\{6\}\{500\}\{400\}\{250\}\{700\}\n$/);
+  const { state } = parsePayload('HUE_LIGHTS=h{A}{3}{1}{6}{500}{400}{250}{700}\nh{B}{4}{1}{6}{500}{400}{0}{0}\n');
+  assert.deepEqual([state.hue.lights[0].w, state.hue.lights[0].h, state.hue.lights[1].w], [0.25, 0.7, undefined]);
 });

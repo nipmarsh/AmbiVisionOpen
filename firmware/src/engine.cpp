@@ -1332,7 +1332,7 @@ void Engine::run()
                     const HueLight &hl = c.hueLights[i];
                     if (!hue::hasPosition(hl.x, hl.y) || (hl.from == 0 && hl.to == 0)) continue;
                     float mean[3], enc[3];
-                    hue::zoneMean(mapper.screenRgb().data(), LedMapper::SCREEN_COLS, LedMapper::SCREEN_ROWS, bars, hue::zoneAt(hl.x, hl.y), mean);
+                    hue::zoneMean(mapper.screenRgb().data(), LedMapper::SCREEN_COLS, LedMapper::SCREEN_ROWS, bars, hue::zoneAt(hl.x, hl.y, hl.w, hl.h), mean);
                     for (int r = 0; r < 3; ++r) {
                         const float v = std::max(0.f, std::min(1.f, m[r * 3] * mean[0] + m[r * 3 + 1] * mean[1] + m[r * 3 + 2] * mean[2]));
                         float &s = hueLin[i * 3 + size_t(r)];

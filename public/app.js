@@ -1,6 +1,6 @@
 import {
   MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
-  WALL_COLORS, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, hueZoneFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
+  WALL_COLORS, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, hueZoneFromPosition, HUE_ZONE, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
 import { qrSvg } from './qr.js';
@@ -1531,6 +1531,8 @@ const HW = 400; const HH = 300; const TV = { x: 110, y: 70, w: 180, h: 104 };
 const TRAY_Y = 262;
 const hueSvg = sv('svg', { viewBox: `0 0 ${HW} ${HH}`, class: 'hue-place' });
 let hueDrag = -1;
+let hueFrom = { x: 0, y: 0 }; // where the finger went down
+let hueSel = 0; // id of the light whose zone the sliders set
 const huePos = new Map(); // id -> {x,y} in svg coordinates while editing
 const tvC = () => ({ x: TV.x + TV.w / 2, y: TV.y + TV.h / 2 });
 const isPlaced = (l) => !(l.from === 0 && l.to === 0) && l.x != null && l.y != null && l.y * HH < TRAY_Y - 10;
@@ -1551,8 +1553,8 @@ function renderHuePlace() {
   lights.forEach((l, i) => {
     const p = lightXY(l, i, lights.length);
     if (!(isPlaced(l) || huePos.has(l.id)) || p.y >= TRAY_Y - 10) return;
-    const z = hueZoneFromPosition(p.x / HW, p.y / HH);
-    hueSvg.append(sv('rect', { x: TV.x + z.x * TV.w, y: TV.y + z.y * TV.h, width: z.w * TV.w, height: z.h * TV.h, rx: 4, class: 'zone' }));
+    const z = hueZoneFromPosition(p.x / HW, p.y / HH, l.w, l.h);
+    hueSvg.append(sv('rect', { x: TV.x + z.x * TV.w, y: TV.y + z.y * TV.h, width: z.w * TV.w, height: z.h * TV.h, rx: 4, class: l === hueSelected() ? 'zone sel' : 'zone' }));
   });
   lights.forEach((l, i) => {
     const p = lightXY(l, i, lights.length);
@@ -1563,6 +1565,24 @@ function renderHuePlace() {
     hueSvg.append(g);
   });
 }
+// Light set by the zone sliders: the one tapped last, else the first placed one
+const hueSelected = () => { const p = (S.hue.lights || []).filter(isPlaced); return p.find((l) => l.id === hueSel) || p[0]; };
+const zoneTitle = h('span', {});
+const zoneOf = {}; // id of the light each slider was last moved for
+const zoneSlider = (k, label) => slider({ key: `hz-${k}`, label, min: HUE_ZONE.min * 100, max: Math.floor(HUE_ZONE.max * 100), fmt: (v) => `${v} %`,
+  onInput: (v) => { const l = hueSelected(); if (l) { zoneOf[k] = l.id; setZone(l, k, v); renderHuePlace(); } },
+  // sent a moment later: to the light that was being set, even if another one was tapped since
+  onChange: (v) => { const l = (S.hue.lights || []).find((x) => x.id === zoneOf[k]); if (l) { setZone(l, k, v); renderHuePlace(); cmd('hueLights', S.hue.lights); } } });
+const zoneSliders = { w: zoneSlider('w', t('Width')), h: zoneSlider('h', t('Height')) };
+const zoneBox = h('div', {}, h('div', { class: 'row-title mt' }, zoneTitle), zoneSliders.w.el, zoneSliders.h.el);
+function setZone(l, k, v) { l.w ||= HUE_ZONE.w; l.h ||= HUE_ZONE.h; l[k] = v / 100; } // both sizes are sent together
+function renderZoneBox() {
+  const l = hueSelected();
+  zoneBox.hidden = !l;
+  if (!l) return;
+  zoneTitle.textContent = t('Zone of {name}', { name: l.name });
+  for (const k of ['w', 'h']) zoneSliders[k].set(Math.round((l[k] || HUE_ZONE[k]) * 100));
+}
 function hueSvgPoint(e) {
   const r = hueSvg.getBoundingClientRect();
   return { x: Math.max(0, Math.min(HW, ((e.clientX - r.left) / r.width) * HW)), y: Math.max(0, Math.min(HH, ((e.clientY - r.top) / r.height) * HH)) };
@@ -1571,15 +1591,18 @@ hueSvg.addEventListener('pointerdown', (e) => {
   const lights = S.hue.lights || [];
   const p = hueSvgPoint(e); let best = -1; let bd = 1e9;
   lights.forEach((l, i) => { const q = lightXY(l, i, lights.length); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = i; } });
-  if (bd < 40) { hueDrag = best; hueSvg.setPointerCapture(e.pointerId); touch('hue-place'); }
+  if (bd < 40) { hueSel = lights[best].id; renderHuePlace(); renderZoneBox(); hueFrom = p; hueDrag = best; hueSvg.setPointerCapture(e.pointerId); touch('hue-place'); }
 });
 hueSvg.addEventListener('pointermove', (e) => {
   if (hueDrag < 0) return;
-  const l = S.hue.lights[hueDrag];
-  huePos.set(l.id, hueSvgPoint(e));
+  const l = S.hue.lights[hueDrag], p = hueSvgPoint(e);
+  // a finger moves a little while tapping: only a real drag moves the light
+  if (!huePos.has(l.id) && Math.hypot(p.x - hueFrom.x, p.y - hueFrom.y) < 10) return;
+  huePos.set(l.id, p);
   touch('hue-place');
   renderHuePlace();
 });
+hueSvg.addEventListener('pointercancel', () => { hueDrag = -1; huePos.clear(); renderHuePlace(); });
 hueSvg.addEventListener('pointerup', () => {
   if (hueDrag < 0) return;
   const l = S.hue.lights[hueDrag]; hueDrag = -1;
@@ -1605,8 +1628,8 @@ const hueReload = h('button', { class: 'btn', onclick: async () => {
 $('#hue').append(
   hueEnabled.el, hueStatus, pairBox,
   h('div', { class: 'row-title mt' }, h('span', {}, t('Light placement'))),
-  h('p', { class: 'explain' }, t('Drag each light to where it stands relative to the screen: it takes the average colour of the part of the picture framed on the screen. A light left at the bottom follows nothing.')),
-  hueSvg,
+  h('p', { class: 'explain' }, t('Drag each light to where it stands relative to the screen: it takes the average colour of the part of the picture framed on the screen. Tap a light to set the size of its zone. A light left at the bottom follows nothing.')),
+  hueSvg, zoneBox,
   h('div', { class: 'btns' }, hueRetry, hueReload),
   h('div', { class: 'row-title mt' }, h('span', {}, t('Settings shared by all the lights'))),
   ...Object.values(hueSliders).map((x) => x.el),
@@ -1664,7 +1687,7 @@ function renderHue() {
     pairBox.replaceChildren(h('b', {}, t('Press the round button of the Hue bridge now')),
       h('span', { class: 'spin' }, t('Waiting for the lights… {left} s', { left })));
   } else pairBox.className = 'pair-box';
-  if (!isEditing('hue-place')) renderHuePlace();
+  if (!isEditing('hue-place') && !isEditing('hz-w') && !isEditing('hz-h')) { renderHuePlace(); renderZoneBox(); }
   for (const [k, x] of Object.entries(hueSliders)) x.set(S.hue[k]);
 }
 

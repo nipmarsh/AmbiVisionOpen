@@ -222,9 +222,10 @@ export const build = {
   hueEyestrain: (v01) => settings(` HUE_DEAD_VAL= {${r(v01 * 145)}}\n`),
   hueSmoothing: (v01) => settings(` HUE_SMOOTHING_VAL= {${r(v01 * 20)}}\n`),
   // Placement of Hue lights around the screen.
-  // One line per light: h{name}{id}{start %}{end %}{x×1000}{y×1000}
+  // One line per light: h{name}{id}{start %}{end %}{x×1000}{y×1000}, then {w×1000}{h×1000} (size of its picture zone,
+  // AmbiVision Open) once a size was chosen
   hueLights: (lights) => settings('HUE_LIGHTS=' + lights.map((l) =>
-    `h{${l.name}}{${l.id}}{${r(l.from)}}{${r(l.to)}}{${r((l.x ?? 0) * 1000)}}{${r((l.y ?? 0) * 1000)}}\n`).join('')),
+    `h{${l.name}}{${l.id}}{${r(l.from)}}{${r(l.to)}}{${r((l.x ?? 0) * 1000)}}{${r((l.y ?? 0) * 1000)}}${l.w && l.h ? `{${r(l.w * 1000)}}{${r(l.h * 1000)}}` : ''}\n`).join('')),
 
   firmwareAutoUpdate: (on) => settings(` FIRMWARE_AUTO_UPDATE={${b(on)}}\n`),
   updateFirmware: () => settings(' UPDATE_FIRMWARE\n'),
@@ -299,14 +300,19 @@ export function hueRangeFromPosition(px, py, cx, cy, startsFromMiddle = false) {
   return { from: Math.round(100 - Math.min(100, p + 2.5)), to: Math.round(100 - Math.max(0, p - 2.5)) };
 }
 
+// Hue picture zones, same maths as firmware/src/hue_zone.h. HUE_TV: the screen in the placement area (0..1)
+export const HUE_TV = { x: 110 / 400, y: 70 / 300, w: 180 / 400, h: 104 / 300 };
+export const HUE_ZONE = { w: 0.333, h: 0.5, min: 0.1, max: 0.92, edge: 0.04 };
+const zoneSize = (v) => Math.max(HUE_ZONE.min, Math.min(HUE_ZONE.max, v));
+
 /**
- * Position of a Hue light in the placement area (0..1) -> part of the picture whose average colour it takes, in shares
- * of the picture. `tv`: the screen in that area. Same maths as firmware/src/hue_zone.h.
+ * Part of the picture whose average colour a Hue light takes, in shares of the picture. x, y: position of the light in
+ * the placement area (0..1); w, h: size chosen by the user (none: default). Always whole inside the picture.
  */
-export function hueZoneFromPosition(x, y, tv = { x: 110 / 400, y: 70 / 300, w: 180 / 400, h: 104 / 300 }) {
-  const W = 1 / 3, H = 1 / 2, EDGE = 0.04;
-  const at = (c, size) => Math.max(EDGE, Math.min(1 - EDGE - size, c - size / 2));
-  return { x: at((x - tv.x) / tv.w, W), y: at((y - tv.y) / tv.h, H), w: W, h: H };
+export function hueZoneFromPosition(x, y, w, h) {
+  const W = zoneSize(w || HUE_ZONE.w), H = zoneSize(h || HUE_ZONE.h);
+  const at = (c, size) => Math.max(HUE_ZONE.edge, Math.min(1 - HUE_ZONE.edge - size, c - size / 2));
+  return { x: at((x - HUE_TV.x) / HUE_TV.w, W), y: at((y - HUE_TV.y) / HUE_TV.h, H), w: W, h: H };
 }
 
 /** Like the original ConvertNetworkText(): strips surrounding quotes. */
@@ -547,6 +553,7 @@ export function parsePayload(text) {
       const num = (i) => Number((g[i].match(/\d+/) || [0])[0]);
       const light = { name: g[0].slice(1, -1), id: num(1), from: num(2), to: num(3) };
       if (g.length >= 6) { light.x = num(4) / 1000; light.y = num(5) / 1000; }
+      if (g.length >= 8 && num(6) && num(7)) { light.w = num(6) / 1000; light.h = num(7) / 1000; }
       lights.push(light);
     }
     (state.hue ??= {}).lights = lights;

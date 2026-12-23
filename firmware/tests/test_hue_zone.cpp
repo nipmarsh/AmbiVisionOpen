@@ -17,6 +17,10 @@ int main()
     CHECK(near(z.x0, 0.04f) && near(z.x1, 0.373f) && near(z.y0, 0.04f) && near(z.y1, 0.54f));
     z = zoneAt(990, 840);
     CHECK(near(z.x1, 0.96f) && near(z.y1, 0.96f));
+    z = zoneAt(500, 407, 600, 200); // size chosen in the remote
+    CHECK(near(z.x0, 0.2f) && near(z.x1, 0.8f) && near(z.y0, 0.401f) && near(z.y1, 0.601f));
+    z = zoneAt(20, 20, 1000, 1); // whole width at most, never too small
+    CHECK(near(z.x0, 0.04f) && near(z.x1, 0.96f) && near(z.y0, 0.04f) && near(z.y1, 0.14f));
     CHECK(!hasPosition(0, 0) && hasPosition(500, 0));
 
     // left half red, right half blue, white bars at the top and bottom

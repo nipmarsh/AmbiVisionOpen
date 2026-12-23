@@ -17,21 +17,24 @@ struct ZoneColour { int id; float rgb[3]; };
 
 // Screen in the remote's placement area (public/app.js: HW, HH, TV), positions in 1/1000 of that area
 constexpr float TV_X = 110.f / 400, TV_Y = 70.f / 300, TV_W = 180.f / 400, TV_H = 104.f / 300;
-constexpr float ZONE_W = 1.f / 3, ZONE_H = 0.5f;
+constexpr int ZONE_W = 333, ZONE_H = 500; // default size, in 1/1000 of the picture
+constexpr int ZONE_MIN = 100, ZONE_MAX = 920; // the whole picture, its rim left out
 constexpr float ZONE_EDGE = 0.04f; // left out: the screen's rim reflects the LEDs themselves
 
 // Position known? Lights from before positions were kept have none and follow their segment of the strip
 inline bool hasPosition(int x, int y) { return x > 0 || y > 0; }
 
-inline Zone zoneAt(int x, int y)
+// w, h: size chosen in the remote (1/1000 of the picture), 0 = default
+inline Zone zoneAt(int x, int y, int w = 0, int h = 0)
 {
-    auto span = [](float c, float size, float &a, float &b) {
+    auto span = [](float c, int milli, float &a, float &b) {
+        const float size = float(std::max(ZONE_MIN, std::min(ZONE_MAX, milli))) / 1000;
         a = std::max(ZONE_EDGE, std::min(1 - ZONE_EDGE - size, c - size / 2)); // whole, moved inside the picture
         b = a + size;
     };
     Zone z;
-    span((float(x) / 1000 - TV_X) / TV_W, ZONE_W, z.x0, z.x1);
-    span((float(y) / 1000 - TV_Y) / TV_H, ZONE_H, z.y0, z.y1);
+    span((float(x) / 1000 - TV_X) / TV_W, w > 0 ? w : ZONE_W, z.x0, z.x1);
+    span((float(y) / 1000 - TV_Y) / TV_H, h > 0 ? h : ZONE_H, z.y0, z.y1);
     return z;
 }
 

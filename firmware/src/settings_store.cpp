@@ -61,7 +61,7 @@ static std::string fingerprint(const DeviceConfig &c)
     o << c.magicLinkID << "\n";
     for (int i = 0; i < 12; ++i) o << c.zoneGain[i / 3][i % 3] << ",";
     o << c.wledWhiteK << "," << c.wledGain[0] << "," << c.wledGain[1] << "," << c.wledGain[2] << ",";
-    for (const HueLight &h : c.hueLights) o << "\n" << h.name << "\t" << h.id << "\t" << h.from << "\t" << h.to << "\t" << h.x << "\t" << h.y;
+    for (const HueLight &h : c.hueLights) o << "\n" << h.name << "\t" << h.id << "\t" << h.from << "\t" << h.to << "\t" << h.x << "\t" << h.y << "\t" << h.w << "\t" << h.h;
     return o.str();
 }
 static std::map<std::string, std::string> g_saved; // last fingerprint written (or read) per file
@@ -124,6 +124,7 @@ DeviceConfig load(const std::string &path)
         HueLight h;
         h.name = f[0];
         h.id = strToInt(f[1]); h.from = strToInt(f[2]); h.to = strToInt(f[3]); h.x = strToInt(f[4]); h.y = strToInt(f[5]);
+        if (f.size() >= 8) { h.w = strToInt(f[6]); h.h = strToInt(f[7]); }
         c.hueLights.push_back(h);
     }
     const std::string before = fingerprint(c);
@@ -159,7 +160,7 @@ static bool writeIni(const std::string &tmp, const DeviceConfig &c)
     lights.reserve(c.hueLights.size());
     for (const HueLight &h : c.hueLights)
         lights.push_back(h.name + '\t' + std::to_string(h.id) + '\t' + std::to_string(h.from) + '\t' + std::to_string(h.to) + '\t' +
-                         std::to_string(h.x) + '\t' + std::to_string(h.y));
+                         std::to_string(h.x) + '\t' + std::to_string(h.y) + '\t' + std::to_string(h.w) + '\t' + std::to_string(h.h));
     s.setStringList(SECTION, "hueLightsV2", lights);
     // A malformed file is still written, but its status is then a format error: give up (file unchanged).
     const bool written = s.save(tmp);
