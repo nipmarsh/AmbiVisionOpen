@@ -66,7 +66,6 @@ inline int grayOf(const Tables &t, int y, int u, int v, int &r, int &g, int &b)
 #endif
 constexpr double LED_STEP_ALONG = AMBI_LED_STEP_ALONG, LED_STEP_ACROSS = AMBI_LED_STEP_ACROSS;
 constexpr int LED_MAX_N = 48;      // points per axis and per cell at most
-constexpr int SCREEN_STEP = 4;     // screen average
 constexpr int AMBIENT_STEP = 8;    // camera pixels, outside the screen
 constexpr int BAR_ROW_STEP = 8;    // points per row (top/bottom black bars)
 constexpr int BAR_COL_STEP = 6;    // points per column (left/right black bars)
@@ -691,11 +690,13 @@ bool LedMapper::map(const cv::Mat &i420, std::vector<uint8_t> &rgb, FrameStats &
     {
         uint32_t sr = 0, sg = 0, sb = 0, sy = 0, cr = 0, cg = 0, cb = 0, cn = 0;
         screenGray_.resize(screenN_);
+        if (keepRgb_) screenRgb_.resize(screenN_ * 3);
         const Sample *base = stat_.data(), *s = base, *e = s + screenN_, *end = s + stat_.size();
         int r, g, b;
         for (; s < e; ++s) {
             const int gy = grayOf(tb, Y[s->y], U[s->uv], V[s->uv], r, g, b);
             screenGray_[size_t(s - base)] = uint8_t(gy < 0 ? 0 : gy > 255 ? 255 : gy);
+            if (keepRgb_) { uint8_t *p = &screenRgb_[size_t(s - base) * 3]; p[0] = uint8_t(r); p[1] = uint8_t(g); p[2] = uint8_t(b); }
             sy += uint32_t(gy);
             sr += uint32_t(r); sg += uint32_t(g); sb += uint32_t(b);
             if (statCentre_[size_t(s - base)]) { cr += uint32_t(r); cg += uint32_t(g); cb += uint32_t(b); ++cn; }

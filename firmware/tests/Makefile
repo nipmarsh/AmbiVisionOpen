@@ -3,7 +3,7 @@ CXX ?= c++
 CXXFLAGS ?= -std=c++20 -Wall -Wextra -O1
 SRC := ../src
 
-all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp test_mdns test_mire test_camnode
+all: test_effects test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_hue_zone test_lens test_calib_auto test_lens_fit test_seal test_bt_finder test_ddp test_mdns test_mire test_camnode
 	./test_effects
 	./test_magiclink
 	./test_remote
@@ -11,6 +11,7 @@ all: test_effects test_magiclink test_remote test_audio test_calib test_activity
 	./test_calib
 	./test_activity
 	./test_hue_state
+	./test_hue_zone
 	./test_lens
 	./test_calib_auto
 	./test_lens_fit
@@ -39,6 +40,9 @@ test_effects: test_effects.cpp $(SRC)/effects.cpp $(SRC)/effects.h $(SRC)/bars.h
 test_activity: test_activity.cpp $(SRC)/activity.cpp $(SRC)/activity.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_activity.cpp $(SRC)/activity.cpp
 
+test_hue_zone: test_hue_zone.cpp $(SRC)/hue_zone.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ test_hue_zone.cpp
+
 test_hue_state: test_hue_state.cpp $(SRC)/hue_state.cpp $(SRC)/hue_state.h $(SRC)/core/json.cpp check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_hue_state.cpp $(SRC)/hue_state.cpp $(SRC)/core/json.cpp
 
@@ -64,7 +68,7 @@ test_mdns: test_mdns.cpp $(SRC)/mdns.cpp $(SRC)/mdns.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ test_mdns.cpp $(SRC)/mdns.cpp
 
 clean:
-	rm -f test_mire test_camnode test_ddp test_mdns test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_lens test_calib_auto test_lens_fit test_seal test_effects test_bt_finder
+	rm -f test_mire test_camnode test_ddp test_mdns test_magiclink test_remote test_audio test_calib test_activity test_hue_state test_hue_zone test_lens test_calib_auto test_lens_fit test_seal test_effects test_bt_finder
 
 .PHONY: all clean
 

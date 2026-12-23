@@ -9,6 +9,7 @@
 #include "core/loop.h"
 #include "core/thread.h"
 #include "effects.h"
+#include "hue_zone.h"
 #include "model.h"
 #include "screenfinder.h"
 #include <atomic>
@@ -45,6 +46,9 @@ public:
     //  - photoReady, screenFound: in the main loop thread.
     // fine: the same colours × 256 before rounding, when the capture smoothing produced them (else nullptr)
     void onLeds(std::function<void(const uint8_t *rgb, size_t n, const uint16_t *fine)> f) { leds_ = std::move(f); }
+    // Average colour of the picture zone of each placed Hue light (hue_zone.h), at each captured picture while Hue is
+    // enabled. Called in the capture thread, before onLeds.
+    void onZones(std::function<void(const std::vector<hue::ZoneColour> &)> f) { zones_ = std::move(f); }
     void onPhotoReady(std::function<void()> f) { photoReady_ = std::move(f); }
     void onScreenFound(std::function<void(const ScreenResult &)> f) { screenFound_ = std::move(f); }
     void setConfig(const DeviceConfig &c);
@@ -124,6 +128,7 @@ private:
 
     core::Loop *loop_;
     std::function<void(const uint8_t *, size_t, const uint16_t *)> leds_;
+    std::function<void(const std::vector<hue::ZoneColour> &)> zones_;
     std::function<void()> photoReady_;
     std::function<void(const ScreenResult &)> screenFound_;
     mutable std::mutex mutex_;

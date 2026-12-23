@@ -68,7 +68,7 @@ The client binds a random local port; the box replies to the source port.
 | ` CONNECTION_SEALED={pub}{iv}{data} \n` | AmbiVision Open: the same, encrypted for the box key `WIFI_SEAL` (see `firmware/README.md`) |
 | ` SET_CURRENT_TIME={YYYY-M-D} \n SET_CLOCK={H:M} \n` | reply to `NEED_SYSTEM_TIME` |
 | ` HUE_ENABLED={0/1}\n`, ` HUE_BRIGHT_VAL= {x*100}`, ` HUE_DEAD_VAL= {x*145}`, ` HUE_SMOOTHING_VAL= {x*20}` | enabling starts pairing: press the bridge button |
-| `HUE_LIGHTS=h{name}{id}{start}{end}{x×1000}{y×1000}\n…` (**no space** after the `4`) | one line per light; start/end = 5 % segment of the perimeter, from the angle around the screen centre |
+| `HUE_LIGHTS=h{name}{id}{start}{end}{x×1000}{y×1000}\n…` (**no space** after the `4`) | one line per light; start/end = 5 % segment of the perimeter, from the angle around the screen centre; AmbiVision Open uses the position (x, y): average colour of the picture zone around it |
 | ` FIRMWARE_AUTO_UPDATE={0/1}\n`, ` UPDATE_FIRMWARE\n`, ` SET_DEFAULT\n`, ` SEND_DUMP_FILES={}\n`, ` DEBUG_OUTPUTS_ON_NOW\n` | |
 
 ## Camera photo

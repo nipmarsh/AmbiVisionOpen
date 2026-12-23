@@ -1,11 +1,12 @@
 // Philips Hue: bridge discovery (SSDP, candidate checked with /api/config), pairing (bridge button), then the colour of
-// each light = average of the perimeter segment it follows (HUE_LIGHTS: start/end in %, along the
-// strip from its start). REST API v1, at most 10 requests/s (bridge limit).
+// each light = average of the picture zone around its position (hue_zone.h), or without a position of the perimeter
+// segment it follows (HUE_LIGHTS: start/end in %, along the strip from its start). REST API v1, at most 10 requests/s (bridge limit).
 #pragma once
 #include "core/http.h"
 #include "core/loop.h"
 #include "core/net.h"
 #include "hue_state.h"
+#include "hue_zone.h"
 #include "model.h"
 #include <array>
 #include <atomic>
@@ -38,6 +39,9 @@ public:
     // a lock into a reused buffer (no allocation once the size is reached); sending happens at the
     // timer's pace (main thread).
     void onLeds(const uint8_t *rgb, size_t n);
+    // Average colour of each light's picture zone (Engine::onZones), same threading. A light without one (no
+    // position) follows its segment of the strip.
+    void onZones(const std::vector<hue::ZoneColour> &z);
     // Pairing succeeded or bridge found again: to be saved in the configuration
     void onPaired(std::function<void(const std::string &bridge, const std::string &user)> f) { paired_ = std::move(f); }
     // List of the bridge lights (id, name), read after pairing and each time Hue is re-enabled: the
@@ -47,6 +51,8 @@ public:
 
 private:
     void tick();
+    bool zoneColour(const HueLight &l, double c[3]);
+    bool segmentColour(const HueLight &l, const std::vector<uint8_t> &rgb, double c[3]) const;
     void readSsdp(const char *d, size_t n, const core::Addr &from);
     void discover();
     void updateTimer();
@@ -69,6 +75,7 @@ private:
     std::string bridge_;
     std::string base_;                    // "http://<bridge>/api/<key>/lights/" (prepared once)
     mutable std::mutex rgbMutex_;
+    std::vector<hue::ZoneColour> zones_;  // last zone colours (under rgbMutex_)
     std::vector<uint8_t> rgb_, tickRgb_;  // last frame (shared); timer copy
     std::atomic<bool> active_{false};     // Hue enabled and paired: otherwise onLeds has nothing to keep
     std::vector<std::array<int, 3>> sent_; // last colour sent per light (r, g, b; -1 = nothing)

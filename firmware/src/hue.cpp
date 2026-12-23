@@ -386,6 +386,44 @@ static void toXy(double r, double g, double b, double &x, double &y)
     y = s > 0 ? Y / s : 0.329;
 }
 
+void Hue::onZones(const std::vector<hue::ZoneColour> &z)
+{
+    if (!active_) return;
+    std::lock_guard<std::mutex> l(rgbMutex_);
+    zones_ = z; // same number of lights as before: no allocation
+}
+
+bool Hue::zoneColour(const HueLight &l, double c[3])
+{
+    if (!hue::hasPosition(l.x, l.y)) return false;
+    std::lock_guard<std::mutex> lock(rgbMutex_);
+    for (const hue::ZoneColour &z : zones_)
+        if (z.id == l.id) {
+            for (int k = 0; k < 3; ++k) c[k] = double(z.rgb[k]);
+            return true;
+        }
+    return false;
+}
+
+// Average of the light's segment of the strip
+bool Hue::segmentColour(const HueLight &l, const std::vector<uint8_t> &rgb, double c[3]) const
+{
+    const int n = int(rgb.size() / 3);
+    if (n == 0) return false;
+    const int a = std::max(0, std::min(100, std::min(l.from, l.to))), b = std::max(0, std::min(100, std::max(l.from, l.to)));
+    const int off = cfg_.cOffsetLED;
+    double sum[3] = {0, 0, 0};
+    int cnt = 0;
+    for (int p = a * n / 100; p <= std::min(n - 1, b * n / 100); ++p) {
+        const int i = ((p - off) % n + n) % n; // position on the strip -> logical LED
+        for (int k = 0; k < 3; ++k) sum[k] += rgb[size_t(i * 3 + k)];
+        ++cnt;
+    }
+    if (!cnt) return false;
+    for (int k = 0; k < 3; ++k) c[k] = sum[k] / cnt;
+    return true;
+}
+
 void Hue::tick()
 {
     if (!cfg_.hueEnabled) return;
@@ -432,27 +470,18 @@ void Hue::tick()
     } while (++k < cfg_.hueLights.size() && cfg_.hueLights[next_].from == 0 && cfg_.hueLights[next_].to == 0);
     const HueLight &l = cfg_.hueLights[next_];
     if (l.from == 0 && l.to == 0) return; // no placed light
-    const int n = int(rgb.size() / 3);
-    if (n == 0) return;
-    const int a = std::max(0, std::min(100, std::min(l.from, l.to))), b = std::max(0, std::min(100, std::max(l.from, l.to)));
-    const int off = cfg_.cOffsetLED;
-    double sum[3] = {0, 0, 0};
-    int cnt = 0;
-    for (int p = a * n / 100; p <= std::min(n - 1, b * n / 100); ++p) {
-        const int i = ((p - off) % n + n) % n; // position on the strip -> logical LED
-        for (int c = 0; c < 3; ++c) sum[c] += rgb[size_t(i * 3 + c)];
-        ++cnt;
-    }
-    if (!cnt) return;
-    const int r = int(sum[0] / cnt), g = int(sum[1] / cnt), bl = int(sum[2] / cnt);
+    double c[3];
+    if (!zoneColour(l, c) && !segmentColour(l, rgb, c)) return;
+    const int r = int(std::lround(c[0])), g = int(std::lround(c[1])), bl = int(std::lround(c[2]));
     std::array<int, 3> &last = sent_[next_];
     const int dead = cfg_.hueDeadZone / 10;
     if (last[0] >= 0 && std::abs(last[0] - r) <= dead && std::abs(last[1] - g) <= dead && std::abs(last[2] - bl) <= dead) return;
     last = {{r, g, bl}};
     double x, y;
-    toXy(r, g, bl, x, y);
+    toXy(c[0], c[1], c[2], x, y);
     const int maxc = std::max(r, std::max(g, bl));
-    const int bri = std::min(254, maxc * (50 + cfg_.hueBrigthness) / 50);
+    // never below the residual white of the LEDs (DARK_FLOOR): a light must not go off and on in a dark film
+    const int bri = std::min(254, std::max(maxc, cfg_.darkFloor) * (50 + cfg_.hueBrigthness) / 50);
     // JSON written directly (printf without setlocale: decimal point)
     char j[128];
     if (bri > 1)

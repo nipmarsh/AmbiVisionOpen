@@ -816,6 +816,8 @@ void Engine::run()
     bool fineOk = false;
     std::shared_ptr<const std::vector<float>> shading;
     std::shared_ptr<const calauto::ColourTable> colours;
+    std::vector<float> hueLin; // Hue lights: smoothed light of each zone
+    std::vector<hue::ZoneColour> hueOut;
     int colourGain = 16;             // gain of the current picture, for its colour matrix
     RawDump rawDump;                 // debug recording (see RawDump)
     const int64_t t0 = monoUs();
@@ -891,6 +893,7 @@ void Engine::run()
             }
         }
         if (reconfigure) {
+            mapper.setKeepScreenRgb(c.hueEnabled);
             if (firstConfig || geometryChanged(prev, c)) {
                 mapper.configure(c, cam.isOpen() ? cam.width() : 640, cam.isOpen() ? cam.height() : 480);
                 if (mapper.fullFrameFallback() != lastFallback || firstConfig)
@@ -1313,6 +1316,35 @@ void Engine::run()
                 for (int k = 0; k < 3; ++k) a8[k] = uint8_t(std::lround(std::max(0.f, std::min(255.f, rawAvg[k]))));
                 calauto::applyMatrix(m, a8, 1);
                 for (int k = 0; k < 3; ++k) rawAvg[k] = a8[k];
+            }
+            // Hue lights: the average colour of the picture zone of each one, in light, from the camera's picture (not
+            // the LEDs: neither their smoothing nor the average mixed into them)
+            if (zones_ && c.hueEnabled && mapper.screenRgb().size() == size_t(LedMapper::SCREEN_COLS * LedMapper::SCREEN_ROWS * 3)) {
+                const cv::Vec4i in = mapper.appliedBars();
+                const float bars[4] = {float(in[0]) / LedMapper::H, float(in[1]) / LedMapper::H, float(in[2]) / LedMapper::W, float(in[3]) / LedMapper::W};
+                float m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+                if (colours) colours->at(colourGain, m);
+                const bool fresh = hueLin.size() != c.hueLights.size() * 3 || dt > 1.f;
+                const float k = fresh ? 1.f : 1.f - std::exp(-dt / 0.15f); // the bridge takes a few colours a second: not one picture's
+                hueLin.resize(c.hueLights.size() * 3);
+                hueOut.clear();
+                for (size_t i = 0; i < c.hueLights.size(); ++i) {
+                    const HueLight &hl = c.hueLights[i];
+                    if (!hue::hasPosition(hl.x, hl.y) || (hl.from == 0 && hl.to == 0)) continue;
+                    float mean[3], enc[3];
+                    hue::zoneMean(mapper.screenRgb().data(), LedMapper::SCREEN_COLS, LedMapper::SCREEN_ROWS, bars, hue::zoneAt(hl.x, hl.y), mean);
+                    for (int r = 0; r < 3; ++r) {
+                        const float v = std::max(0.f, std::min(1.f, m[r * 3] * mean[0] + m[r * 3 + 1] * mean[1] + m[r * 3 + 2] * mean[2]));
+                        float &s = hueLin[i * 3 + size_t(r)];
+                        s += (v - s) * k;
+                        enc[r] = hue::toSrgb(s);
+                    }
+                    hue::ZoneColour z;
+                    z.id = hl.id;
+                    fx::trustedAverage(enc, z.rgb); // almost black: the tint is camera noise
+                    hueOut.push_back(z);
+                }
+                zones_(hueOut);
             }
             float avg[3];
             fx::trustedAverage(rawAvg, avg); // dark scene: the tint of the average is reflections + noise

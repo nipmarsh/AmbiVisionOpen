@@ -362,3 +362,11 @@ test('MATTER: bridge state, the pairing code keeps its leading zeros', () => {
   assert.deepEqual(st.matter, { running: true, paired: false, fabrics: 0, code: '00447716094', qr: 'MT:Y.K90AFN003RO456L00' });
   assert.equal(parsePayload('5 MATTER= r{0} p{0} f{0} m{}\n').state.matter.running, false);
 });
+
+test('Hue: the picture zone of a light (same values as firmware/tests/test_hue_zone.cpp)', async () => {
+  const { hueZoneFromPosition } = await import('../public/protocol.js');
+  const near = (z, x, y) => assert.ok(Math.abs(z.x - x) < 0.002 && Math.abs(z.y - y) < 0.002, JSON.stringify(z));
+  near(hueZoneFromPosition(0.5, 0.407), 0.333, 0.251);
+  near(hueZoneFromPosition(0.02, 0.02), 0.04, 0.04);
+  near(hueZoneFromPosition(0.99, 0.84), 0.627, 0.46);
+});

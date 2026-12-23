@@ -299,6 +299,16 @@ export function hueRangeFromPosition(px, py, cx, cy, startsFromMiddle = false) {
   return { from: Math.round(100 - Math.min(100, p + 2.5)), to: Math.round(100 - Math.max(0, p - 2.5)) };
 }
 
+/**
+ * Position of a Hue light in the placement area (0..1) -> part of the picture whose average colour it takes, in shares
+ * of the picture. `tv`: the screen in that area. Same maths as firmware/src/hue_zone.h.
+ */
+export function hueZoneFromPosition(x, y, tv = { x: 110 / 400, y: 70 / 300, w: 180 / 400, h: 104 / 300 }) {
+  const W = 1 / 3, H = 1 / 2, EDGE = 0.04;
+  const at = (c, size) => Math.max(EDGE, Math.min(1 - EDGE - size, c - size / 2));
+  return { x: at((x - tv.x) / tv.w, W), y: at((y - tv.y) / tv.h, H), w: W, h: H };
+}
+
 /** Like the original ConvertNetworkText(): strips surrounding quotes. */
 /** SSH password accepted by the box: 8 to 64 printable ASCII characters, no braces. */
 export function isValidSshPassword(pw) {

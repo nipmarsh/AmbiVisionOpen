@@ -158,6 +158,28 @@ int main()
         CHECK(has(br.puts[3].back(), "\"bri\":77")); // the state from before THIS sync, not the first one
     }
 
+    // 3b. a light with a position shows its picture zone, the other one its LEDs; black: dimmed, not switched off
+    {
+        FakeBridge br(&l);
+        CHECK(br.srv.listen(0, LOCALHOST));
+        DeviceConfig c = cfgFor("127.0.0.1:" + std::to_string(br.srv.localPort()), true);
+        c.hueLights[0].x = 500;
+        c.hueLights[0].y = 407;
+        c.darkFloor = 11;
+        Hue h(&l);
+        h.setConfig(c);
+        h.onLeds(red.data(), red.size());
+        h.onZones({{3, {0, 0, 200}}});
+        h.setDriving(true);
+        CHECK(spin(l, [&]() { return !br.puts[3].empty() && !br.puts[4].empty(); }));
+        CHECK(has(br.puts[3].back(), "\"xy\":[0.13") && has(br.puts[3].back(), "\"bri\":200")); // blue
+        CHECK(has(br.puts[4].back(), "\"xy\":[0.70") && has(br.puts[4].back(), "\"bri\":254")); // red
+        const size_t n = br.puts[3].size();
+        h.onZones({{3, {0, 0, 0}}});
+        CHECK(spin(l, [&]() { return br.puts[3].size() > n; }));
+        CHECK(has(br.puts[3].back(), "\"bri\":11") && has(br.puts[3].back(), "\"on\":true"));
+    }
+
     // 4. unreachable bridge: the restore does not block (ends at the request timeout)
     {
         FakeBridge br(&l);

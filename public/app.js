@@ -1,6 +1,6 @@
 import {
   MODE, SUBMODE_CAPTURE as SC, SUBMODE_MOOD as SM, SUBMODE_AUDIO as SA,
-  WALL_COLORS, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
+  WALL_COLORS, ORIENTATIONS, autoDistributeLeds, hueRangeFromPosition, hueZoneFromPosition, sortTrackingPoints, isValidSshPassword, normalizeBtAddr, normalizeIPv4,
 } from './protocol.js';
 import { curvedEdge, screenMapper, captureBands } from './lens.js';
 import { qrSvg } from './qr.js';
@@ -1547,6 +1547,13 @@ function renderHuePlace() {
   const tt = sv('text', { x: 10, y: TRAY_Y - 6, class: 'cap' }); tt.textContent = t('Unplaced lights ↓'); hueSvg.append(tt);
   hueSvg.append(sv('rect', { x: TV.x, y: TV.y, width: TV.w, height: TV.h, rx: 6, class: 'tvr' }));
   const tv = sv('text', { x: tvC().x, y: tvC().y + 5, class: 'tvl' }); tv.textContent = t('Screen'); hueSvg.append(tv);
+  // the part of the picture each placed light takes its colour from
+  lights.forEach((l, i) => {
+    const p = lightXY(l, i, lights.length);
+    if (!(isPlaced(l) || huePos.has(l.id)) || p.y >= TRAY_Y - 10) return;
+    const z = hueZoneFromPosition(p.x / HW, p.y / HH);
+    hueSvg.append(sv('rect', { x: TV.x + z.x * TV.w, y: TV.y + z.y * TV.h, width: z.w * TV.w, height: z.h * TV.h, rx: 4, class: 'zone' }));
+  });
   lights.forEach((l, i) => {
     const p = lightXY(l, i, lights.length);
     const g = sv('g', { 'data-i': i, class: isPlaced(l) || huePos.has(l.id) ? 'bulb on' : 'bulb' });
@@ -1585,7 +1592,7 @@ hueSvg.addEventListener('pointerup', () => {
     Object.assign(l, hueRangeFromPosition(p.x, p.y, c.x, c.y, (S.ledsCount.offset || 0) > 0), { x: p.x / HW, y: p.y / HH });
   }
   cmd('hueLights', S.hue.lights);
-  toast(p.y >= TRAY_Y - 10 ? t('{name} removed', { name: l.name }) : t('{name} follows the zone {from}–{to} %', { name: l.name, from: l.from, to: l.to }));
+  toast(p.y >= TRAY_Y - 10 ? t('{name} removed', { name: l.name }) : t('{name} follows the framed part of the picture', { name: l.name }));
   renderHue();
 });
 
@@ -1598,7 +1605,7 @@ const hueReload = h('button', { class: 'btn', onclick: async () => {
 $('#hue').append(
   hueEnabled.el, hueStatus, pairBox,
   h('div', { class: 'row-title mt' }, h('span', {}, t('Light placement'))),
-  h('p', { class: 'explain' }, t('Drag each light to where it stands relative to the screen: it will take the colour of that side of the picture. A light left at the bottom follows nothing.')),
+  h('p', { class: 'explain' }, t('Drag each light to where it stands relative to the screen: it takes the average colour of the part of the picture framed on the screen. A light left at the bottom follows nothing.')),
   hueSvg,
   h('div', { class: 'btns' }, hueRetry, hueReload),
   h('div', { class: 'row-title mt' }, h('span', {}, t('Settings shared by all the lights'))),

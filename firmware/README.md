@@ -19,7 +19,7 @@ keep working.
 | Ambience | 5 effects, auto off (`AUTO_OFF_MOOD`: 180 min, else 24 h) | — |
 | Audio | H3 codec microphone, FFT 256, 5 effects | — |
 | Standby | night light, switch to ambience | moving-picture standby (`MOTION_STANDBY`) |
-| Hue | pairing (bridge button), light placement, blink | SSDP discovery, light state saved and restored around sync |
+| Hue | pairing (bridge button), light placement, blink | each light = average colour of the picture zone around its position, SSDP discovery, light state saved and restored around sync |
 | IR | 6-press learning (`PROGRAM_REMOTE_START`), mode / sub-mode / off | `IR_CLEAR` |
 | Front LEDs | green = running, red = problem, blinks during IR learning | flash on each IR code |
 | System | Wi-Fi (`CONNECTION_PROP`), time, debug outputs, dump files | setup access point, full factory reset, verbose log `DEBUG_LOG` |

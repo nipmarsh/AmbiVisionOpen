@@ -148,7 +148,7 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
 
 **Pure modules** have no OS dependency and no OpenCV, and are tested on the host: `magiclink_proto`,
 `remote_proto`, `audio_fx`, `effects`, `activity`, `calib`, `calib_auto`, `lens.h`, `lens_fit`,
-`hue_state`, `seal`, `ddp`, `mdns`, `mire` and `camnode.h` (which `/dev/videoN` is the camera: the number changes from boot to boot). Keep new algorithms in this form whenever possible.
+`hue_state`, `hue_zone.h`, `seal`, `ddp`, `mdns`, `mire` and `camnode.h` (which `/dev/videoN` is the camera: the number changes from boot to boot). Keep new algorithms in this form whenever possible.
 
 **Threads and ownership**:
 - `App` (`app.cpp`): main `core::Loop`, the 45457 server, the test pattern page on HTTP 8080 (`mire.cpp`, colour set
@@ -278,8 +278,10 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
     the exposure is shortened by whole wheel periods (`setWheelPeriods`), never continuously.
   - The tests in `tests/test_calib*.cpp` hold values from `tools/calib-ref.js`.
 - **Hue** (`hue.cpp`):
-  - SSDP discovery and pairing with the bridge button. Each light follows the average of a segment of
-    the strip.
+  - SSDP discovery and pairing with the bridge button. Each light shows the average colour of the picture zone
+    around its position in the remote (pure `hue_zone.h`: a third of the width × half the height, mean in linear light
+    from the camera's picture, not the LEDs; `hueZoneFromPosition` in `protocol.js` draws the same zone). A light saved
+    without a position still follows its 5 % segment of the strip.
   - At most 10 requests/s. The lights' state is saved and restored around sync (`hue_state`).
 - **Updates** (`updater.cpp`):
   - A `.ambi` file, or `UPDATE_URL/latest.json` + binary + RSA signature, checked against

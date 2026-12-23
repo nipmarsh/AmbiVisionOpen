@@ -6,6 +6,7 @@
 // Scalar fallback (no NEON): build with CXXFLAGS containing -mfpu=vfpv4; bit-exact results.
 #include "../src/camera.h"
 #include "../src/effects.h"
+#include "../src/hue_zone.h"
 #include "../src/ledmapper.h"
 #include "capture_scenes.h"
 #include "check.h"
@@ -475,6 +476,27 @@ int main()
         bool same = true;
         for (size_t i = 3; i < rgb.size(); ++i) same = same && rgb[i] == rgb[i % 3];
         CHECK(same);
+    }
+
+    // Hue lights: the colour of a picture zone, from a real scene (left third red, grey in the middle, blue on the right)
+    {
+        const cv::Mat yuv = toI420(makeScene(SIDES, 1, 1));
+        std::vector<uint8_t> rgb;
+        FrameStats st;
+        LedMapper m;
+        m.configure(captureConfig(40, 65, 40, 65));
+        CHECK(m.map(yuv, rgb, st) && m.screenRgb().empty()); // kept on request only
+        m.setKeepScreenRgb(true);
+        CHECK(m.map(yuv, rgb, st) && m.screenRgb().size() == size_t(LedMapper::SCREEN_COLS * LedMapper::SCREEN_ROWS * 3));
+        const float bars[4] = {0, 0, 0, 0};
+        auto at = [&](int x, float o[3]) {
+            hue::zoneMean(m.screenRgb().data(), LedMapper::SCREEN_COLS, LedMapper::SCREEN_ROWS, bars, hue::zoneAt(x, 407), o);
+        };
+        float l[3], r[3];
+        at(100, l);
+        at(900, r);
+        CHECK(l[0] > 5 * l[1] && l[0] > 5 * l[2]);
+        CHECK(r[2] > 5 * r[0] && r[2] > 2 * r[1]);
     }
 
     const struct { const char *name; Content kind; int seed; } scenes[] = {

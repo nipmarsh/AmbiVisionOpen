@@ -75,6 +75,10 @@ public:
     // the moving-picture detection (comparison with the previous picture). Reused buffer, valid until the
     // next map().
     const std::vector<uint8_t> &screenGray() const { return screenGray_; }
+    // Colours (R, G, B) of the same points, SCREEN_COLS per row, kept only on request (zones of the Hue lights)
+    static constexpr int SCREEN_STEP = 4, SCREEN_COLS = W / SCREEN_STEP, SCREEN_ROWS = (H + SCREEN_STEP - 1) / SCREEN_STEP;
+    void setKeepScreenRgb(bool on) { keepRgb_ = on; if (!on) screenRgb_.clear(); }
+    const std::vector<uint8_t> &screenRgb() const { return screenRgb_; }
 
     // Real screen corners (bottom-left, top-left, top-right, bottom-right) from points A, B, C, D (sorted
     // like sortCoordinates) and the orientation J{1..4}.
@@ -127,6 +131,8 @@ private:
     size_t screenN_ = 0;
     std::vector<uint8_t> statCentre_;   // per screen point: 1 in the central part used for the average colour
     std::vector<uint8_t> screenGray_;   // luminance per screen point of the last picture (see screenGray())
+    bool keepRgb_ = false;
+    std::vector<uint8_t> screenRgb_;    // see screenRgb()
     std::vector<Sample> barRows_;       // rows of the top then bottom 25 % (barRowsPer_ points per row)
     std::vector<Sample> barCols_;       // columns of the left then right 25 % (barColsPer_ points)
     int barRowsPer_ = 0, barColsPer_ = 0;
