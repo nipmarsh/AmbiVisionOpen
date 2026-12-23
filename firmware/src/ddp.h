@@ -46,8 +46,17 @@ void mapStrip(const ml::StripLayout &s, const ml::SideLuts &luts, const uint8_t 
 // scoring green alone turned the pink yellow. Dark scene replayed, pictures off by more than GUARD: green-magenta
 // 59 -> 4 %, blue-yellow 22 -> 29 % (37 % scoring green alone, 13 % with green-magenta left at 45 % scoring both
 // alike); 1.25 -> 1.36 changes per LED per s. Film: green-magenta 8.4 -> 2.1 %, blue-yellow 8.1 -> 6.9 %.
+// Darker still (blue below DARK_BLUE_MAX levels: the residual white and just above), one step of blue is a third of the
+// colour: a white of 4.1, 2.3, 1.4 went out as 4, 2, 1, visibly yellow (seen at a residual white of 6-7, on 38 % of the
+// strip's values). There an LED more than DARK_GUARD off its blue-yellow balance is rounded again too, both balances
+// counting alike, red free to move one level further and the total light (DARK_LIGHT) counted instead of each channel;
+// DARK_STAY favours the values already sent (no flicker). Two films replayed at a residual white of 7: yellow dark LEDs
+// 7 -> 2 % and 13 -> 5 %, changes per picture 3.8 -> 3.2 % and 6.2 -> 5.2 %.
+// The strip's lowest white, 3, 2, 1, still looks yellow on the wall (camera: 50/25/26 % red/green/blue, 5, 3, 2 gives
+// 38/23/39): a residual white of 8 or more keeps black pictures on 5, 3, 2.
 // held: last values sent, per physical value (resized and reset when the size changes).
 constexpr float HOLD = 0.8f, GUARD = 0.02f, BLUE_WEIGHT = 0.25f;
+constexpr float DARK_BLUE_MIN = 0.3f, DARK_BLUE_MAX = 6.f, DARK_GUARD = 0.05f, DARK_LIGHT = 4.f, DARK_STAY = 0.6f;
 void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint16_t *fine, size_t len,
                   std::vector<uint8_t> &held, ml::Bytes &out, float hold = HOLD);
 

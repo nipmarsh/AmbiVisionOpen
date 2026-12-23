@@ -84,22 +84,32 @@ void mapStripFine(const ml::StripLayout &s, const ml::FineLuts &luts, const uint
         };
         float tBlue, hBlue;
         const float target = balance(q[0], q[1], q[2], tBlue);
-        if (std::fabs(balance(h[0], h[1], h[2], hBlue) - target) > GUARD) {
+        const float green = std::fabs(balance(h[0], h[1], h[2], hBlue) - target);
+        const bool dark = q[2] > DARK_BLUE_MIN && q[2] < DARK_BLUE_MAX;
+        if (green > GUARD || (dark && std::fabs(hBlue - tBlue) > DARK_GUARD)) {
+            // dark: red may move one level further, and the light as a whole counts, not each channel
+            const float light = q[0] / w[0] + q[1] / w[1] + q[2] / w[2];
+            const uint8_t was[3] = {h[0], h[1], h[2]};
             float best = 1e9f;
-            for (int m = 0; m < 8; ++m) {
-                float v[3], off = 0;
-                for (int c = 0; c < 3; ++c) {
-                    v[c] = (m >> c & 1) ? std::ceil(q[c]) : std::floor(q[c]);
-                    off = std::max(off, std::fabs(v[c] - q[c]));
+            for (int r = dark ? -1 : 0; r <= (dark ? 2 : 1); ++r)
+                for (int m = 0; m < 4; ++m) {
+                    const float v[3] = {std::floor(q[0]) + float(r), std::floor(q[1]) + float(m & 1), std::floor(q[2]) + float(m >> 1)};
+                    if (v[0] < 0 || v[0] > 255 || v[1] > 255 || v[2] > 255) continue;
+                    float vBlue;
+                    const float dGreen = std::fabs(balance(v[0], v[1], v[2], vBlue) - target), dBlue = std::fabs(vBlue - tBlue);
+                    float score;
+                    if (dark) {
+                        score = (dGreen + dBlue) * 40 + DARK_LIGHT * std::fabs((v[0] / w[0] + v[1] / w[1] + v[2] / w[2]) / light - 1.f);
+                        if (v[0] == was[0] && v[1] == was[1] && v[2] == was[2]) score -= DARK_STAY;
+                    } else {
+                        score = (dGreen + BLUE_WEIGHT * dBlue) * 40;
+                        score += std::max(std::fabs(v[0] - q[0]), std::max(std::fabs(v[1] - q[1]), std::fabs(v[2] - q[2])));
+                    }
+                    if (score < best) {
+                        best = score;
+                        for (int c = 0; c < 3; ++c) h[c] = uint8_t(v[c]);
+                    }
                 }
-                float vBlue;
-                const float green = std::fabs(balance(v[0], v[1], v[2], vBlue) - target);
-                const float score = (green + BLUE_WEIGHT * std::fabs(vBlue - tBlue)) * 40 + off;
-                if (score < best) {
-                    best = score;
-                    for (int c = 0; c < 3; ++c) h[c] = uint8_t(v[c]);
-                }
-            }
         }
         for (int c = 0; c < 3; ++c) out[size_t(j) * 3 + size_t(c)] = h[c];
     }

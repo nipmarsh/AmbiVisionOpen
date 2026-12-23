@@ -177,7 +177,8 @@ processes, a QSettings-compatible INI reader/writer, ALSA, JSON and SHA-256. Ope
   The engine also hands it the smoothed colours × 256 (`fine`): `ddp::mapStripFine` goes through float tables
   (`ml::FineLuts`) and rounds once, at the end, with a hysteresis (`ddp::HOLD`, set from the remote:
   `WLED_OUTPUT= h{hundredths}`). An ordered dither (dark fades moving one LED at a time) was removed: by eye it
-  disturbed the spatial smoothing.
+  disturbed the spatial smoothing. Below 6 levels of blue (the residual white) each LED takes the combination of levels closest to its
+  colour, not each channel's nearest: white came out 4, 2, 1, yellow (blue 1.4 rounded to 1).
   It gets the MagicLink's output curve 0 (green ~82 %, blue ~78 %: the strip's white balance), so WLED and the
   MagicLink show the same colours; as the straight line the table rounds (`buildFineLuts`): interpolating the rounded
   table made steps that changed the hue of dark levels. The camera does not judge the LEDs' white like the eye (a camera measurement of

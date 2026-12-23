@@ -279,5 +279,37 @@ int main()
         ddp::mapStripFine(lay, fl, g, 3, h, o);
         CHECK(o == before);
     }
+    {   // residual white: one step of blue is a third of it there. A neutral target must not turn yellow (4, 2, 1:
+        // blue 1.4 rounded down to 1, a third of the blue lost), wherever a slow fade stops. No neutral triple exists between 3, 2, 1 and 5, 3, 2 (1.7 times the
+        // light): a short yellow stretch is left there (49 and 90 of the 201 steps before), and the light is up to 1.5 off
+        ml::StripLayout lay{};
+        lay.top = 1;
+        const float w[3] = {204.f, 116.6f, 73.8f}; // full white of a real strip, balanced by eye (3000 K)
+        static ml::FineLuts fl;
+        for (auto &side : fl.v)
+            for (int c = 0; c < 3; ++c)
+                for (int i = 0; i <= 255 * ml::FineLuts::STEPS; ++i)
+                    side[c][i] = w[c] * std::pow(float(i) / float(255 * ml::FineLuts::STEPS), 1.5f);
+        for (int dir = 0; dir < 2; ++dir) {
+            std::vector<uint8_t> h; ml::Bytes o, last;
+            int yellow = 0, dim = 0, changes = 0, n = 0;
+            for (int k = 0; k <= 200; ++k, ++n) {
+                const float r = 3.f + 0.02f * float(dir ? 200 - k : k), share = r / w[0]; // red 3..7
+                float lo = 0, hi = 255;
+                for (int j = 0; j < 40; ++j) { const float m = (lo + hi) / 2; (fl.at(1, 0, m) < r ? lo : hi) = m; }
+                const uint16_t v = uint16_t(std::lround(lo * 256)), f[3] = {v, v, v};
+                ddp::mapStripFine(lay, fl, f, 3, h, o);
+                const float a = float(o[0]) / w[0], b = float(o[1]) / w[1], c = float(o[2]) / w[2], t = a + b + c;
+                yellow += c / t < 0.28f;
+                dim += std::fabs(t / (3 * share) - 1.f) > 0.55f;
+                changes += !last.empty() && o != last;
+                last = o;
+            }
+            CHECK(yellow <= 20);
+            CHECK(dim == 0);
+            CHECK(changes <= 8); // a slow fade: a few steps, no flicker
+            if (yellow > 20 || dim || changes > 8) std::printf("  dir %d: yellow %d, light off %d, changes %d of %d\n", dir, yellow, dim, changes, n);
+        }
+    }
     return report("ddp");
 }
