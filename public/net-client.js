@@ -104,6 +104,7 @@ export class NetClient extends Emitter {
       address: this.fixed ? this.interfaces()[0]?.address || null : this.ip,
       devices: [...this.devices.values()],
       update: this.update || null, // firmware update followed by the server: { build, phase, sent, total }
+      release: this.release || null, // on the box: newer version on GitHub, { build, version, phase } (server/releases.js)
       state: this.state,
       stateVersion: this.stateVersion,
       imageVersion: this.imageVersion,

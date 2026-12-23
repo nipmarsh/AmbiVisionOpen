@@ -350,6 +350,12 @@ body.off .power svg { stroke: var(--muted); }
 .upd-bar.failed span { background: #d55; }
 .upd-text { margin: 6px 0 0; font-size: .9em; }
 
+/* Newer version on GitHub */
+.upd-new { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.upd-new[hidden] { display: none; }
+.upd-new .upd-text { margin: 0; }
+.upd-new .btn { flex: none; }
+
 /* Confirmation of the last send (app.js send()) */
 .sync { display: inline-block; min-width: 1em; margin-left: 4px; font-weight: 700; text-align: center; }
 .sync[data-state="busy"] { color: var(--warn); }

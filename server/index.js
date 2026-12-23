@@ -9,6 +9,7 @@
 //   AMBI_EXTRA=127.0.0.1 extra discovery targets (comma-separated)
 //   AMBI_ON_BOX=1        this machine IS the box (os/, ambi-web.service): always 127.0.0.1, no search
 //   AMBI_HOSTS=a.b.com   public names to accept (reverse proxy); local names and addresses always are (guard.js)
+//   AMBI_RELEASE_API=url where the box looks for its updates (default: latest GitHub release, releases.js)
 //   AMBI_DATA=folder     where config.json is kept (default: data/ next to the server)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ import os from 'node:os';
 import { AmbiVisionClient } from './ambivision.js';
 import { refusal } from './guard.js';
 import { followPattern, patternPng } from './pattern.js';
+import { Releases } from './releases.js';
 import { build } from '../public/protocol.js';
 
 // One-file build for the box (tools/build-web.mjs): the files of public/ are inside, { name: Buffer }
@@ -85,7 +87,7 @@ const UPDATE_DIR = path.join(DATA, 'update');
 // Follows a firmware update after sending it: asks the device for its state every 2 s (it restarts at the
 // end) until it reports a result, for at most 6 min. client.update feeds the progress shown by the remote.
 let updateTimer = null;
-function followUpdate(buildNo, total) {
+function followUpdate(buildNo, total, onResult) {
   clearInterval(updateTimer);
   const t0 = Date.now();
   client.update = { build: buildNo, phase: 'sent', sent: 0, total, startedAt: t0 };
@@ -95,14 +97,17 @@ function followUpdate(buildNo, total) {
     const st = client.state.updateState || '';
     // Finished: the device runs the new build (after its restart), or reports a failure. The build number is the
     // proof: a device updated by an older firmware does not say "updated to build N".
-    const done = (u.phase === 'downloaded' && client.state.build === buildNo && client.online) || /did not start|^error/.test(st)
-      || (/^up to date/.test(st) && Date.now() - t0 > 5000); // nothing newer to install (same build sent again)
+    // (up to date: nothing newer to install, same build sent again). Not in the first seconds: the state may still be
+    // the one of an earlier check.
+    const done = (u.phase === 'downloaded' && client.state.build === buildNo && client.online)
+      || (/did not start|^error|^up to date/.test(st) && Date.now() - t0 > 5000);
     if (done || Date.now() - t0 > 6 * 60 * 1000) {
       clearInterval(updateTimer);
       u.phase = done ? 'finished' : 'timeout';
       client.emit('status', client.snapshot());
       // success: the bar goes away after a short look at "Updated"; a failure stays readable for a minute
       const ok = done && client.state.build === buildNo;
+      onResult?.(ok);
       setTimeout(() => { if (client.update === u) { client.update = null; client.emit('status', client.snapshot()); } }, ok ? 4000 : 60000);
       return;
     }
@@ -149,6 +154,52 @@ function readBody(req) {
   });
 }
 
+// Opens an .ambi file, serves its content on /update/ and tells the device to install it.
+// onResult(ok): called once the device has reported the result
+async function installPackage(raw, onResult) {
+  const files = untar(raw);
+  const meta = files['latest.json'] ? JSON.parse(files['latest.json'].toString('utf8')) : null;
+  if (!meta || !meta.file || !files[meta.file] || !files[`${meta.file}.sig`]) throw new Error('Invalid update file (latest.json, binary and signature expected)');
+  if (!/^[\w.-]+$/.test(meta.file)) throw new Error('Invalid binary name');
+  // optional Matter bridge (integrations/matter) and web remote of the same build, downloaded after the binary
+  const extra = [meta.matter, meta.web].filter(Boolean).flatMap((x) => [x.file, `${x.file}.sig`]);
+  if (meta.matter && (!/^ambi-matter_\d+\.mjs$/.test(meta.matter.file) || !files[meta.matter.file] || !files[`${meta.matter.file}.sig`])) {
+    throw new Error('Invalid update file (Matter bridge missing)');
+  }
+  if (meta.web && (!/^ambi-web_\d+\.mjs$/.test(meta.web.file) || !files[meta.web.file] || !files[`${meta.web.file}.sig`])) {
+    throw new Error('Invalid update file (web remote missing)');
+  }
+  if (!client.ip) throw new Error('Device not found');
+  fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
+  fs.mkdirSync(UPDATE_DIR, { recursive: true });
+  for (const f of ['latest.json', meta.file, `${meta.file}.sig`, ...extra]) fs.writeFileSync(path.join(UPDATE_DIR, f), files[f]);
+  const me = await localAddressFor(client.ip);
+  if (!me) throw new Error('Address of this machine unknown');
+  const url = `http://${me}:${PORT}/update`;
+  client.send(build.updateUrl(url));
+  setTimeout(() => { client.send(build.updateFirmware()); client.scheduleRefresh(); }, 500);
+  followUpdate(meta.build, files[meta.file].length, onResult);
+  return { ok: true, build: meta.build, version: meta.version, url };
+}
+
+// Updates from GitHub (releases.js), on the box only
+const releases = ON_BOX ? new Releases({
+  api: process.env.AMBI_RELEASE_API || undefined,
+  state: () => client.state,
+  refresh: () => client.requestSettings(),
+  busy: () => !!client.update,
+  deliver: (file, r) => installPackage(file, (ok) => {
+    // not left behind for the firmware's own periodic check, which would not wait for the LEDs to be idle
+    fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
+    releases.done(r.build, ok);
+  }),
+  changed: () => client.emit('status', client.snapshot()),
+  log: (m) => client.log('info', m),
+  failed: cfg.failedBuild || 0,
+  saveFailed: (failedBuild) => saveConfig({ failedBuild }),
+}) : null;
+if (releases) Object.defineProperty(client, 'release', { get: () => releases.view() }); // in every snapshot
+
 const api = {
   'GET /api/status': () => client.snapshot(),
   'GET /api/log': () => logRing,
@@ -166,6 +217,12 @@ const api = {
     const r = await client.sendConfirmed([String(payload).replace(/\\n/g, '\n')]);
     client.scheduleRefresh();
     return r;
+  },
+  // Newer version found on GitHub (status.release): install it now. The progress is in status.update
+  'POST /api/update/install': () => {
+    if (!releases) throw Object.assign(new Error('Only on the box'), { code: 400 });
+    releases.install().catch((e) => client.log('error', `Update from GitHub: ${e.message}`));
+    return { ok: true };
   },
   // SSH password (user lufa): dedicated route so that it is never echoed in the answer
   'POST /api/ssh-password': ({ password, current }) => {
@@ -203,38 +260,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (key === 'POST /api/update') {
-    try {
-      const files = untar(await readRaw(req));
-      const meta = files['latest.json'] ? JSON.parse(files['latest.json'].toString('utf8')) : null;
-      if (!meta || !meta.file || !files[meta.file] || !files[`${meta.file}.sig`]) throw new Error('Invalid update file (latest.json, binary and signature expected)');
-      if (!/^[\w.-]+$/.test(meta.file)) throw new Error('Invalid binary name');
-      // optional Matter bridge (integrations/matter) and web remote of the same build, downloaded after the binary
-      const extra = [meta.matter, meta.web].filter(Boolean).flatMap((x) => [x.file, `${x.file}.sig`]);
-      if (meta.matter && (!/^ambi-matter_\d+\.mjs$/.test(meta.matter.file) || !files[meta.matter.file] || !files[`${meta.matter.file}.sig`])) {
-        throw new Error('Invalid update file (Matter bridge missing)');
-      }
-      if (meta.web && (!/^ambi-web_\d+\.mjs$/.test(meta.web.file) || !files[meta.web.file] || !files[`${meta.web.file}.sig`])) {
-        throw new Error('Invalid update file (web remote missing)');
-      }
-      if (!client.ip) throw new Error('Device not found');
-      fs.rmSync(UPDATE_DIR, { recursive: true, force: true });
-      fs.mkdirSync(UPDATE_DIR, { recursive: true });
-      for (const f of ['latest.json', meta.file, `${meta.file}.sig`, ...extra]) fs.writeFileSync(path.join(UPDATE_DIR, f), files[f]);
-      const me = await localAddressFor(client.ip);
-      if (!me) throw new Error('Address of this machine unknown');
-      const url2 = `http://${me}:${PORT}/update`;
-      client.send(build.updateUrl(url2));
-      setTimeout(() => { client.send(build.updateFirmware()); client.scheduleRefresh(); }, 500);
-      followUpdate(meta.build, files[meta.file].length);
-      sendJson(res, 200, { ok: true, build: meta.build, version: meta.version, url: url2 });
-    } catch (e) {
-      sendJson(res, 400, { error: e.message });
-    }
+    try { sendJson(res, 200, await installPackage(await readRaw(req))); } catch (e) { sendJson(res, 400, { error: e.message }); }
     return;
   }
   if (req.method === 'GET' && url.pathname.startsWith('/update/')) {
     const f = path.basename(decodeURIComponent(url.pathname));
     fs.readFile(path.join(UPDATE_DIR, f), (err, buf) => {
+      const running = client.state.build;
+      // Nothing to install: the firmware's own periodic check comes here too, and must not report an error
+      if (err && releases && f === 'latest.json' && running) return sendJson(res, 200, { build: running, file: `ambivision_${running}`, sha256: '0'.repeat(64) });
       if (err) return sendJson(res, 404, { error: 'Not found' });
       res.writeHead(200, { 'Content-Type': f.endsWith('.json') ? 'application/json' : 'application/octet-stream',
         'Content-Length': buf.length, 'Cache-Control': 'no-store' });
@@ -338,6 +372,8 @@ server.listen(PORT, HOST, () => {
       save: (cast) => saveConfig({ cast }),
       log: (m) => client.log('info', m),
     });
+    const ms = (v, d) => Number(process.env[v]) || d;
+    releases.start({ firstMs: ms('AMBI_RELEASE_FIRST_MS', 60000), tickMs: ms('AMBI_RELEASE_TICK_MS', 60000) });
   }
   if (standalone) {
     fs.mkdirSync(DATA, { recursive: true });

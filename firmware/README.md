@@ -105,6 +105,12 @@ It also carries the remote served by the box (`"web": {"file": "ambi-web_<n>.mjs
 rules, except that a source without this file (404: desktop apps up to 1.1.2) does not stop the update.
 End-to-end check of all these cases: `sh tools/smoke-update.sh`.
 
+**From GitHub**: the firmware has no TLS, so the web remote of the box (`ambi-web.service`, `server/releases.js`) looks for
+a newer `.ambi` in the latest GitHub release, one minute after it starts and every 6 h. It shows it (*Settings → Device*) and
+passes it to the updater above, which checks its signature. With `FIRMWARE_AUTO_UPDATE={1}` it does so by itself, but only once the
+LEDs have been off or in standby for two minutes, never during a calibration; a build that did not install is not tried
+again by itself. Nothing about the box is sent. End to end: `sh tools/smoke-github.sh`.
+
 **Rollback**: a boot counts as successful once the server has started and run for 20 s; a clean stop
 (SIGTERM, reboot, restart after an update) does not count. After 3 interrupted boots in a row
 (crash, hang, power cut), the version is renamed `bad_ambivision_<n>` and the previous one takes over.

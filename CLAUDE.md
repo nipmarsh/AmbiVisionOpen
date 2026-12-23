@@ -49,6 +49,7 @@ cd mobile && npm install && npm run android  # or: npm run ios (opens Xcode)
 cd integrations/matter && npm install && npm start   # Matter bridge (Google Home, Alexa): prints the pairing QR code
 sh tools/smoke-cast.sh                       # test pattern on a Cast device end to end: firmware + ambi-web in emulated armhf + fake device
 sh tools/smoke-update.sh                     # signed updates end to end: firmware in emulated armhf + fake releases
+sh tools/smoke-github.sh                     # updates from GitHub end to end: firmware + ambi-web + fake GitHub
 sh tools/build-web.sh <out.mjs>              # the remote (server/ + public/) as one file for the box; tools/install-web.sh: older box
 sh tools/build-matter.sh <out.mjs>           # the bridge as one file (image, releases); tools/install-matter.sh: older box
 ```
@@ -103,6 +104,9 @@ browser / Electron / Capacitor WebView
   that one, never `ip`). `app.js` shows `ambivision.local` (`boxHost`, `boxLabel`) when the box announces it, with the
   IP beside it. Releases carry it (`latest.json` `web`); it restarts on a newer file once no update is followed.
   The name is mDNS from systemd-resolved. `server/guard.js` refuses public host names and cross-origin POSTs.
+- **Updates from GitHub** (`server/releases.js`, on the box only: the firmware has no TLS): `ambi-web` finds the newest `.ambi`,
+  reports it as `status.release` and passes it to the firmware's updater through `/update/`. By itself only while the LEDs are
+  idle; staged files are removed after a failure, or the firmware's own 6 h check would install them during a film.
 - **Test pattern on a Cast device** (`server/cast.js` protocol, `server/pattern.js` follower; on the box only): remotes talk
   only to the firmware (`CAST_SCAN`, `CAST_DEVICE`, `MIRE`, `MIRE_WANT`, renewed, 2 min expiry), `ambi-web` polls
   `/mire/state` and answers through `cast.json`, which the firmware relays as `CAST=`. So it works from the phone app too.

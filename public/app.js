@@ -1676,7 +1676,28 @@ $('#device').append(kv, autoUpd.el, h('div', { class: 'btns' },
     if (confirm(t('Factory reset: the device goes back to new. EVERYTHING is erased: LEDs, screen corners, calibrations, IR remote, Hue pairing, SSH access, saved Wi-Fi networks (the pairing with the strip controller, MagicLink, is kept). The device then restarts and opens its setup network \"ambivisionpro\": everything will have to be set up again.\n\nContinue?'))) factoryReset();
   } }, t('Factory reset')),
 ), ...(canUploadFirmware ? [h('p', { class: 'hint' }, t('Update: choose the .ambi file (tools/release-firmware.sh). The device checks its signature before installing, then restarts (~1 min).'))] : []),
+h('div', { id: 'updNew', class: 'upd-new', hidden: true }, h('p', { class: 'upd-text' }),
+  h('button', { class: 'btn primary', onclick: installRelease }, t('Install'))),
 h('div', { id: 'updProgress', class: 'upd-progress', hidden: true }, h('div', { class: 'upd-bar' }, h('span', {})), h('p', { class: 'upd-text' })));
+// Newer version on GitHub, found by the box (status.release, server/releases.js): only when it serves this page
+async function installRelease() {
+  const r = status.release;
+  if (!r || !confirm(t('Install version {v} (build {b}) now? The LEDs go off while the device restarts (~1 min).', { v: r.version, b: r.build }))) return;
+  try { await api('/api/update/install', {}); } catch (e) { toast(e.message); }
+}
+function renderRelease() {
+  const box = $('#updNew'), r = status.release;
+  if (!box) return;
+  box.hidden = !r || !!status.update; // once sent to the device, the progress bar takes over
+  if (box.hidden) return;
+  const p = { v: r.version, b: r.build }, busy = r.phase === 'downloading';
+  box.querySelector('p').textContent = busy ? t('Downloading version {v} from GitHub…', p)
+    : r.phase === 'failed' ? t('Version {v} (build {b}) could not be installed.', p)
+    : S.updateAutomatically ? t('Version {v} (build {b}) is available. It installs by itself once the LEDs are off or in standby.', p)
+    : t('Version {v} (build {b}) is available.', p);
+  box.querySelector('p').classList.toggle('spin', busy);
+  box.querySelector('button').hidden = busy;
+}
 // Update by file: sent to the server, which serves it to the device (the device checks the signature)
 const updFile = h('input', { type: 'file', accept: '.ambi', hidden: true, onchange: async () => {
   const f = updFile.files[0];
@@ -1931,6 +1952,7 @@ function renderUpdate() {
 
 function renderSettings() {
   renderUpdate();
+  renderRelease();
   renderDevices();
   renderMotion();
   applyAll.set(S.misc.applyAutomationToAll);

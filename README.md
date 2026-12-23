@@ -477,6 +477,9 @@ use, **never publish it**), installs the new version and restarts. If the new ve
 start 3 times in a row, the box automatically goes back to the previous one. The release folder
 can also be served over HTTP and set as the update URL for automatic updates.
 
+The box also looks for a new version on GitHub every 6 hours. *Settings → Device* of its own remote (`http://ambivision.local`)
+shows it with an *Install* button; with *Automatic updates* on, it installs by itself once the LEDs are off or in standby.
+
 **SSH.** In *Settings → Device → Maintenance access (SSH)*, choose a password for user `lufa`, then
 `ssh lufa@<box-IP>`. The log is in `~/runtime/Logs/ambivision-libre.log`; `sudo ambi-hwcheck.sh`
 runs a hardware check (camera, LEDs, IR, microphone, Wi-Fi, Bluetooth). For development, the
