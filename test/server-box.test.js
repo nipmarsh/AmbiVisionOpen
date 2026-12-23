@@ -104,3 +104,8 @@ test('one-file build: serves the remote by itself, then stops when a newer build
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('standalone demo: the fake device carries nothing of Node.js', () => {
+  execFileSync(process.execPath, [path.join(root, 'tools/build-demo.mjs')]);
+  assert.doesNotMatch(readFileSync(path.join(root, 'dist-demo/shim.js'), 'utf8'), /process\.|require\(|from 'node:/);
+});

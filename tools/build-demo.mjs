@@ -16,7 +16,8 @@ for (const f of ['app.js', 'protocol.js', 'i18n.js', 'lens.js', 'qr.js', 'style.
 
 // core of the fake device: from "const NAME" up to the socket creation
 const mock = fs.readFileSync(path.join(ROOT, 'tools/mock-device.js'), 'utf8');
-const core = mock.slice(mock.indexOf('const NAME'), mock.indexOf('const udp =')).replace('process.env.MOCK_NAME || ', '');
+const core = mock.slice(mock.indexOf('const NAME'), mock.indexOf('const udp =')).replace('process.env.MOCK_NAME || ', '')
+  .replace(/process\.env\.\w+/g, 'undefined'); // no environment in a browser
 const shim = fs.readFileSync(path.join(ROOT, 'demo/shim.template.js'), 'utf8').replace('/*@@MOCK_CORE@@*/', core);
 fs.writeFileSync(path.join(OUT, 'shim.js'), shim);
 
